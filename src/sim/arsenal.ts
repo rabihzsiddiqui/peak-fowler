@@ -13,7 +13,7 @@ export interface Spell {
 export const SPELL_ORDER: SpellId[] = ['bolt', 'ember', 'ray'];
 
 export const SPELLS: Record<SpellId, Spell> = {
-  bolt: { name: 'Bolt', damage: 8, interval: 0.15, ammo: 60 },
+  bolt: { name: 'Bolt', damage: 8, interval: 0.11, ammo: 60 },
   ember: { name: 'Ember', damage: 38, interval: 0.7, ammo: 10 },
   ray: { name: 'Ray', damage: 60, interval: 1.1, ammo: 5 },
 };
@@ -44,10 +44,10 @@ export interface Hunter {
 export const HUNTERS: Record<HunterId, Hunter> = {
   kestrel: {
     name: 'Kestrel',
-    summary: 'Fast. Casts Bolt. Turns into a hawk that skims the ground and drops bursting seeds.',
+    summary: 'Fast. Casts Bolt. Turns into a blue bird that skims the ground and drops bursting seeds.',
     spell: 'bolt',
     speed: 8.5,
-    form: { name: 'Hawk', height: 0.7, speed: 13, accel: 32, attack: 'mine' },
+    form: { name: 'Bird', height: 0.7, speed: 13, accel: 32, attack: 'mine' },
   },
   tusk: {
     name: 'Tusk',

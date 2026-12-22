@@ -5,8 +5,8 @@ import type { Settings } from '../settings';
 
 const MAX_PITCH = 1.5;
 
-export type Action = 'jump' | 'fire' | 'charge' | 'form';
-const ACTIONS: Action[] = ['jump', 'fire', 'charge', 'form'];
+export type Action = 'jump' | 'fire' | 'form';
+const ACTIONS: Action[] = ['jump', 'fire', 'form'];
 
 /** Shared state that touch, mouse and keyboard all write to, so the game sees one set of actions. */
 export class Controls {
@@ -51,7 +51,6 @@ export class Controls {
       pitch: this.pitch,
       jump: active('jump'),
       fire: active('fire'),
-      charge: active('charge'),
       form: active('form'),
       select: this.select,
       cycle: this.cycle,

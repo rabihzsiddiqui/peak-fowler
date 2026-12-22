@@ -3,9 +3,12 @@ import { firstSolidHit } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { CastingArm } from './arm';
-import { GOLD, inked, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
-import { buildForm, buildHunter, buildPad, buildPickup } from './props';
-import { buildScenery } from './scenery';
+import type { DebugCamera } from './debugCamera';
+import type { Figure } from './figure';
+import { Hero, HeroBird } from './hero';
+import { carved, glowSprite, GOLD, HERO, isShared, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
+import { buildPad, buildPickup, Rival, RivalForm } from './props';
+import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
 
 const VERTICAL_FOV = 68;
 const SHOT_POOL = 48;
@@ -16,20 +19,27 @@ const PUFF_TIME = 0.24;
 const RAY_TIME = 0.2;
 const FORM_SWITCH_TIME = 0.15;
 const FORM_CAMERA_DISTANCE = 4.2;
-const HAND = new THREE.Vector3(0.22, -0.16, -0.7);
-const HAND_BLEND = 0.12; // seconds for a spell to drift from the hand onto its true path
+const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
+const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its true path
+const SHADOW_REACH = 26;
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
 
 interface Avatar {
-  hunter: THREE.Group;
-  form: THREE.Group;
+  hunter: Figure;
+  form: Figure;
   shield: THREE.Mesh;
   stride: number;
 }
 
 type Glow = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+
+/** A spell in flight: a bright core inside a soft glow. */
+interface ShotLook {
+  core: Glow;
+  glow: THREE.Sprite;
+}
 
 /** Draws the game as seen by player 0. */
 export class View {
@@ -46,12 +56,16 @@ export class View {
   private targets: THREE.Mesh[] = [];
   private pickups: THREE.Group[] = [];
   private pads: THREE.Group[] = [];
-  private shots: Glow[] = [];
+  private shots: ShotLook[] = [];
+  private scenery!: Scenery;
   private seeds: THREE.Mesh[] = [];
   private rays: { mesh: Glow; age: number }[] = [];
   private puffs: { mesh: Glow; age: number }[] = [];
-  private shotOffsets = new Map<number, { offset: THREE.Vector3; age: number }>();
+  /** Where each shot in the air left its caster's hand, and where it really started. */
+  private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3 }>();
+  private rayCasts: { by: number; to: Vec3 }[] = [];
 
+  private outside = false; // whether your own hunter is in view
   private formBlend = 0; // 0 in first person, 1 behind the animal form
   private stride = 0;
   private lastPos = vec();
@@ -60,15 +74,38 @@ export class View {
   private frameTime = 1 / 60;
   private sinceScale = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, private debug: DebugCamera) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.autoClear = false;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.25;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.scene.fog = new THREE.FogExp2(NIGHT.mist, 0.016);
+    const reflections = nightReflections(this.renderer);
     for (const scene of [this.scene, this.armScene]) {
-      scene.add(new THREE.HemisphereLight(0xfff1dc, 0x6a5a86, 2));
-      const sun = new THREE.DirectionalLight(0xffe6bd, 2);
-      sun.position.set(6, 10, 7);
-      scene.add(sun);
+      scene.environment = reflections;
+      scene.environmentIntensity = 0.45;
+      scene.add(new THREE.HemisphereLight(0x9aa3cc, 0x3a2f3d, 1.25));
+      const moon = new THREE.DirectionalLight(NIGHT.moon, 2.6);
+      moon.position.copy(MOON);
+      scene.add(moon);
+      if (scene === this.scene) {
+        moon.position.setLength(60);
+        moon.castShadow = true;
+        moon.shadow.mapSize.set(2048, 2048);
+        moon.shadow.bias = -0.0006;
+        moon.shadow.normalBias = 0.03;
+        Object.assign(moon.shadow.camera, { left: -SHADOW_REACH, right: SHADOW_REACH, top: SHADOW_REACH, bottom: -SHADOW_REACH, near: 10, far: 110 });
+      }
     }
+    // A little warmth from the side away from the moon keeps skin and gold from going grey.
+    const worldWarmth = new THREE.DirectionalLight(0xffc9a3, 0.8);
+    worldWarmth.position.set(-8, 5, 12);
+    this.scene.add(worldWarmth);
+    const armWarmth = new THREE.DirectionalLight(0xffd9c4, 1.5);
+    armWarmth.position.set(-3, 5, 6);
+    this.armScene.add(armWarmth);
     this.scene.add(this.world);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -77,13 +114,14 @@ export class View {
   /** Builds everything needed to show a new game. */
   load(game: Game): void {
     this.world.traverse((object) => {
-      if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments)) return;
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
       object.geometry.dispose();
-      object.material.map?.dispose();
+      if (!isShared(object.material.map)) object.material.map?.dispose();
       object.material.dispose();
     });
     this.world.clear();
-    this.world.add(buildScenery(game.room));
+    this.scenery = buildScenery(game.room);
+    this.world.add(this.scenery.group);
 
     const add = <T extends THREE.Object3D>(object: T): T => {
       this.world.add(object);
@@ -96,22 +134,23 @@ export class View {
         return mesh as Glow;
       });
     const glow = (geometry: THREE.BufferGeometry) =>
-      new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+      new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }));
 
     this.avatars = game.players.map((p, i) => {
-      const shield = add(glow(new THREE.IcosahedronGeometry(1.1, 1)));
-      shield.material.color.set(0xfff6cf);
-      shield.material.opacity = 0.3;
-      return {
-        hunter: add(buildHunter(p.hunter, PLAYER_COLOURS[i]!)),
-        form: add(buildForm(p.hunter, PLAYER_COLOURS[i]!)),
-        shield,
-        stride: 0,
-      };
+      const shield = add(glow(new THREE.SphereGeometry(1.1, 24, 16)));
+      shield.material.color.set(0x7f9bff);
+      shield.material.opacity = 0.16;
+      // Your Kestrel is the main character. Opponents keep simple stand-in figures until they get their own designs.
+      const hero = i === 0 && p.hunter === 'kestrel';
+      const hunter = hero ? new Hero() : new Rival(p.hunter, PLAYER_COLOURS[i]!);
+      const form = hero ? new HeroBird() : new RivalForm(p.hunter, PLAYER_COLOURS[i]!);
+      add(hunter.group);
+      add(form.group);
+      return { hunter, form, shield, stride: 0 };
     });
     this.targets = game.targets.map((target) => {
-      const mesh = add(inked(new THREE.IcosahedronGeometry(TARGET_RADIUS, 1), 0xb8443f));
-      mesh.add(inked(new THREE.TorusGeometry(TARGET_RADIUS * 1.02, 0.05, 5, 16).rotateX(Math.PI / 2), GOLD));
+      const mesh = add(carved(new THREE.IcosahedronGeometry(TARGET_RADIUS, 1), 0x7d1f35, { glow: 0.25 }));
+      mesh.add(carved(new THREE.TorusGeometry(TARGET_RADIUS * 1.02, 0.05, 5, 16).rotateX(Math.PI / 2), GOLD, { metalness: 0.6 }));
       mesh.position.copy(target.pos);
       return mesh;
     });
@@ -122,14 +161,19 @@ export class View {
     this.pickups = game.pickups.map((p) => at(buildPickup(p.kind), p.pos));
     this.pads = game.room.pads.map((p) => at(buildPad(), p.pos));
 
-    const ball = new THREE.IcosahedronGeometry(0.1, 1);
+    const ball = new THREE.SphereGeometry(0.06, 20, 14);
     const puff = new THREE.IcosahedronGeometry(0.16, 1);
-    const line = new THREE.CylinderGeometry(0.045, 0.045, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-    this.shots = pool(SHOT_POOL, () => glow(ball));
-    this.seeds = pool(SEED_POOL, () => inked(new THREE.IcosahedronGeometry(0.18, 0).scale(0.8, 1.2, 0.8), 0x9fcf5a));
+    const line = new THREE.CylinderGeometry(0.05, 0.007, 1, 10).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    this.shots = pool(SHOT_POOL, () => glow(ball)).map((core) => {
+      const glow = add(glowSprite(0xffffff, 1));
+      glow.visible = false;
+      return { core, glow };
+    });
+    this.seeds = pool(SEED_POOL, () => carved(new THREE.OctahedronGeometry(0.2, 0).scale(0.8, 1.3, 0.8), HERO.gem, { glow: 0.9 }));
     this.rays = pool(RAY_POOL, () => glow(line)).map((mesh) => ({ mesh, age: Infinity }));
     this.puffs = pool(PUFF_POOL, () => glow(puff)).map((mesh) => ({ mesh, age: Infinity }));
-    this.shotOffsets.clear();
+    this.launches.clear();
+    this.rayCasts = [];
 
     this.armScene.remove(this.arm.group);
     this.arm = new CastingArm(game.players[0]!.hunter);
@@ -167,23 +211,28 @@ export class View {
   /** Shows what happened in a tick. */
   handle(game: Game): void {
     for (const e of game.events) {
-      if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell === 'bolt' ? 0.5 + e.charge * 0.5 : 1);
-      if (e.type === 'ray') this.showRay(this.handOf(game.players[e.by]!), e.to);
-      if (e.type === 'impact' || e.type === 'hit') this.puff(e.pos, 1, 0xfff3d0);
+      if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1);
+      if (e.type === 'fire') this.avatars[e.by]!.hunter.cast?.();
+      // Drawn once this frame's hands are in place.
+      if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
+      if (e.type === 'impact' || e.type === 'hit') this.puff(e.pos, 1, 0xbfd2ff);
       if (e.type === 'destroyed') this.puff(e.pos, 6, e.victim === undefined ? GOLD : PLAYER_COLOURS[e.victim]!);
       if (e.type === 'blast') this.puff(e.pos, e.radius / 0.24, SPELL_COLOURS.ember);
       if (e.type === 'form' || e.type === 'spawn') {
         // Your own puff would fill the screen in first person.
         const p = game.players[e.by]!;
-        if (e.by !== 0 || p.inForm) this.puff({ ...p.pos, y: p.pos.y + 0.7 }, 5, 0xffffff);
+        if (e.by !== 0 || p.inForm || this.outside) this.puff({ ...p.pos, y: p.pos.y + 0.7 }, 5, 0x7f8dff);
       }
     }
   }
 
-  /** Roughly where a player's casting hand is. Spells start at the eye, and only look as if they leave the hand. */
+  /** Where a player's spells appear to come from. The rules start every spell at the eye. */
   private handOf(p: Player): THREE.Vector3 {
-    const eye = new THREE.Vector3(p.pos.x, p.pos.y + EYE_HEIGHT, p.pos.z);
-    return eye.add(HAND.clone().applyEuler(new THREE.Euler(p.pitch, p.yaw, 0, 'YXZ')));
+    const hand = new THREE.Vector3();
+    if (p.id !== 0 || this.outside) return this.avatars[p.id]!.hunter.focus!.getWorldPosition(hand);
+    // The arm has its own camera, so find the point in the world that covers the same spot on the screen.
+    this.arm.focus(hand).project(this.armCamera).unproject(this.camera);
+    return hand.sub(this.camera.position).setLength(HAND_DEPTH).add(this.camera.position);
   }
 
   private showRay(from: THREE.Vector3, to: Vec3): void {
@@ -212,7 +261,7 @@ export class View {
     const at = game.players.map((p, i) => new THREE.Vector3().copy(previous[i]!).lerp(new THREE.Vector3().copy(p.pos), alpha));
     const you = game.players[0]!;
     this.placeCamera(game, at[0]!, yaw, pitch, step);
-    game.players.forEach((p, i) => this.updateAvatar(p, at[i]!, i === 0 ? yaw : p.yaw, step));
+    game.players.forEach((p, i) => this.updateAvatar(p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
     game.targets.forEach((target, i) => {
       this.targets[i]!.visible = target.health > 0;
@@ -232,7 +281,13 @@ export class View {
       mesh.position.copy(seed.pos);
       mesh.scale.setScalar(1 + 0.25 * Math.sin(20 / (seed.fuse + 0.3)));
     });
-    this.updateShots(game, alpha, step);
+    if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
+    this.lastPos = at[0]!;
+    this.arm.update(you, this.stride, this.camera.aspect, step);
+    this.world.updateMatrixWorld();
+    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(this.handOf(game.players[by]!), to);
+    this.updateShots(game, alpha);
+    this.scenery.update(this.time, this.camera.position);
     for (const ray of this.rays) {
       ray.age += step;
       ray.mesh.visible = ray.age < RAY_TIME;
@@ -246,13 +301,9 @@ export class View {
       puff.mesh.material.opacity = 0.85 * (1 - t);
     }
 
-    if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
-    this.lastPos = at[0]!;
-    this.arm.update(you, this.stride, this.camera.aspect, step);
-
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
-    if (this.formBlend < 0.5 && you.health > 0) {
+    if (!this.outside && this.formBlend < 0.5 && you.health > 0) {
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
@@ -267,7 +318,10 @@ export class View {
 
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
     this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
-    if (this.formBlend > 0) {
+    this.outside = this.debug.on;
+    if (this.debug.on) {
+      this.debug.place(this.camera, pos, p.height, yaw, game.room.solids);
+    } else if (this.formBlend > 0) {
       const pivot = { x: pos.x, y: pos.y + p.height * 0.8, z: pos.z };
       const dir = lookDirection(yaw, pitch);
       const far = {
@@ -282,39 +336,22 @@ export class View {
     this.camera.updateMatrixWorld();
   }
 
-  private updateAvatar(p: Player, pos: THREE.Vector3, yaw: number, dt: number): void {
-    const { hunter, form, shield } = this.avatars[p.id]!;
+  private updateAvatar(p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const avatar = this.avatars[p.id]!;
+    const { hunter, form, shield } = avatar;
     const alive = p.health > 0;
-    const you = p.id === 0;
-    hunter.visible = alive && !p.inForm && !you;
-    form.visible = alive && p.inForm && (!you || this.formBlend > 0.4);
-    shield.visible = alive && p.shield > 0 && !you;
+    const hidden = p.id === 0 && !this.outside;
+    hunter.group.visible = alive && !p.inForm && !hidden;
+    form.group.visible = alive && p.inForm && (!hidden || this.formBlend > 0.4);
+    shield.visible = alive && p.shield > 0 && p.id !== 0;
 
-    const speed = Math.hypot(p.vel.x, p.vel.z);
-    if (p.grounded) avatar.stride += speed * dt;
-    const bob = Math.abs(Math.sin(avatar.stride * 1.6)) * 0.07 * Math.min(1, speed / 4);
-    if (hunter.visible) {
-      hunter.position.copy(pos);
-      hunter.position.y += bob;
-      hunter.rotation.y = yaw;
-      hunter.getObjectByName('arm')!.rotation.x = p.pitch;
-      const magic = hunter.getObjectByName('magic') as Glow;
-      magic.material.color.set(SPELL_COLOURS[p.spell]);
-      magic.scale.setScalar(1 + p.charge * 1.2 + Math.sin(this.time * 20) * 0.08);
-    }
-    if (form.visible) {
-      form.position.copy(pos);
-      const sideways = p.vel.x * Math.cos(yaw) - p.vel.z * Math.sin(yaw);
-      form.rotation.set(0, yaw, -sideways * 0.04, 'YXZ');
-      const flap = Math.sin(this.time * (p.grounded ? 9 : 22)) * (p.grounded ? 0.12 : 0.6);
-      const left = form.getObjectByName('left-wing'), right = form.getObjectByName('right-wing');
-      if (left && right) {
-        left.rotation.z = -flap;
-        right.rotation.z = flap;
-      } else {
-        form.position.y += bob * 1.5;
-      }
+    if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
+    const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
+    for (const figure of [hunter, form]) {
+      if (!figure.group.visible) continue;
+      figure.group.position.copy(pos);
+      figure.group.rotation.set(0, yaw, figure === form ? -drift.x * 0.04 : 0, 'YXZ');
+      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch });
     }
     if (shield.visible) {
       const spheres = bodySpheres(p);
@@ -322,30 +359,54 @@ export class View {
     }
   }
 
-  private updateShots(game: Game, alpha: number, dt: number): void {
-    const alive = new Set(game.shots.map((shot) => shot.id));
-    for (const id of this.shotOffsets.keys()) if (!alive.has(id)) this.shotOffsets.delete(id);
+  private updateShots(game: Game, alpha: number): void {
+    const flying = new Set(game.shots.map((shot) => shot.id));
+    for (const id of this.launches.keys()) if (!flying.has(id)) this.launches.delete(id);
 
-    this.shots.forEach((mesh, i) => {
+    this.shots.forEach(({ core, glow }, i) => {
       const shot = game.shots[i];
-      mesh.visible = !!shot;
+      core.visible = glow.visible = !!shot;
       if (!shot) return;
-      let start = this.shotOffsets.get(shot.id);
-      if (!start) {
-        const caster = game.players[shot.owner]!;
-        const offset = HAND.clone().applyEuler(new THREE.Euler(caster.pitch, caster.yaw, 0, 'YXZ'));
-        this.shotOffsets.set(shot.id, (start = { offset, age: 0 }));
-      }
-      start.age += dt;
       const velocity = new THREE.Vector3().copy(shot.vel);
-      mesh.position
-        .copy(shot.pos)
-        .addScaledVector(velocity, -TICK * (1 - alpha))
-        .addScaledVector(start.offset, Math.max(0, 1 - start.age / HAND_BLEND));
-      mesh.lookAt(velocity.add(mesh.position));
-      mesh.material.color.set(SPELL_COLOURS[shot.kind]);
-      if (shot.kind === 'ember') mesh.scale.setScalar(2.2 + Math.sin(this.time * 40 + i) * 0.3);
-      else mesh.scale.set(0.9 + shot.size * 6, 0.9 + shot.size * 6, 3.5 + shot.size * 6);
+      const place = new THREE.Vector3().copy(shot.pos).addScaledVector(velocity, -TICK * (1 - alpha));
+      let launch = this.launches.get(shot.id);
+      if (!launch) this.launches.set(shot.id, (launch = { hand: this.handOf(game.players[shot.owner]!), start: place.clone() }));
+
+      // Leave from the hand, then join the true path further on.
+      const joined = Math.min(1, place.distanceTo(launch.start) / JOIN_DISTANCE);
+      const ahead = velocity.multiplyScalar(0.1).add(place);
+      place.lerpVectors(launch.hand, place, joined);
+      core.position.copy(place);
+      core.lookAt(ahead);
+      glow.position.copy(place);
+      core.material.color.set(SPELL_COLOURS[shot.kind]).lerp(WHITE, 0.45);
+      glow.material.color.set(SPELL_COLOURS[shot.kind]);
+      // Close to the eye a spell would look huge, so it grows to full size on the way.
+      const grown = 0.17 + 0.83 * joined;
+      const size = (shot.kind === 'ember' ? 2.2 + Math.sin(this.time * 40 + i) * 0.3 : 0.6 + shot.size * 7) * grown;
+      core.scale.set(size, size, shot.kind === 'ember' ? size : size + 3 * joined);
+      glow.scale.setScalar(size * 0.7);
     });
   }
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const WHITE = new THREE.Color(0xffffff);
+
+/** A dim night to reflect in gold and gems: blue all round, with a bright patch for the moon and a warm one opposite. */
+function nightReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x2a3068);
+  const patch = (color: number, strength: number, x: number, y: number, z: number, size: number) => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+  };
+  patch(0xd6e0ff, 9, 5, 6, -7, 2.2);
+  patch(0xffc58a, 5, -6, 3, 6, 2);
+  patch(0x7a55ff, 4, 7, 0, 5, 2);
+  const generator = new THREE.PMREMGenerator(renderer);
+  const texture = generator.fromScene(scene, 0.03).texture;
+  generator.dispose();
+  return texture;
 }

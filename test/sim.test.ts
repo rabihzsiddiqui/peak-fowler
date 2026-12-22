@@ -14,6 +14,11 @@ function run(game: Game, seconds: number, cmd: Partial<Command> = {}, each?: () 
   }
 }
 
+/** Taps the fire button every other tick. */
+function tap(game: Game, seconds: number, cmd: Partial<Command> = {}) {
+  for (let i = 0; i < Math.round(seconds / TICK); i++) stepGame(game, [{ ...idle, ...cmd, fire: i % 2 === 0 }]);
+}
+
 function at(x: number, y: number, z: number, hunter: HunterId = 'kestrel'): Game {
   const game = createGame(testRoom, hunter);
   game.players[0]!.pos = { x, y, z };
@@ -112,10 +117,20 @@ describe('movement', () => {
 });
 
 describe('shooting', () => {
-  it('fires at a steady rate while held', () => {
+  it('fires as fast as the spell allows when tapped quickly', () => {
     const game = createGame(testRoom);
-    run(game, 1.5, { fire: true });
-    expect(game.players[0]!.shots).toBe(10);
+    tap(game, 1.5);
+    const { shots } = game.players[0]!;
+    expect(shots).toBeGreaterThanOrEqual(11);
+    expect(shots).toBeLessThanOrEqual(1 + 1.5 / SPELLS.bolt.interval);
+  });
+
+  it('remembers a tap made just before the spell is ready', () => {
+    const game = createGame(testRoom);
+    for (const fire of [true, false, true, false]) run(game, TICK, { fire });
+    expect(game.players[0]!.shots).toBe(1);
+    run(game, 0.2);
+    expect(game.players[0]!.shots).toBe(2);
   });
 
   it('destroys a target after six hits, then brings it back', () => {
@@ -123,7 +138,7 @@ describe('shooting', () => {
     const target = game.targets[0]!;
     const aim = aimAt(game, target.pos);
     let ticks = 0;
-    while (target.health > 0 && ticks++ < 300) stepGame(game, [{ ...idle, ...aim, fire: true }]);
+    while (target.health > 0 && ticks++ < 300) stepGame(game, [{ ...idle, ...aim, fire: ticks % 2 === 0 }]);
     expect(game).toMatchObject({ destroyed: 1, players: [{ hits: 6 }] });
     run(game, 3);
     expect(target.health).toBe(60);
@@ -141,13 +156,20 @@ describe('shooting', () => {
 });
 
 describe('spells', () => {
-  it('charges a bolt and fires it on release', () => {
+  it('casts a bolt on the press, charges while held and casts the charge on release', () => {
     const game = createGame(testRoom);
     const aim = aimAt(game, game.targets[0]!.pos);
-    run(game, 1, { ...aim, charge: true });
-    expect(game.players[0]!.shots).toBe(0);
+    run(game, 1.2, { ...aim, fire: true });
+    expect(game.players[0]).toMatchObject({ shots: 1, hits: 1, charge: 1 });
     run(game, 0.5, aim);
-    expect(game).toMatchObject({ destroyed: 1, players: [{ shots: 1, hits: 1 }] });
+    expect(game).toMatchObject({ destroyed: 1, players: [{ shots: 2, hits: 2, charge: 0 }] });
+  });
+
+  it('does not cast twice for one short press', () => {
+    const game = createGame(testRoom);
+    run(game, 0.2, { fire: true });
+    run(game, 0.5);
+    expect(game.players[0]!.shots).toBe(1);
   });
 
   it('starts with only its own spell, and drops a picked-up one when it runs out', () => {
@@ -237,7 +259,7 @@ describe('matches', () => {
     Object.assign(game.players[1]!, { pos: { x: 9.5, y: 0, z: 18 } });
     return game;
   }
-  const shootB = (game: Game) => ({ ...idle, ...aimAt(game, { ...game.players[1]!.pos, y: 1 }), fire: true });
+  const shootB = (game: Game) => ({ ...idle, ...aimAt(game, { ...game.players[1]!.pos, y: 1 }), fire: !game.players[0]!.fireHeld });
 
   it('scores a defeat, brings the loser back far away, and shields them', () => {
     const game = duel();

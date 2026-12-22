@@ -14,6 +14,8 @@ interface SkillNumbers {
   trigger: number; // share of the time they keep shooting
 }
 
+const TAP_TIME = 0.15; // seconds between a bot's quick casts
+
 const SKILLS: Record<Skill, SkillNumbers> = {
   easy: { reaction: 0.9, turn: 2.2, wobble: 0.13, lead: 0.2, trigger: 0.45 },
   medium: { reaction: 0.55, turn: 3.4, wobble: 0.08, lead: 0.65, trigger: 0.7 },
@@ -40,6 +42,7 @@ export class Bot {
   private goalTimer = 0;
   private stuckFor = 0;
   private wobble = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, timer: 0 };
+  private sinceTap = 0;
   private burst = { firing: true, timer: 0 };
   private strafe = { side: 1, timer: 0 };
   private wantsForm = false;
@@ -291,7 +294,9 @@ export class Bot {
     if (spell !== me.spell) cmd.select = spell;
     // Slow spells deserve a careful shot.
     const careful = SPELLS[me.spell].interval > 0.5 ? 0.12 : 0.25;
-    cmd.fire = this.burst.firing && off < Math.max(careful, 0.6 / Math.max(range, 1));
+    const tap = me.spell !== 'bolt' || (this.sinceTap += TICK) >= TAP_TIME;
+    cmd.fire = tap && this.burst.firing && off < Math.max(careful, 0.6 / Math.max(range, 1));
+    if (cmd.fire) this.sinceTap = 0;
   }
 
   /** Repeatable random numbers, so matches can be replayed in tests. */
