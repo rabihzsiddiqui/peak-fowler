@@ -4,7 +4,7 @@ import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { CastingArm } from './arm';
-import { advance, animalShows, hunterShows, type Change } from './change';
+import { advance, newChange, animalShows, hunterShows, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import type { Figure } from './figure';
 import { Flurry } from './flurry';
@@ -153,7 +153,7 @@ export class View {
       const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : i === 0 ? [new Hero(), new Bird()] : [new Rival(cloth), new Bird(cloth)];
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield, stride: 0, change: { amount: p.inForm ? 1 : 0, air: 0 } };
+      return { hunter, form, shield, stride: 0, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(carved(new THREE.IcosahedronGeometry(TARGET_RADIUS, 1), 0x7d1f35, { glow: 0.25 }));
@@ -363,8 +363,10 @@ export class View {
     const avatar = this.avatars[p.id]!;
     const { hunter, form, shield, change } = avatar;
     const alive = p.health > 0;
+    const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
+    const space = spaceAround(game.room.solids, pos, p.vel, yaw);
     if (!alive) change.amount = p.inForm ? 1 : 0;
-    else if (advance(change, p.inForm, p.grounded, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel));
+    else if (advance(change, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel));
     // In first person you see yourself only once the camera is clear of your body. A wall close behind can stop it
     // from ever getting clear.
     const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > (p.hunter === 'tusk' ? 1.7 : 1.1));
@@ -373,8 +375,6 @@ export class View {
     shield.visible = alive && p.shield > 0 && p.id !== 0;
 
     if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
-    const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
-    const space = spaceAround(game.room.solids, pos, p.vel, yaw);
     for (const figure of [hunter, form]) {
       if (!figure.group.visible) continue;
       figure.group.position.copy(pos);

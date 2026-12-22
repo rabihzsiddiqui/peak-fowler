@@ -138,12 +138,13 @@ export function firstSolidHit(from: Vec3, to: Vec3, solids: Solid[]): number | n
 export interface Space {
   left: number;
   right: number;
+  ahead: number;
   behind: number;
   above: number;
 }
 
 /** How far out `spaceAround` looks. Anything further away counts as this far. */
-export const SPACE_REACH = 1.2;
+export const SPACE_REACH = 1.6;
 const ANIMAL_HEIGHT = 0.45;
 
 /** How far the nearest walls and the ceiling are around an animal, now and over the next moment on its way. */
@@ -152,9 +153,13 @@ export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number):
   const back = vec(Math.sin(yaw), 0, Math.cos(yaw)), right = vec(back.z, 0, -back.x);
   const from = (start: Vec3, way: Vec3, far: number) => vec(start.x + way.x * far, start.y, start.z + way.z * far);
   const look = (start: Vec3, way: Vec3, far = SPACE_REACH) => (firstSolidHit(start, from(start, way, far), solids) ?? 1) * far;
-  const backing = Math.max(0, vel.x * back.x + vel.z * back.z) * 0.16;
-  const behind = Math.min(...[-0.1, 0.1].map((side) => look(from(middle, right, side), back, SPACE_REACH + backing))) - backing;
-  const space: Space = { left: SPACE_REACH, right: SPACE_REACH, behind: Math.max(PLAYER_RADIUS, behind), above: SPACE_REACH };
+  // Ahead and behind, count the distance it will have covered in a moment.
+  const along = (way: Vec3) => {
+    const moving = Math.max(0, vel.x * way.x + vel.z * way.z) * 0.2;
+    const far = Math.min(...[-0.1, 0.1].map((side) => look(from(middle, right, side), way, SPACE_REACH + moving))) - moving;
+    return Math.max(PLAYER_RADIUS, far);
+  };
+  const space: Space = { left: SPACE_REACH, right: SPACE_REACH, ahead: along(vec(-back.x, 0, -back.z)), behind: along(back), above: SPACE_REACH };
   for (const ahead of [0, 0.08, 0.16, 0.24]) {
     for (const along of [-0.15, 0.15, 0.45]) {
       const at = from(from(middle, vel, ahead), back, along);

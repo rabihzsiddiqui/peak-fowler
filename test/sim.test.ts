@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, spaceAround, topAt } from '../src/sim/collision';
+import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
 import { SPELLS, type HunterId } from '../src/sim/arsenal';
 import { carries, createGame as create, eyeOf, IDLE, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
 import { arena, testRoom, type Room, type Solid } from '../src/sim/room';
@@ -311,23 +311,24 @@ describe('space around an animal', () => {
   const still = { x: 0, y: 0, z: 0 };
 
   it('is open away from walls', () => {
-    expect(spaceAround(arena.solids, { x: 17, y: 0, z: 15 }, still, 0)).toEqual({ left: 1.2, right: 1.2, behind: 1.2, above: 1.2 });
+    expect(spaceAround(arena.solids, { x: 17, y: 0, z: 15 }, still, 0)).toEqual({ left: SPACE_REACH, right: SPACE_REACH, ahead: SPACE_REACH, behind: SPACE_REACH, above: SPACE_REACH });
   });
 
   it('shows each wall of a tunnel on its own side', () => {
     const space = spaceAround(arena.solids, { x: 17.6, y: 0, z: 0 }, still, 0);
     expect(space.right).toBeCloseTo(0.4);
-    expect(space.left).toBe(1.2);
+    expect(space.left).toBeCloseTo(1.6);
     const turned = spaceAround(arena.solids, { x: 17.6, y: 0, z: 0 }, still, Math.PI);
     expect(turned.left).toBeCloseTo(0.4);
     const across = spaceAround(arena.solids, { x: 17.6, y: 0, z: 0 }, still, Math.PI / 2);
     expect(across.behind).toBeCloseTo(0.4);
+    expect(across.ahead).toBeCloseTo(1.6);
     expect(across.above).toBeCloseTo(0.8);
   });
 
   it('sees a tunnel coming at full speed', () => {
     const at = { x: 17.6, y: 0, z: 13.5 };
-    expect(spaceAround(arena.solids, at, still, 0).right).toBe(1.2);
+    expect(spaceAround(arena.solids, at, still, 0).right).toBe(SPACE_REACH);
     expect(spaceAround(arena.solids, at, { x: 0, y: 0, z: -13 }, 0).right).toBeCloseTo(0.4);
   });
 });

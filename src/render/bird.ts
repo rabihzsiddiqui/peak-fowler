@@ -26,11 +26,17 @@ const SPARE = 0.05;
 /** How far a tucked wing turns down against its side. */
 const TUCK_ROLL = -0.95;
 /** It runs on foot when the walls or the ceiling are closer than the first of these, and takes off again beyond the second. */
-const NARROW = { side: [1.06, 1.15], behind: [0.75, 1], above: [0.9, 1] } as const;
+const NARROW = { side: [1.18, 1.32], behind: [0.85, 1.15], above: [0.9, 1] } as const;
+/** How much larger it is than its model. */
+const SIZE = 1.3;
 /** How high the middle of its body is when it stands. */
-const STANDING = 0.285;
+const STANDING = 0.285 * SIZE;
 /** How far a foot swings ahead and back, and how high it lifts, in a full run. */
-const STEP = { swing: 0.13, lift: 0.075 };
+const STEP = { swing: 0.13 * SIZE, lift: 0.075 * SIZE };
+/** How far its beak is ahead of its middle. */
+const BEAK = 0.4 * SIZE;
+/** The same for the root of its tail, behind. */
+const RUMP = 0.4 * SIZE;
 /** Where its feet lie under the tail in flight, measured from the hip, and how far the toes turn back. */
 const TRAILING = { down: 0.045, back: 0.235, toes: -2.5 };
 
@@ -125,12 +131,15 @@ export class Bird implements Figure {
   private pace = new Eased(12);
   /** How far its tail is lifted out of the way of a wall behind it, from 0 to 1. */
   private cocked = new Eased(26);
+  /** How far it draws back from a wall right in front of it, or forwards from one behind. */
+  private back = new Eased(26);
 
   /** `cloth` dyes the long feathers. */
   constructor(cloth = 0x6c38c8) {
     this.group.add(this.animal);
     this.animal.add(this.bird);
-    this.bird.position.z = 0.07; // keeps its beak out of a wall it has run into
+    this.bird.position.z = 0.07;
+    this.animal.scale.setScalar(SIZE);
     const map = featherTexture();
     const looks = {
       plumes: surface(0xffffff, { coloured: true, map, doubleSided: true, roughness: 0.6, rim: 0.22 }),
@@ -214,7 +223,7 @@ export class Bird implements Figure {
     const at = new THREE.Vector3(), turn = new THREE.Quaternion().copy(this.animal.quaternion).invert();
     for (const { side, drum, shank, foot, hip, upper, lower } of this.legs) {
       const beat = this.step + (side > 0 ? Math.PI : 0), swing = Math.cos(beat) * stretch, lift = Math.max(0, -Math.sin(beat)) * STEP.lift * (stretch / STEP.swing);
-      at.set(0, 0.004 + lift, 0.045 + swing * ahead).sub(this.animal.position).setX(0).applyQuaternion(turn).divideScalar(this.animal.scale.x).sub(this.bird.position).sub(hip);
+      at.set(0, (0.004 * SIZE) + lift, 0.045 * SIZE + swing * ahead).sub(this.animal.position).setX(0).applyQuaternion(turn).divideScalar(this.animal.scale.x).sub(this.bird.position).sub(hip);
       at.y = lerp(-TRAILING.down, at.y, onFoot);
       at.z = lerp(TRAILING.back, at.z, onFoot);
       const far = clamp(Math.hypot(at.y, at.z), 0.06, (upper + lower) * 0.995), way = Math.atan2(-at.z, -at.y);
@@ -222,7 +231,7 @@ export class Bird implements Figure {
       const thigh = way - Math.acos((upper * upper + far * far - lower * lower) / (2 * upper * far));
       const shin = way + Math.acos(clamp((lower * lower + far * far - upper * upper) / (2 * lower * far), -1, 1));
       const sole = -pitch - (lift / STEP.lift) * 0.9;
-      drum.rotation.set(thigh, 0, clamp((swing * across) / 0.22, -0.5, 0.5) * onFoot);
+      drum.rotation.set(thigh, 0, clamp((swing * across) / (0.22 * SIZE), -0.5, 0.5) * onFoot);
       shank.rotation.x = shin - thigh;
       foot.rotation.x = lerp(TRAILING.toes, sole, onFoot) - shin;
     }
@@ -248,12 +257,13 @@ export class Bird implements Figure {
     for (const wing of this.wings) this.poseWing(wing, fold, lerp(raise, TUCK_ROLL + jog, foot), bend * (1 - foot));
 
     const path = pathOf('kestrel', change);
-    this.step += dt * Math.min(speed / STEP.swing, 34);
+    this.step += dt * Math.min(speed / STEP.swing, 32);
     // It stands tall, and leans into a run.
     const lean = lerp(p.grounded ? pitch * 0.15 : clamp(drift.y * 0.05, -0.4, 0.5), lerp(0.5, 0.2, pace), foot) * settled;
-    const hop = Math.abs(Math.sin(this.step)) * 0.022 * pace;
-    this.animal.scale.setScalar(lerp(0.86, 1, settled));
+    const hop = Math.abs(Math.sin(this.step)) * 0.022 * SIZE * pace;
+    this.animal.scale.setScalar(SIZE * lerp(0.86, 1, settled));
     carryAnimal(this.animal, path, 0, lean, lerp(Math.sin(time * 2.4) * 0.03 * settled, STANDING + hop - path.height, foot));
+    this.animal.position.z += this.back.to((Math.max(0, BEAK + 0.02 - space.ahead) - Math.max(0, RUMP - space.behind)) * settled, dt);
     // Close to the ground it banks less, so nothing scrapes the floor.
     this.group.rotation.z *= lerp(p.grounded ? 0.6 : 1, 0.25, foot);
     this.poseLegs(foot, path.pitch + Math.PI / 2 + lean, drift);
@@ -261,7 +271,7 @@ export class Bird implements Figure {
     // The tail fans out to climb, turn and stop. On foot it is held level behind.
     const fan = lerp(clamp(0.7 + effort * 0.4 + Math.abs(drift.x) * 0.03, 0, 1.1), 0.3, foot) * settled + (1 - settled);
     for (const { bone: feather, turn } of this.tail) feather.rotation.y = turn * (fan - 1);
-    const cocked = this.cocked.to((1 - clamp((space.behind - 0.45) / 0.65, 0, 1)) * change.amount, dt);
+    const cocked = this.cocked.to((1 - clamp((space.behind - 0.8) / 0.6, 0, 1)) * change.amount, dt);
     bone('tail').rotation.set(-cocked * 1.3 - (lean + 0.06) * foot + effort * 0.12 * settled + Math.sin(time * 2.4 - 0.6) * 0.03, clamp(drift.x * 0.025, -0.3, 0.3) * (1 - foot * 0.5), 0);
     for (const [name, side] of [['l', -1], ['r', 1]] as const) {
       for (let i = 0; i < 5; i++) {
