@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Player } from '../sim/game';
 import type { Figure, Motion } from './figure';
 import { glowSprite, HERO, shaded, SPELL_COLOURS, surface } from './palette';
-import { body, Cloth, grid, limb, strand } from './shape';
+import { body, Cloth, grid, limb, spline, strand } from './shape';
 
 // The main character and her bird form. Proportions are in metres, colours are in palette.ts.
 
@@ -80,9 +80,13 @@ function panelTexture(base: number, tip: number, trim: boolean): THREE.Texture {
   });
 }
 
-/** The face, seen straight on. */
+// The face picture covers this much of the head, in metres: x from -HALF_FACE to HALF_FACE, y from CHIN upwards.
+const HALF_FACE = 0.085, CHIN = -0.125, FACE_HEIGHT = 0.245;
+
+/** The face, seen straight on. The left half of each feature is drawn once and mirrored. */
 function faceTexture(): THREE.Texture {
-  return painted(512, 512, (c) => {
+  return painted(1024, 1024, (c) => {
+    c.scale(2, 2);
     c.fillStyle = css(HERO.skin);
     c.fillRect(0, 0, 512, 512);
     for (const side of [-1, 1]) {
@@ -90,66 +94,84 @@ function faceTexture(): THREE.Texture {
       c.translate(256, 0);
       c.scale(side, 1);
 
-      const blush = c.createRadialGradient(118, 330, 4, 118, 330, 62);
-      blush.addColorStop(0, 'rgb(226 132 132 / 0.42)');
-      blush.addColorStop(1, 'rgb(226 132 132 / 0)');
+      const blush = c.createRadialGradient(126, 342, 4, 126, 342, 58);
+      blush.addColorStop(0, 'rgb(224 120 124 / 0.34)');
+      blush.addColorStop(1, 'rgb(224 120 124 / 0)');
       c.fillStyle = blush;
-      c.fillRect(40, 250, 170, 160);
+      c.fillRect(50, 270, 160, 150);
 
-      // Blue-violet shadow above the eye.
-      c.fillStyle = 'rgb(96 92 190 / 0.45)';
-      c.beginPath();
-      c.moveTo(44, 256);
-      c.quadraticCurveTo(100, 196, 176, 228);
-      c.quadraticCurveTo(110, 230, 44, 256);
-      c.fill();
+      // Blue-violet shadow on the lid.
+      const lid = c.createLinearGradient(0, 246, 0, 282);
+      lid.addColorStop(0, 'rgb(84 84 190 / 0)');
+      lid.addColorStop(1, 'rgb(70 70 176 / 0.6)');
+      c.fillStyle = lid;
+      c.fill(new Path2D('M46 292 Q72 246 116 248 Q150 252 166 272 L150 282 Q100 262 46 292 Z'));
 
-      const eye = new Path2D('M46 262 Q92 216 158 240 Q142 278 100 282 Q66 282 46 262 Z');
-      c.fillStyle = '#f3f3fb';
+      // A long almond eye that lifts at the outer corner.
+      const eye = new Path2D('M47 297 Q66 272 100 270 Q132 269 152 281 Q136 303 104 306 Q70 307 47 297 Z');
+      c.fillStyle = '#eceefa';
       c.fill(eye);
       c.save();
       c.clip(eye);
-      const iris = c.createRadialGradient(102, 256, 4, 102, 252, 30);
-      iris.addColorStop(0, '#9fd6ff');
-      iris.addColorStop(0.6, '#3b7fe0');
-      iris.addColorStop(1, '#14307f');
+      const iris = c.createRadialGradient(100, 294, 3, 100, 286, 27);
+      iris.addColorStop(0, '#a5dcff');
+      iris.addColorStop(0.55, '#3f86e6');
+      iris.addColorStop(1, '#122c78');
       c.fillStyle = iris;
       c.beginPath();
-      c.ellipse(102, 251, 26, 29, 0, 0, 7);
+      c.ellipse(100, 286, 26, 20, 0, 0, 7);
       c.fill();
-      c.fillStyle = '#0a0e26';
+      c.fillStyle = '#080c22';
       c.beginPath();
-      c.ellipse(102, 251, 10, 13, 0, 0, 7);
+      c.ellipse(100, 286, 10, 8.5, 0, 0, 7);
       c.fill();
+      c.fillStyle = 'rgb(20 24 70 / 0.4)';
+      c.fillRect(40, 266, 120, 9);
       c.fillStyle = '#ffffff';
       c.beginPath();
-      c.ellipse(102 - side * 9, 240, 6, 7, 0, 0, 7);
+      c.ellipse(100 - side * 9, 279, 5.5, 4.5, 0, 0, 7);
       c.fill();
       c.restore();
 
-      c.strokeStyle = '#12163c';
+      // Lashes, thicker towards the outside, then the lower lid.
+      c.fillStyle = '#10143a';
+      c.fill(new Path2D('M45 298 Q64 269 100 266 Q136 264 170 270 Q160 279 152 283 Q132 272 100 273 Q68 275 45 298 Z'));
+      c.strokeStyle = 'rgb(50 40 90 / 0.65)';
       c.lineCap = 'round';
-      c.lineWidth = 9;
-      c.stroke(new Path2D('M46 262 Q92 216 158 240 L176 230'));
-      c.lineWidth = 2.5;
-      c.stroke(new Path2D('M66 275 Q104 290 142 270'));
-      c.strokeStyle = '#2b4fae';
-      c.lineWidth = 8;
-      c.stroke(new Path2D('M42 208 Q96 172 172 192'));
+      c.lineWidth = 2;
+      c.stroke(new Path2D('M66 303 Q104 311 148 286'));
 
-      c.fillStyle = 'rgb(150 84 84 / 0.5)';
+      c.fillStyle = '#2a50b4';
+      c.fill(new Path2D('M42 252 Q104 226 172 238 Q108 236 44 260 Z'));
+
+      c.fillStyle = 'rgb(140 74 78 / 0.55)';
       c.beginPath();
-      c.ellipse(11, 345, 5, 3, 0, 0, 7);
+      c.ellipse(13, 379, 6, 2.6, -0.2, 0, 7);
       c.fill();
       c.restore();
     }
-    c.fillStyle = '#c4505c';
-    c.fill(new Path2D('M214 402 Q240 388 256 396 Q272 388 298 402 Q256 412 214 402 Z'));
-    c.fillStyle = '#d9707a';
-    c.fill(new Path2D('M218 404 Q256 412 294 404 Q276 427 256 427 Q236 427 218 404 Z'));
-    c.strokeStyle = '#7c2b3a';
-    c.lineWidth = 2.5;
-    c.stroke(new Path2D('M212 402 Q256 412 300 402'));
+    c.fillStyle = '#c24c5a';
+    c.fill(new Path2D('M212 419 Q238 408 250 410 Q256 412 262 410 Q274 408 300 419 Q256 425 212 419 Z'));
+    c.fillStyle = '#de7480';
+    c.fill(new Path2D('M216 420 Q256 426 296 420 Q278 436 256 436 Q234 436 216 420 Z'));
+    c.fillStyle = 'rgb(255 225 225 / 0.45)';
+    c.fill(new Path2D('M240 427 Q256 430 270 427 Q256 433 240 427 Z'));
+    c.strokeStyle = '#74273a';
+    c.lineWidth = 2;
+    c.stroke(new Path2D('M209 418 Q256 426 303 418'));
+  });
+}
+
+/** Fine strands running down the hair. White, so the hair's own colours show through. */
+function strandTexture(): THREE.Texture {
+  return painted(1024, 64, (c) => {
+    c.fillStyle = '#e6e6e6';
+    c.fillRect(0, 0, 1024, 64);
+    for (let i = 0; i < 520; i++) {
+      const wide = 1 + ((i * 7) % 5);
+      c.fillStyle = i % 2 ? `rgb(255 255 255 / ${0.12 + ((i * 13) % 10) * 0.03})` : `rgb(40 44 90 / ${0.05 + ((i * 17) % 10) * 0.025})`;
+      c.fillRect((i * 619) % 1024, 0, wide, 64);
+    }
   });
 }
 
@@ -218,59 +240,99 @@ export class Hero implements Figure {
   }
 
   private buildHead(): void {
-    // A sphere pulled into a narrow jaw, with the face painted straight onto its front.
-    const skull = new THREE.SphereGeometry(0.1, 40, 32);
+    const { smoothstep, lerp } = THREE.MathUtils;
+    const bump = (d: number, width: number) => Math.exp(-((d / width) ** 2));
+
+    // Outlines of the head from chin to crown: height, half-width, and how far it reaches forwards and backwards.
+    const outline = [
+      [-0.119, 0.004, 0.06, -0.05], [-0.115, 0.018, 0.071, -0.03], [-0.1, 0.036, 0.081, 0.012], [-0.075, 0.056, 0.086, 0.05],
+      [-0.04, 0.0715, 0.0885, 0.08], [0, 0.0775, 0.089, 0.096], [0.04, 0.077, 0.086, 0.098], [0.08, 0.06, 0.066, 0.078], [0.104, 0.034, 0.036, 0.046], [0.114, 0.002, 0.002, 0.004],
+    ];
+    const slice = (y: number, column: 1 | 2 | 3) => {
+      const k = Math.max(1, outline.findIndex((o) => o[0]! >= y));
+      const from = outline[k - 1]!, to = outline[k]!;
+      const before = outline[Math.max(0, k - 2)]!, after = outline[Math.min(outline.length - 1, k + 1)]!;
+      return spline(before[column]!, from[column]!, to[column]!, after[column]!, (y - from[0]!) / (to[0]! - from[0]!));
+    };
+    const skull = grid(88, 76, (u, v, out) => {
+      // Most of the points go to the face, where the detail is.
+      const across = u * 2 - 1;
+      const angle = Math.sign(across) * Math.abs(across) ** 1.6 * Math.PI;
+      const y = lerp(0.114, -0.119, v);
+      const cos = Math.cos(angle);
+      const x = -Math.sin(angle) * slice(y, 1);
+      let z = cos > 0 ? -(cos ** 0.8) * slice(y, 2) : -cos * slice(y, 3);
+      if (cos > 0) {
+        const bridge = smoothstep(-y, -0.004, 0.054) * (1 - smoothstep(-y, 0.056, 0.069));
+        z -= 0.0135 * bridge * bump(x, 0.0065 + 0.0035 * bridge);
+        z += 0.005 * bump(Math.abs(x) - 0.033, 0.017) * bump(y + 0.014, 0.014); // eyes sit back a little
+        z -= 0.003 * bump(x, 0.015) * bump(y + 0.08, 0.008); // lips
+        z -= 0.003 * bump(x, 0.013) * bump(y + 0.106, 0.01); // chin
+      }
+      out.set(x, y, z);
+    });
     const pos = skull.getAttribute('position'), uv = skull.getAttribute('uv');
     for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i) / 0.1, y = pos.getY(i) / 0.1, z = pos.getZ(i) / 0.1;
-      const low = Math.max(0, -y);
-      x *= 0.84 * (1 - 0.46 * low ** 1.5);
-      z *= 0.95 * (1 - (z > 0 ? 0.4 : 0.12) * low ** 1.4);
-      if (z < 0) z -= 0.075 * Math.exp(-((x / 0.075) ** 2) - ((y + 0.29) / 0.1) ** 2); // nose
-      y *= y < 0 ? 1.18 : 1;
-      pos.setXYZ(i, x * 0.1, y * 0.1, z * 0.1);
-      // Only the front half shows the face. Elsewhere the edge of the picture is plain skin.
-      uv.setXY(i, z < 0 ? 0.5 + x * 0.56 : 0.02, 0.5 + y * 0.42);
+      // Only the front shows the face. Elsewhere the edge of the picture is plain skin.
+      uv.setXY(i, pos.getZ(i) < -0.01 ? 0.5 - pos.getX(i) / (2 * HALF_FACE) : 0.01, (pos.getY(i) - CHIN) / FACE_HEIGHT);
     }
-    skull.computeVertexNormals();
-    const face = surface(0xffffff, { map: faceTexture(), roughness: 0.55, rim: 0.5 });
+    const face = surface(0xffffff, { map: faceTexture(), roughness: 0.55, rim: 0.4 });
+    // Hair shades the whole face, so give it a little light of its own to stay readable.
+    face.emissive.set(0xffffff);
+    face.emissiveMap = face.map;
+    face.emissiveIntensity = 0.13;
     this.head.add(mesh(skull, face));
 
-    const hair = surface(HERO.hair, { roughness: 0.38, rim: 1.1 });
-    const light = surface(HERO.hairLight, { roughness: 0.34, rim: 1.1 });
+    // The bob is one smooth shell over the head. Its lower edge does the styling: a V between the brows,
+    // open at the temples, long points beside the chin, then shorter towards the nape.
+    const TEMPLE = 0.86, FRONT = 1.02, TOP = 0.13, WIDEST = 0.02;
+    const hem = (angle: number) => {
+      if (angle < TEMPLE) return -0.006 + 0.068 * (angle / TEMPLE) ** 0.85;
+      if (angle < FRONT) return lerp(0.062, -0.172, (angle - TEMPLE) / (FRONT - TEMPLE));
+      const back = (angle - FRONT) / (Math.PI - FRONT);
+      const tips = Math.abs(((back * 5) % 1) - 0.5) * 0.026;
+      return -0.172 + 0.088 * back ** 0.62 + tips * Math.min(1, back * 5);
+    };
+    const shell = grid(180, 40, (u, v, out) => {
+      const angle = (u - 0.5) * Math.PI * 2, from = Math.abs(angle);
+      const y = lerp(TOP, hem(from), v ** 1.7);
+      const low = Math.max(0, WIDEST - y) / 0.19;
+      const dome = y > WIDEST ? Math.sqrt(Math.max(0, 1 - ((y - WIDEST) / (TOP - WIDEST)) ** 2)) : 1 - 0.2 * low ** 1.8;
+      const fringe = 0.005 * (1 - smoothstep(from, TEMPLE - 0.08, TEMPLE + 0.02));
+      const strands = 1 + 0.009 * Math.sin(from * 21) * Math.min(1, v * 2);
+      const wide = (0.0945 + fringe + 0.012 * bump(y + 0.035, 0.05)) * dome * strands;
+      const front = (0.106 + fringe) * dome * strands, behind = (0.117 - 0.03 * low) * dome * strands;
+      const cos = Math.cos(angle);
+      out.set(-Math.sin(angle) * wide, y, cos > 0 ? -(cos ** 0.9) * front : -cos * behind);
+    });
+    const colors: number[] = [];
+    const dark = new THREE.Color(HERO.hair).multiplyScalar(0.62), main = new THREE.Color(HERO.hair), bright = new THREE.Color(HERO.hairLight);
+    const tone = new THREE.Color();
+    for (let row = 0; row <= 40; row++) {
+      for (let column = 0; column <= 180; column++) {
+        const angle = (column / 180 - 0.5) * Math.PI * 2;
+        tone.copy(dark).lerp(main, smoothstep(row / 40, 0, 0.7));
+        // One half of the fringe catches the light.
+        if (angle > 0 && angle < TEMPLE) tone.lerp(bright, 0.75 * (1 - angle / TEMPLE) + 0.15);
+        colors.push(tone.r, tone.g, tone.b);
+      }
+    }
+    shell.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const bob = surface(0xffffff, { map: strandTexture(), roughness: 0.42, rim: 0.9, doubleSided: true });
+    bob.vertexColors = true;
+    this.head.add(mesh(shell, bob));
+
+    const hair = surface(HERO.hair, { roughness: 0.42, rim: 0.9 });
+    const light = surface(HERO.hairLight, { roughness: 0.4, rim: 0.9 });
     const lock = (points: [number, number, number][], width: number, thick: number, side: [number, number, number], material = hair, fullest = 0.35) =>
       this.head.add(mesh(strand(points, width, thick, side, fullest, 0.5), material));
-
-    // The cap leaves the face open, and locks hang from it into a pointed bob.
-    this.head.add(
-      mesh(
-        grid(36, 18, (u, v, out) => {
-          const angle = (u - 0.5) * Math.PI * 2;
-          const front = Math.max(0, Math.cos(angle));
-          const down = v * (1.95 - 1.02 * front ** 0.6);
-          out.set(Math.sin(angle) * Math.sin(down) * -0.106, Math.cos(down) * 0.118 + 0.006, -Math.cos(angle) * Math.sin(down) * 0.115 + 0.006);
-        }),
-        hair,
-      ),
-    );
-    // Fringe: three locks that meet in a point between the brows, the middle one catching the light.
-    lock([[0, 0.12, -0.02], [-0.022, 0.108, -0.082], [-0.03, 0.07, -0.108], [-0.003, 0.002, -0.109]], 0.036, 0.012, [1, 0, 0]);
-    lock([[0, 0.12, -0.02], [0.03, 0.108, -0.08], [0.036, 0.07, -0.106], [0.003, 0.004, -0.11]], 0.034, 0.012, [1, 0, 0]);
-    lock([[0.004, 0.124, -0.02], [0.008, 0.113, -0.085], [0.006, 0.075, -0.114], [0, -0.008, -0.114]], 0.021, 0.012, [1, 0, 0], light);
-    for (const s of [-1, 1]) {
-      // Long front locks past the chin, then shorter ones towards the back.
-      lock([[s * 0.03, 0.116, -0.03], [s * 0.084, 0.07, -0.076], [s * 0.093, -0.02, -0.078], [s * 0.074, -0.1, -0.082], [s * 0.056, -0.178, -0.08]], 0.034, 0.013, [0, 0, 1]);
-      lock([[s * 0.05, 0.1, -0.01], [s * 0.103, 0.05, -0.036], [s * 0.108, -0.04, -0.034], [s * 0.088, -0.135, -0.03]], 0.04, 0.014, [0, 0, 1], s > 0 ? light : hair);
-      lock([[s * 0.05, 0.1, 0.02], [s * 0.107, 0.04, 0.012], [s * 0.104, -0.045, 0.02], [s * 0.074, -0.12, 0.024]], 0.042, 0.015, [0, 0, 1]);
-      lock([[s * 0.04, 0.09, 0.05], [s * 0.084, 0.03, 0.07], [s * 0.078, -0.045, 0.074], [s * 0.046, -0.112, 0.056]], 0.044, 0.016, [s * 0.6, 0, -0.8]);
-    }
-    lock([[0, 0.1, 0.05], [0, 0.03, 0.118], [0, -0.05, 0.106], [0, -0.115, 0.066]], 0.05, 0.017, [1, 0, 0]);
     // The swept-back spikes.
     lock([[-0.02, 0.07, 0.06], [-0.045, 0.05, 0.13], [-0.075, 0.062, 0.19], [-0.105, 0.09, 0.25]], 0.036, 0.018, [0, 1, 0.2], hair, 0.25);
     lock([[-0.03, 0.02, 0.07], [-0.06, 0, 0.13], [-0.09, -0.008, 0.18], [-0.125, 0.008, 0.225]], 0.034, 0.018, [0, 1, 0.2], light, 0.25);
     lock([[0.02, 0.05, 0.07], [0.03, 0.03, 0.13], [0.03, 0.035, 0.18], [0.02, 0.06, 0.225]], 0.03, 0.017, [0, 1, 0.2], hair, 0.25);
 
-    this.figure.add(at(this.head, 0, 1.605, -0.012));
+    this.head.scale.setScalar(1.12);
+    this.figure.add(at(this.head, 0, 1.622, -0.008));
   }
 
   private buildLegs(skin: THREE.Material): void {

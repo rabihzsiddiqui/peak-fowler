@@ -36,6 +36,11 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
 - `src/render` draws the game with Three.js.
     - `hero.ts` has the main character and her bird form, with their colours in `palette.ts`.
-    - `arm.ts` has the first-person hand and its gestures.
+    - `arm.ts` has the first-person arm and its gestures, and `hand.ts` the hand's bones and skin.
     - `props.ts` has the opponents, which are stand-ins for now, and the pickups.
     - `scenery.ts` has the arena's surfaces, lights and sky.
+- `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
+
+## Credits
+
+The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `src/assets/hand/LICENSE.md`. Its proportions, surface detail, skin and nails are our own.
