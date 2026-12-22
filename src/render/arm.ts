@@ -3,7 +3,8 @@ import type { HunterId, SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { openHand } from './figure';
 import { Hand } from './hand';
-import { glowSprite, GOLD, HERO, LEATHER, PLAYER_COLOURS, shaded, SKIN, SPELL_COLOURS, surface } from './palette';
+import { HandChain } from './jewellery';
+import { glowSprite, GOLD, LEATHER, PLAYER_COLOURS, shaded, SKIN, SPELL_COLOURS, surface } from './palette';
 import { body, type Slice } from './shape';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
@@ -26,6 +27,8 @@ interface Gesture {
   focus?: [number, number, number];
   /** How big the magic is at rest. */
   glow: number;
+  /** Draws the glow this much further from the eye, so its flat picture never cuts through the hand. */
+  behind: number;
   /** How casting moves the hand, at full strength. */
   cast: { tilt: number; push: number; open: number };
 }
@@ -33,14 +36,16 @@ interface Gesture {
 const finger = (a: number, b: number, c: number, spread = 0): Finger => ({ curl: [a, b, c], spread });
 
 const GESTURES: Record<SpellId, Gesture> = {
-  // A relaxed hand, as if resting on a computer mouse. It opens into CHARGED as the spell builds.
+  // A relaxed hand reaching out: the index finger leads, and each finger below it curls a little more.
+  // It opens into CHARGED as the spell builds.
   bolt: {
-    wrist: [0.6, 0.08],
-    roll: 0.05,
-    offset: [0, -0.02, 0],
-    digits: [finger(0.3, 0.3, 0.35, -0.5), finger(0.2, 0.42, 0.28, 0.06), finger(0.16, 0.44, 0.28, 0.01), finger(0.22, 0.46, 0.3, -0.04), finger(0.3, 0.48, 0.3, -0.1)],
+    wrist: [0.2, 0.05],
+    roll: -0.34,
+    offset: [0.005, -0.01, 0],
+    digits: [finger(0.3, 0.12, 0.15, 0.02), finger(0, 0.16, 0.12, 0.03), finger(0.36, 0.5, 0.3, 0.01), finger(0.58, 0.66, 0.38, -0.01), finger(0.76, 0.74, 0.42, -0.04)],
     focus: [-0.012, -0.055, -0.055],
     glow: 0.085,
+    behind: 0.12,
     cast: { tilt: 0.2, push: 0.05, open: 0.35 },
   },
   // The palm turns up and cups a flame, then throws it.
@@ -51,6 +56,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     digits: [finger(0.1, 0.15, 0.2, -0.1), finger(0.3, 0.4, 0.3, 0.1), finger(0.28, 0.4, 0.3), finger(0.34, 0.44, 0.3, -0.04), finger(0.42, 0.45, 0.3, -0.12)],
     focus: [0, -0.08, -0.075],
     glow: 0.085,
+    behind: -0.1,
     cast: { tilt: -0.7, push: -0.13, open: 1 },
   },
   // One finger points at the target.
@@ -60,6 +66,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     offset: [0, 0, 0],
     digits: [finger(0.35, 0.35, 0.5, -0.55), finger(-0.02, 0.06, 0.04), finger(1.05, 1.35, 0.7, 0.02), finger(1.2, 1.45, 0.75), finger(1.25, 1.45, 0.75, -0.02)],
     glow: 0.034,
+    behind: 0,
     cast: { tilt: 0.38, push: 0.07, open: 0 },
   },
 };
@@ -72,12 +79,13 @@ const CHARGED: Gesture = {
   digits: [finger(-0.1, 0, 0.05, 0.1), finger(-0.02, 0.08, 0.06, 0.14), finger(-0.06, 0.05, 0.05, 0.03), finger(0, 0.1, 0.07, -0.07), finger(0.06, 0.14, 0.1, -0.18)],
   focus: [-0.006, -0.06, -0.06],
   glow: 0.09,
+  behind: 0.12,
   cast: { tilt: 0.12, push: 0.07, open: 0.3 },
 };
 
 /** The same hand serves both hunters. Tusk's is heavier and darker. */
 const HANDS: Record<HunterId, { size: number; tint: number; nail: number }> = {
-  kestrel: { size: 1, tint: 0xffffff, nail: HERO.blue },
+  kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6 },
   tusk: { size: 1.2, tint: 0xb07a58, nail: 0x4b382c },
 };
 
@@ -87,6 +95,7 @@ const along = (slices: Slice[], around = 20) => body(slices, around).rotateX(-Ma
 export class CastingArm {
   readonly group = new THREE.Group();
   private hand: Hand;
+  private chain?: HandChain;
   private magic = new THREE.Group();
   private halo = glowSprite(0xffffff, 1);
   private core = glowSprite(0xffffff, 1);
@@ -111,44 +120,12 @@ export class CastingArm {
       return mesh;
     };
     const skin = surface(SKIN[hunter], { roughness: 0.52, rim: 0.35 });
-    add(this.hand.root, along([[-0.42, 0.05, 0.047], [-0.28, 0.046, 0.043], [-0.14, 0.036, 0.032], [-0.055, 0.026, 0.022]]), skin);
-    if (hunter === 'kestrel') this.dressHero(add);
+    add(this.hand.root, this.hand.forearm(), skin);
+    if (hunter === 'kestrel') this.chain = new HandChain(this.hand);
     else this.dressTusk(add);
 
     this.magic.add(this.halo, this.core, this.light, ...this.motes);
     this.hand.palm.add(this.magic);
-  }
-
-  /** Bare arm, a gold band with a gem at the wrist, and violet cloth falling from the elbow. */
-  private dressHero(add: (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => THREE.Mesh): void {
-    const gold = surface(HERO.gold, { metalness: 0.8, roughness: 0.3 });
-    const blue = surface(HERO.blue, { roughness: 0.45 });
-    const group = this.hand.root;
-    add(group, along([[-0.1, 0.0355, 0.0325], [-0.095, 0.0365, 0.0335], [-0.05, 0.0305, 0.0268], [-0.045, 0.0295, 0.0258]]), blue);
-    for (const [z, r] of [[0.1, 0.0365], [0.046, 0.0302]] as const) {
-      add(group, new THREE.TorusGeometry(r, 0.0026, 8, 32).scale(1, 0.88, 1), gold).position.z = z;
-    }
-    const gem = add(group, new THREE.OctahedronGeometry(1, 0).scale(0.0085, 0.005, 0.015), surface(HERO.gem, { flat: true, roughness: 0.1, glow: 0.8 }));
-    gem.position.set(0, 0.032, 0.073);
-    for (const s of [-1, 1]) {
-      for (const e of [-1, 1]) {
-        const bar = add(group, new THREE.BoxGeometry(0.0025, 0.0025, 0.021), gold);
-        bar.position.set(s * 0.0055, 0.0315, 0.073 + e * 0.0095);
-        bar.rotation.y = -s * e * 0.52;
-      }
-    }
-    // A pointed cuff: long underneath, short on top.
-    const violet = surface(HERO.violet, { roughness: 0.6, doubleSided: true, rim: 0.9 });
-    const sleeve = new THREE.CylinderGeometry(0.056, 0.115, 0.36, 36, 10, true).rotateX(-Math.PI / 2).translate(0, 0, 0.4);
-    const pos = sleeve.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-      const angle = Math.atan2(pos.getX(i), pos.getY(i));
-      const near = 1 - (pos.getZ(i) - 0.22) / 0.36;
-      const fold = 1 + Math.sin(angle * 9) * 0.05;
-      pos.setXYZ(i, pos.getX(i) * fold, pos.getY(i) * fold, pos.getZ(i) + (Math.cos(angle) + 0.2) * 0.05 * near);
-    }
-    sleeve.computeVertexNormals();
-    add(group, sleeve, violet);
   }
 
   private dressTusk(add: (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => THREE.Mesh): void {
@@ -184,6 +161,7 @@ export class CastingArm {
     blend(pose.offset, goal.offset, ease);
     pose.cast = goal.cast;
     pose.glow += (goal.glow - pose.glow) * ease;
+    pose.behind += (goal.behind - pose.behind) * ease;
     pose.roll += (goal.roll - pose.roll) * ease;
     pose.digits.forEach((f, i) => {
       blend(f.curl, goal.digits[i]!.curl, ease);
@@ -211,6 +189,7 @@ export class CastingArm {
 
     const tip = new THREE.Vector3();
     this.group.updateMatrixWorld(true);
+    this.chain?.update();
     this.hand.palm.worldToLocal(this.hand.tip.getWorldPosition(tip));
     blend(pose.focus, goal.focus ?? tip.toArray(), ease);
     this.magic.position.fromArray(pose.focus);
@@ -221,9 +200,15 @@ export class CastingArm {
     const size = (pose.glow * (1 - recoil * 0.7) + p.charge * 0.075) * flicker + this.flash * 0.09;
     this.halo.material.color.set(color);
     this.halo.material.opacity = 0.85;
-    this.halo.scale.setScalar(size * 2.4);
-    this.core.scale.setScalar(size * 0.9);
+    const spot = this.focus(new THREE.Vector3());
+    const further = 1 + pose.behind / spot.length(); // the eye is at the origin
+    this.halo.position.copy(this.magic.worldToLocal(spot.multiplyScalar(further)));
+    this.core.position.copy(this.halo.position);
+    this.halo.scale.setScalar(size * 2.4 * further);
+    this.core.scale.setScalar(size * 0.9 * further);
     this.light.color.set(color);
+    // Held off the palm a little, so it lights the hand softly.
+    this.light.position.set(0, goal.focus ? -0.06 : 0, goal.focus ? -0.03 : 0);
     this.light.intensity = (0.05 + p.charge * 0.22 + this.flash * 0.3) * (p.spell === 'bolt' ? 1 : 1.6);
     this.motes.forEach((mote, i) => {
       const angle = this.time * (2.5 + p.charge * 9) + (i * Math.PI * 2) / 5;
@@ -244,6 +229,7 @@ function mix(from: Gesture, to: Gesture, amount: number): Gesture {
   if (pose.focus && to.focus) blend(pose.focus, to.focus, amount);
   pose.roll = between(from.roll, to.roll);
   pose.glow = between(from.glow, to.glow);
+  pose.behind = between(from.behind, to.behind);
   pose.digits.forEach((f, i) => {
     blend(f.curl, to.digits[i]!.curl, amount);
     f.spread = between(f.spread, to.digits[i]!.spread);
