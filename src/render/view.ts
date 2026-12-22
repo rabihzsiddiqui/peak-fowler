@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { EYE_HEIGHT, TARGET_RADIUS, TICK, type Game, type GameEvent } from '../sim/game';
+import type { HunterId, WeaponId } from '../sim/arsenal';
+import { firstSolidHit } from '../sim/collision';
+import { EYE_HEIGHT, TARGET_RADIUS, TICK, type Game, type GameEvent, type Player } from '../sim/game';
 import type { SolidStyle } from '../sim/room';
-import { vec, type Vec3 } from '../sim/vec';
+import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { solidGeometry } from './geometry';
+import { buildCannon, buildForms, buildPickup, HOT, inked, INK, WEAPON_COLOURS } from './models';
 
 const COLOURS: Record<SolidStyle, number> = {
   floor: 0xbfe3cf,
@@ -11,12 +14,14 @@ const COLOURS: Record<SolidStyle, number> = {
   platform: 0xf4e9c9,
   crate: 0xe9b949,
 };
-const INK = 0x0c2a2f;
-const HOT = 0xff7043;
 const SKY = 0xffd9b8;
 
 const VERTICAL_FOV = 65;
-const PULSE_POOL = 16;
+const SHOT_POOL = 24;
+const MINE_POOL = 3;
+const BEAM_TIME = 0.18;
+const FORM_SWITCH_TIME = 0.15;
+const FORM_CAMERA_DISTANCE = 4.2;
 const SPARK_POOL = 12;
 const SPARK_TIME = 0.22;
 const MUZZLE = new THREE.Vector3(0.24, -0.2, -0.7);
@@ -32,11 +37,20 @@ export class View {
   // The cannon is drawn in a second pass, so it never pokes through walls.
   private cannonScene = new THREE.Scene();
   private cannonCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 10);
-  private cannon = new THREE.Group();
+  private cannon = buildCannon();
+  private forms = buildForms();
+  private formBlend = 0; // 0 in first person, 1 behind the movement form
 
-  private targets: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>[] = [];
-  private pulses: THREE.Mesh[] = [];
-  private pulseOffsets = new Map<number, { offset: THREE.Vector3; age: number }>();
+  private targets: THREE.Mesh[] = [];
+  private pickups: THREE.Group[] = [];
+  private shots: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  private mines: THREE.Mesh[] = [];
+  private beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.035, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5),
+    new THREE.MeshBasicMaterial({ color: WEAPON_COLOURS.beam, transparent: true }),
+  );
+  private beamAge = Infinity;
+  private shotOffsets = new Map<number, { offset: THREE.Vector3; age: number }>();
   private sparks: { mesh: THREE.Mesh; age: number }[] = [];
 
   private recoil = 0;
@@ -60,7 +74,8 @@ export class View {
       scene.add(sun);
     }
     this.buildRoom(game);
-    this.buildCannon();
+    this.cannon.group.scale.setScalar(0.55);
+    this.cannonScene.add(this.cannon.group);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -92,44 +107,39 @@ export class View {
     this.scene.add(new THREE.LineSegments(gridGeometry, new THREE.LineBasicMaterial({ color: 0x8cc4ad })));
 
     const ball = new THREE.IcosahedronGeometry(TARGET_RADIUS, 1);
-    const ballEdges = new THREE.EdgesGeometry(ball);
     for (const target of game.targets) {
-      const mesh = new THREE.Mesh(ball, new THREE.MeshLambertMaterial({ color: HOT, flatShading: true }));
+      const mesh = inked(ball, HOT);
       mesh.position.copy(target.pos);
-      mesh.add(new THREE.LineSegments(ballEdges, new THREE.LineBasicMaterial({ color: INK })));
       this.targets.push(mesh);
       this.scene.add(mesh);
     }
+    for (const pickup of game.pickups) {
+      const group = buildPickup(pickup.weapon);
+      group.position.copy(pickup.pos);
+      this.pickups.push(group);
+      this.scene.add(group);
+    }
+    this.beam.visible = false;
+    this.scene.add(this.beam, this.forms.kestrel, this.forms.tusk);
 
-    const pulse = new THREE.SphereGeometry(0.09, 8, 6);
-    const spark = new THREE.IcosahedronGeometry(0.16, 0);
-    for (let i = 0; i < PULSE_POOL; i++) {
-      const mesh = new THREE.Mesh(pulse, new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
-      mesh.scale.z = 4;
-      this.pulses.push(mesh);
+    const ballShot = new THREE.IcosahedronGeometry(0.1, 1);
+    for (let i = 0; i < SHOT_POOL; i++) {
+      const mesh = new THREE.Mesh(ballShot, new THREE.MeshBasicMaterial());
+      this.shots.push(mesh);
       this.scene.add(mesh);
     }
+    for (let i = 0; i < MINE_POOL; i++) {
+      const mesh = inked(new THREE.OctahedronGeometry(0.2, 0), HOT);
+      this.mines.push(mesh);
+      this.scene.add(mesh);
+    }
+    const spark = new THREE.IcosahedronGeometry(0.16, 1);
     for (let i = 0; i < SPARK_POOL; i++) {
-      const mesh = new THREE.Mesh(spark, new THREE.MeshBasicMaterial({ transparent: true }));
+      const mesh = new THREE.Mesh(spark, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
       mesh.visible = false;
       this.sparks.push({ mesh, age: Infinity });
       this.scene.add(mesh);
     }
-  }
-
-  private buildCannon(): void {
-    const part = (radius: number, end: number, length: number, z: number, color: number) => {
-      const geometry = new THREE.CylinderGeometry(end, radius, length, 8).rotateX(-Math.PI / 2);
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color, flatShading: true }));
-      mesh.position.z = z;
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), new THREE.LineBasicMaterial({ color: INK })));
-      this.cannon.add(mesh);
-    };
-    part(0.13, 0.12, 0.5, -0.15, 0x2f7f86);
-    part(0.14, 0.14, 0.09, -0.42, HOT);
-    part(0.11, 0.07, 0.24, -0.58, 0xf4e9c9);
-    this.cannon.scale.setScalar(0.55);
-    this.cannonScene.add(this.cannon);
   }
 
   resize(): void {
@@ -161,10 +171,20 @@ export class View {
   /** Shows what happened in a tick. */
   handle(events: GameEvent[]): void {
     for (const event of events) {
-      if (event.type === 'fire') this.recoil = 1;
+      if (event.type === 'fire') this.recoil = event.weapon === 'pulse' ? 1 + event.charge : 2.2;
+      if (event.type === 'beam') this.showBeam(event.from, event.to);
+      if (event.type === 'blast') this.spark(event.pos, event.radius / 0.24);
       if (event.type === 'impact' || event.type === 'hit') this.spark(event.pos, 1);
       if (event.type === 'destroyed') this.spark(event.pos, 5);
     }
+  }
+
+  private showBeam(from: Vec3, to: Vec3): void {
+    const start = new THREE.Vector3().copy(from).add(MUZZLE.clone().applyQuaternion(this.camera.quaternion));
+    this.beam.position.copy(start);
+    this.beam.lookAt(new THREE.Vector3().copy(to));
+    this.beam.scale.set(1, 1, start.distanceTo(new THREE.Vector3().copy(to)));
+    this.beamAge = 0;
   }
 
   private spark(pos: Vec3, size: number): void {
@@ -180,16 +200,29 @@ export class View {
     if (playing) this.adaptResolution(dt);
     const p = game.player;
     const pos = new THREE.Vector3().copy(previous).lerp(new THREE.Vector3().copy(p.pos), alpha);
-    this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
-    this.camera.rotation.set(pitch, yaw, 0);
-    this.camera.updateMatrixWorld();
+    this.placeCamera(game, pos, yaw, pitch, dt);
 
     game.targets.forEach((target, i) => {
       const mesh = this.targets[i]!;
       mesh.visible = target.health > 0;
       mesh.rotation.y += dt * 0.6;
     });
-    this.updatePulses(game, alpha, dt);
+    game.pickups.forEach((pickup, i) => {
+      const gem = this.pickups[i]!.children[0]!;
+      gem.visible = pickup.respawn <= 0;
+      gem.rotation.y += dt * 2;
+    });
+    this.mines.forEach((mesh, i) => {
+      const mine = game.mines[i];
+      mesh.visible = !!mine;
+      if (!mine) return;
+      mesh.position.copy(mine.pos);
+      mesh.scale.setScalar(1 + 0.25 * Math.sin(20 / (mine.fuse + 0.3)));
+    });
+    this.updateShots(game, alpha, dt);
+    this.beamAge += dt;
+    this.beam.visible = this.beamAge < BEAM_TIME;
+    this.beam.material.opacity = 1 - this.beamAge / BEAM_TIME;
     for (const s of this.sparks) {
       s.age += dt;
       s.mesh.visible = s.age < SPARK_TIME;
@@ -198,43 +231,86 @@ export class View {
       (s.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
     }
 
-    if (p.grounded) this.stride += Math.hypot(pos.x - this.lastPos.x, pos.z - this.lastPos.z);
-    this.lastPos = pos;
-    this.recoil *= Math.exp(-dt * 18);
-    this.cannon.position.set(
-      0.24 * Math.min(1, this.camera.aspect) + Math.sin(this.stride * 1.3) * 0.006,
-      -0.2 - Math.abs(Math.cos(this.stride * 1.3)) * 0.008,
-      -0.55 + this.recoil * 0.06,
-    );
-    this.cannon.rotation.set(0.05 + this.recoil * 0.05, 0.1, 0);
+    this.updateCannon(p, pos, dt);
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     this.renderer.clearDepth();
-    this.renderer.render(this.cannonScene, this.cannonCamera);
+    if (this.formBlend < 0.5) this.renderer.render(this.cannonScene, this.cannonCamera);
   }
 
-  private updatePulses(game: Game, alpha: number, dt: number): void {
-    const alive = new Set(game.pulses.map((pulse) => pulse.id));
-    for (const id of this.pulseOffsets.keys()) if (!alive.has(id)) this.pulseOffsets.delete(id);
+  /** First person as a hunter, swinging out behind the body in a movement form. */
+  private placeCamera(game: Game, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
+    const p = game.player;
+    const change = dt / FORM_SWITCH_TIME;
+    this.formBlend = Math.min(1, Math.max(0, this.formBlend + (p.inForm ? change : -change)));
 
-    this.pulses.forEach((mesh, i) => {
-      const pulse = game.pulses[i];
-      mesh.visible = !!pulse;
-      if (!pulse) return;
-      let start = this.pulseOffsets.get(pulse.id);
+    this.camera.rotation.set(pitch, yaw, 0);
+    this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
+    if (this.formBlend > 0) {
+      const pivot = { x: pos.x, y: pos.y + p.height * 0.8, z: pos.z };
+      const dir = lookDirection(yaw, pitch);
+      const far = {
+        x: pivot.x - dir.x * FORM_CAMERA_DISTANCE,
+        y: pivot.y - dir.y * FORM_CAMERA_DISTANCE + 0.9,
+        z: pivot.z - dir.z * FORM_CAMERA_DISTANCE,
+      };
+      const clear = Math.max(0, (firstSolidHit(pivot, far, game.room.solids) ?? 1) - 0.06);
+      const behind = new THREE.Vector3().copy(pivot).lerp(new THREE.Vector3().copy(far), clear);
+      this.camera.position.lerp(behind, this.formBlend);
+    }
+    this.camera.updateMatrixWorld();
+
+    for (const id of Object.keys(this.forms) as HunterId[]) {
+      const form = this.forms[id];
+      form.visible = id === p.hunter && this.formBlend > 0.4;
+      if (!form.visible) continue;
+      form.position.copy(pos);
+      const sideways = p.vel.x * Math.cos(yaw) - p.vel.z * Math.sin(yaw);
+      form.rotation.set(0, yaw, -sideways * 0.04, 'YXZ');
+    }
+  }
+
+  private updateCannon(p: Player, pos: THREE.Vector3, dt: number): void {
+    if (p.grounded) this.stride += Math.hypot(pos.x - this.lastPos.x, pos.z - this.lastPos.z);
+    this.lastPos = pos;
+    this.recoil *= Math.exp(-dt * 14);
+    const { group, barrels, arms } = this.cannon;
+    for (const id of Object.keys(barrels) as WeaponId[]) barrels[id].visible = id === p.weapon;
+    for (const id of Object.keys(arms) as HunterId[]) arms[id].visible = id === p.hunter;
+    const shake = p.charge * 0.004;
+    group.position.set(
+      0.24 * Math.min(1, this.camera.aspect) + Math.sin(this.stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake,
+      -0.2 - Math.abs(Math.cos(this.stride * 1.3)) * 0.008 + (Math.random() - 0.5) * shake,
+      -0.55 + this.recoil * 0.05 + p.charge * 0.05,
+    );
+    group.rotation.set(0.05 + this.recoil * 0.05, 0.1, 0);
+  }
+
+  private updateShots(game: Game, alpha: number, dt: number): void {
+    const alive = new Set(game.shots.map((shot) => shot.id));
+    for (const id of this.shotOffsets.keys()) if (!alive.has(id)) this.shotOffsets.delete(id);
+
+    this.shots.forEach((mesh, i) => {
+      const shot = game.shots[i];
+      mesh.visible = !!shot;
+      if (!shot) return;
+      let start = this.shotOffsets.get(shot.id);
       if (!start) {
-        // Pulses really leave from the eye, so shots land on the crosshair. Only their look starts at the cannon.
+        // Shots really leave from the eye, so they land on the crosshair. Only their look starts at the cannon.
         start = { offset: MUZZLE.clone().applyQuaternion(this.camera.quaternion), age: 0 };
-        this.pulseOffsets.set(pulse.id, start);
+        this.shotOffsets.set(shot.id, start);
       }
       start.age += dt;
-      const velocity = new THREE.Vector3().copy(pulse.vel);
+      const velocity = new THREE.Vector3().copy(shot.vel);
       mesh.position
-        .copy(pulse.pos)
+        .copy(shot.pos)
         .addScaledVector(velocity, -TICK * (1 - alpha))
         .addScaledVector(start.offset, Math.max(0, 1 - start.age / MUZZLE_BLEND));
       mesh.lookAt(velocity.add(mesh.position));
+      mesh.material.color.set(WEAPON_COLOURS[shot.kind]);
+      if (shot.kind === 'lob') mesh.scale.setScalar(2);
+      else mesh.scale.set(0.9 + shot.size * 6, 0.9 + shot.size * 6, 3.5 + shot.size * 6);
     });
   }
 }

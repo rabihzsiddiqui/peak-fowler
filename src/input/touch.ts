@@ -1,4 +1,4 @@
-import type { Controls } from './controls';
+import type { Action, Controls } from './controls';
 
 const STICK_RADIUS = 52;
 const DEAD_ZONE = 6;
@@ -6,7 +6,7 @@ const LOOK_SPEED = 0.0055; // radians per CSS pixel at aim speed 1
 
 interface Finger {
   role: 'move' | 'look';
-  action?: 'fire' | 'jump';
+  action?: Action;
   button?: HTMLElement;
   x: number;
   y: number;
@@ -58,7 +58,9 @@ export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): v
     if (e.pointerType === 'mouse') return;
     layer.setPointerCapture(e.pointerId);
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-action]') ?? undefined;
-    const action = button?.dataset.action as Finger['action'];
+    const wanted = button?.dataset.action;
+    if (wanted === 'cycle') controls.cycle = 1;
+    const action = wanted === 'cycle' ? undefined : (wanted as Action | undefined);
     const moving = [...fingers.values()].some((f) => f.role === 'move');
     const role = !button && !moving && e.clientX < layer.clientWidth / 2 ? 'move' : 'look';
     const finger: Finger = { role, action, button, x: e.clientX, y: e.clientY };

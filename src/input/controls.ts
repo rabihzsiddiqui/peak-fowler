@@ -1,7 +1,12 @@
+import type { WeaponId } from '../sim/arsenal';
+import type { Command } from '../sim/game';
 import { clamp } from '../sim/vec';
 import type { Settings } from '../settings';
 
 const MAX_PITCH = 1.5;
+
+export type Action = 'jump' | 'fire' | 'charge' | 'form';
+const ACTIONS: Action[] = ['jump', 'fire', 'charge', 'form'];
 
 /** Shared state that touch, mouse and keyboard all write to, so the game sees one set of actions. */
 export class Controls {
@@ -12,19 +17,22 @@ export class Controls {
   /** Multiplier for touch aiming, lowered while the crosshair is over a target. */
   touchSlowdown = 1;
 
-  private held = { jump: new Set<string>(), fire: new Set<string>() };
+  select: WeaponId | null = null;
+  cycle = 0;
+
+  private held = new Map<Action, Set<string>>(ACTIONS.map((a) => [a, new Set<string>()]));
   // Remembers a press until a tick has seen it, so a very quick tap is never lost.
-  private tapped = { jump: false, fire: false };
+  private tapped = new Set<Action>();
 
   constructor(readonly settings: Settings) {}
 
-  press(action: 'jump' | 'fire', source: string): void {
-    this.held[action].add(source);
-    this.tapped[action] = true;
+  press(action: Action, source: string): void {
+    this.held.get(action)!.add(source);
+    this.tapped.add(action);
   }
 
-  release(action: 'jump' | 'fire', source: string): void {
-    this.held[action].delete(source);
+  release(action: Action, source: string): void {
+    this.held.get(action)!.delete(source);
   }
 
   look(dx: number, dy: number, radiansPerPixel: number): void {
@@ -34,23 +42,33 @@ export class Controls {
   }
 
   /** The command for the next tick. */
-  take() {
-    const command = {
+  take(): Command {
+    const active = (action: Action) => this.held.get(action)!.size > 0 || this.tapped.has(action);
+    const command: Command = {
       moveX: this.moveX,
       moveY: this.moveY,
       yaw: this.yaw,
       pitch: this.pitch,
-      jump: this.held.jump.size > 0 || this.tapped.jump,
-      fire: this.held.fire.size > 0 || this.tapped.fire,
+      jump: active('jump'),
+      fire: active('fire'),
+      charge: active('charge'),
+      form: active('form'),
+      select: this.select,
+      cycle: this.cycle,
     };
-    this.tapped = { jump: false, fire: false };
+    this.forget();
     return command;
   }
 
   reset(): void {
     this.moveX = this.moveY = 0;
-    this.held.jump.clear();
-    this.held.fire.clear();
-    this.tapped = { jump: false, fire: false };
+    for (const sources of this.held.values()) sources.clear();
+    this.forget();
+  }
+
+  private forget(): void {
+    this.tapped.clear();
+    this.select = null;
+    this.cycle = 0;
   }
 }

@@ -1,8 +1,8 @@
 # Peak Fowler
 
-A first-person arena shooter for the browser, made to play well on phones. You fight with an arm cannon and a movement form of your own, first against bots and later online.
+A first-person arena shooter for the browser, You fight with an arm cannon and a movement form of your own, first against bots and later online. The desktop version comes first. Basic touch controls work, and get proper attention later.
 
-This is the first step: a test room for getting movement and aiming right.
+So far there is a test room with two hunters, three arm weapon types and still targets.
 
 ## Run it
 
@@ -17,15 +17,18 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 
 ## Controls
 
-| | Phone | Computer |
+| | Computer | Phone |
 | --- | --- | --- |
-| Move | Drag on the left half | W A S D |
-| Aim | Drag on the right half, or on a button | Mouse |
-| Fire | Hold Fire | Hold the left button |
-| Jump | Tap Jump, twice to go higher | Space, twice to go higher |
+| Move | W A S D | Drag on the left half |
+| Aim | Mouse | Drag on the right half, or on a button |
+| Fire, or attack in a form | Left button | Fire |
+| Charge a pulse shot | Hold the right button, let go to fire | |
+| Movement form | Shift or F | Form |
+| Switch weapon | 1, 2, 3 or the wheel | Weapon |
+| Jump, twice to go higher | Space | Jump |
 
 ## Layout
 
-- `src/sim` holds the game rules. It never touches the browser or Three.js, so it can later run on a server.
+- `src/sim` holds the game rules. It never touches the browser or Three.js, so it can later run on a server. Weapon and hunter numbers are in `arsenal.ts`.
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
 - `src/render` draws the game with Three.js.
