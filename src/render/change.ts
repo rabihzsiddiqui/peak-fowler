@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HunterId } from '../sim/arsenal';
+import type { Space } from '../sim/collision';
 
 // The move between a hunter and their animal. The rules switch at once, so the controls answer straight away.
 // What is drawn takes a moment longer: the hunter leads into the animal's shape, the two swap inside a flash
@@ -10,7 +11,11 @@ export interface Change {
   amount: number;
   /** 0 when it began on the ground, 1 in the air, where it is more acrobatic. */
   air: number;
+  /** The way they tumble over: right and back, as a direction in their own space. Zero when they were not moving. */
+  tumble: { x: number; z: number };
 }
+
+export const newChange = (): Change => ({ amount: 0, air: 0, tumble: { x: 0, z: 0 } });
 
 /** Seconds to turn into the animal, and back. */
 const INTO = 0.62, BACK = 0.5;
@@ -25,10 +30,28 @@ export const swell = (t: number, from: number, to: number) => Math.sin(THREE.Mat
 export const hunterShows = (change: Change) => change.amount < HUNTER_UNTIL;
 export const animalShows = (change: Change) => change.amount > ANIMAL_FROM;
 
-/** Moves a change along. Returns true at the moment the two swap. */
-export function advance(change: Change, inForm: boolean, grounded: boolean, dt: number): boolean {
+/** Slower than this, they change without a tumble. */
+const TUMBLE_SPEED = 2;
+/** Room they need on the side they tumble towards. */
+const TUMBLE_ROOM = 0.95;
+
+/** The way to tumble for a velocity in their own space, where -z is forward. */
+function tumbleFor(drift: { x: number; z: number }, space: Space): Change['tumble'] {
+  const speed = Math.hypot(drift.x, drift.z), x = drift.x / speed, z = drift.z / speed;
+  if (speed < TUMBLE_SPEED || (x > 0.4 && space.right < TUMBLE_ROOM) || (x < -0.4 && space.left < TUMBLE_ROOM)) return { x: 0, z: 0 };
+  return { x, z };
+}
+
+/** Moves a change along. Returns true at the moment the two swap. `drift` is their velocity in their own space. */
+export function advance(change: Change, inForm: boolean, grounded: boolean, drift: { x: number; z: number }, space: Space, dt: number): boolean {
   const goal = inForm ? 1 : 0;
   const before = change.amount;
+  // The way is chosen as it begins, and kept if they turn back halfway. Setting off just after the button still counts.
+  if (before === 1 - goal || (inForm && before < 0.12 && !change.tumble.x && !change.tumble.z)) {
+    change.tumble = tumbleFor(drift, space);
+    // Turning back into the hunter plays the change in reverse, so the tumble has to be reversed to go the same way.
+    if (!inForm) change.tumble = { x: -change.tumble.x, z: -change.tumble.z };
+  }
   if (before === goal) {
     change.air = grounded ? 0 : 1;
     return false;
@@ -47,6 +70,8 @@ export interface Path {
   pitch: number;
   /** Turn about the length of the body. */
   roll: number;
+  /** A full turn head over heels in the direction they move. */
+  spin: THREE.Quaternion;
   size: number;
   /** How brightly the body shines. */
   shine: number;
@@ -54,29 +79,35 @@ export interface Path {
 
 /** How high the middle of each hunter and animal is when standing. */
 const MIDDLE: Record<HunterId, { hunter: number; animal: number }> = {
-  kestrel: { hunter: 0.98, animal: 0.42 },
+  kestrel: { hunter: 0.98, animal: 0.5 },
   tusk: { hunter: 0.95, animal: 0.55 },
 };
 
-export function pathOf(hunter: HunterId, { amount: t, air }: Change): Path {
+export function pathOf(hunter: HunterId, { amount: t, air, tumble }: Change): Path {
   const { lerp } = THREE.MathUtils;
   const from = MIDDLE[hunter].hunter, to = MIDDLE[hunter].animal;
   const shine = Math.max(0, 1 - Math.abs(t - 0.53) / 0.2) ** 1.4;
+  // Turning about this axis tips the head over in the direction of travel: a somersault ahead or back, a cartwheel to the side.
+  const moving = tumble.x || tumble.z ? 1 : 0, axis = new THREE.Vector3(tumble.z, 0, -tumble.x);
+  const turnOver = (from: number, to: number) => new THREE.Quaternion().setFromAxisAngle(axis, moving * Math.PI * 2 * ease(t, from, to));
   if (hunter === 'kestrel') {
-    // She dips, springs up and forwards, and levels out into a glide. In the air she spirals once as well.
+    // She dips, springs up and levels out into a glide, tumbling the way she moves. In the air without moving she spirals.
     return {
-      height: lerp(from, to, ease(t, 0.3, 1)) - swell(t, 0, 0.28) * 0.16 * (1 - air) + swell(t, 0.15, 1) * lerp(0.55, 0.25, air),
+      height: lerp(from, to, ease(t, 0.3, 1)) - swell(t, 0, 0.28) * 0.16 * (1 - air) + swell(t, 0.15, 1) * lerp(0.55 + 0.2 * moving, 0.25, air),
       pitch: -(Math.PI / 2) * ease(t, 0.16, 0.58) + swell(t, 0, 0.22) * 0.12 + swell(t, 0.5, 1) * 0.35 * (1 - air),
-      roll: air * Math.PI * 2 * ease(t, 0.12, 0.96),
+      roll: air * (1 - moving) * Math.PI * 2 * ease(t, 0.12, 0.96),
+      spin: turnOver(0.1, 0.94),
       size: lerp(1, 0.78, ease(t, 0.25, 0.58)),
       shine,
     };
   }
-  // He rears back and slams down onto his front feet. In the air he tucks up and rolls over forwards.
+  // He rears back and slams down onto his front feet. When he is moving he throws himself over that way first, and in
+  // the air without moving he tucks up and rolls over forwards.
   return {
-    height: lerp(from, to, ease(t, 0.28, 0.6)) + swell(t, 0.05, 0.5) * lerp(0.3, 0.45, air),
-    pitch: 0.4 * swell(t, 0, 0.36) * (1 - air) - (Math.PI / 2) * ease(t, 0.24, 0.54) - air * Math.PI * 2 * ease(t, 0.06, 0.92),
+    height: lerp(from, to, ease(t, 0.28, 0.6)) + swell(t, 0.05, 0.5) * lerp(0.3 + 0.25 * moving, 0.45, air) + 0.2 * moving * swell(t, 0.3, 0.9),
+    pitch: 0.4 * swell(t, 0, 0.36) * (1 - air) * (1 - moving) - (Math.PI / 2) * ease(t, 0.24, 0.54) - air * (1 - moving) * Math.PI * 2 * ease(t, 0.06, 0.92),
     roll: 0,
+    spin: turnOver(0.05, 0.86),
     size: lerp(1, 0.86, ease(t, 0.25, 0.54)),
     shine,
   };
@@ -87,7 +118,7 @@ const twist = new THREE.Quaternion();
 
 /** Puts an upright hunter on the path, turning about their middle. `lean` and `bob` come from walking. */
 export function carryHunter(group: THREE.Object3D, hunter: HunterId, path: Path, lean = 0, bob = 0): void {
-  group.quaternion.setFromAxisAngle(RIGHT, path.pitch + lean).multiply(twist.setFromAxisAngle(UP, path.roll));
+  group.quaternion.setFromAxisAngle(RIGHT, path.pitch + lean).multiply(twist.setFromAxisAngle(UP, path.roll)).premultiply(path.spin);
   group.scale.setScalar(path.size);
   group.position.set(0, -MIDDLE[hunter].hunter * path.size, 0).applyQuaternion(group.quaternion);
   group.position.y += path.height + bob;
@@ -95,7 +126,7 @@ export function carryHunter(group: THREE.Object3D, hunter: HunterId, path: Path,
 
 /** Puts an animal on the path. `middle` is how high its middle is in its own model. */
 export function carryAnimal(group: THREE.Object3D, path: Path, middle: number, lean = 0, bob = 0): void {
-  group.quaternion.setFromAxisAngle(RIGHT, path.pitch + Math.PI / 2 + lean).multiply(twist.setFromAxisAngle(AHEAD, path.roll));
+  group.quaternion.setFromAxisAngle(RIGHT, path.pitch + Math.PI / 2 + lean).multiply(twist.setFromAxisAngle(AHEAD, path.roll)).premultiply(path.spin);
   group.position.set(0, -middle, 0).multiply(group.scale).applyQuaternion(group.quaternion);
   group.position.y += path.height + bob;
 }
