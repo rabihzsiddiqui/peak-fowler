@@ -23,7 +23,7 @@ const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
 };
 
 const { lerp } = THREE.MathUtils;
-const HEAD = 1.12;
+const HEAD = 1.2;
 
 export class Hero implements Figure {
   readonly group = new THREE.Group();
@@ -47,8 +47,7 @@ export class Hero implements Figure {
 
     const { head } = this.body.size;
     const hair = buildHair();
-    hair.scale.setScalar(1.06);
-    hair.position.set(0, head.eyes + 0.013, (head.front + head.back) / 2 + 0.004);
+    hair.position.set(0, head.eyes, (head.front + head.back) / 2);
     this.body.anchor('head').add(hair);
     // A head a little larger than life, as in an animated film.
     this.body.bones.get('head')!.scale.setScalar(HEAD);
