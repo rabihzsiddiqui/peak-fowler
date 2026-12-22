@@ -34,6 +34,9 @@ function fromEye(x, y) {
   return { d: inside ? -best : best, top };
 }
 
+/** How far the face curves back towards the temples. */
+const bend = (x) => 11 * smoothstep(Math.abs(x), 16, 70) ** 1.4;
+
 /** How far the face stands out from its smooth base. */
 function relief(x, y) {
   const a = Math.abs(x);
@@ -139,7 +142,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   for (let r = 0; r <= R; r++) for (let u = 0; u <= U; u++) {
     const p = base(Math.PI * even((u / U) * 2 - 1, 0.3), across(clamp(-3 + 93 * even((r / R) * 2 - 1, 0.4), -89, 89.9)));
     const x = p.x / MM, y = (p.y - eyeLevel) / MM;
-    p.z -= relief(x, y) * MM * smoothstep(centre.z - p.z, 0.012, 0.04);
+    p.z -= (relief(x, y) - bend(x)) * MM * smoothstep(centre.z - p.z, 0.012, 0.04);
     verts.push(point(p));
     if (r < R && u < U) { const a = r * (U + 1) + u; faces.push([a, a + U + 1, a + U + 2, a + 1]); }
   }
@@ -173,7 +176,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       p.x /= fit(y, z);
       z -= (reach(direction.copy(p).normalize()) - p.length()) * 0.8;
     }
-    return z + centre.z;
+    return z + centre.z + bend(x) * MM;
   };
 
   // The eyes follow the curve of the face, a little behind the lids, with a gentle dome over each iris.
