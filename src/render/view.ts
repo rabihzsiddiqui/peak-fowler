@@ -193,6 +193,11 @@ export class View {
     this.armCamera.updateProjectionMatrix();
   }
 
+  /** Turns a slope away from the aim into pixels on the screen. */
+  get focalLength(): number {
+    return window.innerHeight / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+  }
+
   /** Lowers the resolution when frames stay slow, because smooth aiming matters more than sharpness. */
   private adaptResolution(dt: number): void {
     this.frameTime += (dt - this.frameTime) * 0.05;

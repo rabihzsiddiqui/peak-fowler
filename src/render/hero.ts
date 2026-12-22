@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
-import type { Figure, Motion } from './figure';
+import { openHand, type Figure, type Motion } from './figure';
 import { glowSprite, HERO, shaded, SPELL_COLOURS, surface } from './palette';
 import { body, Cloth, grid, limb, spline, strand } from './shape';
 
@@ -264,6 +265,26 @@ class Drape {
   }
 }
 
+/** How her casting hand is held. The roll turns the palm down, and the wrist then bends it up to face forward. */
+interface HandPose {
+  roll: number;
+  wrist: number;
+  index: number;
+  curl: number;
+  /** Where the magic gathers: 0 is the fingertip, 1 is in front of the palm. */
+  palm: number;
+}
+
+const HAND_POSES: Record<SpellId | 'charged' | 'idle', HandPose> = {
+  bolt: { roll: 1.5, wrist: 0.4, index: 0.6, curl: 0.65, palm: 0.6 },
+  charged: { roll: 1.5, wrist: 1.2, index: -0.05, curl: 0, palm: 1 },
+  ember: { roll: -1.5, wrist: 0, index: 0.5, curl: 0.55, palm: 1 },
+  ray: { roll: 0, wrist: 0, index: 0, curl: 1.2, palm: 0 },
+  idle: { roll: 0, wrist: 0, index: 0.2, curl: 0.25, palm: 0.5 },
+};
+
+const POSE_PARTS = ['roll', 'wrist', 'index', 'curl', 'palm'] as const;
+
 export class Hero implements Figure {
   readonly group = new THREE.Group();
   readonly focus = new THREE.Object3D();
@@ -273,6 +294,10 @@ export class Hero implements Figure {
   private drape!: Drape;
   private legs: { hip: THREE.Group; knee: THREE.Group; side: number }[] = [];
   private arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
+  private casting!: THREE.Group;
+  private fingers: THREE.Mesh[] = [];
+  private pose = { ...HAND_POSES.bolt };
+  private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private raised = 0;
   private hold = 0;
@@ -424,13 +449,13 @@ export class Hero implements Figure {
       elbow.add(mesh(down(limb(0.0225, 0.0155, 0.235)), skin), hand);
       hand.add(mesh(body([[-0.088, 0.013, 0.026], [-0.05, 0.012, 0.027], [0, 0.013, 0.0155]], 12), skin));
       [-0.021, -0.007, 0.007, 0.02].forEach((z, i) => {
-        const pointing = side > 0 && i === 0;
         const length = [0.06, 0.066, 0.061, 0.048][i]!;
-        const finger = mesh(down(limb(0.0072, 0.005, length)), skin);
-        hand.add(at(finger, 0, -0.085, z, 0, 0, side * (pointing ? 0 : side > 0 ? -1.2 : -0.25)));
+        const finger = at(mesh(down(limb(0.0072, 0.005, length)), skin), 0, -0.085, z, 0, 0, side * -0.25);
+        hand.add(finger);
+        if (side > 0) this.fingers.push(finger);
       });
       hand.add(at(mesh(down(limb(0.0085, 0.006, 0.045)), skin), 0, -0.03, -0.024, 0.55));
-      if (side > 0) hand.add(at(this.focus, 0, -0.17, -0.021));
+      if (side > 0) (this.casting = hand).add(this.focus);
       this.figure.add(shoulder);
       this.arms.push({ shoulder, elbow, side });
     }
@@ -529,6 +554,7 @@ export class Hero implements Figure {
       shoulder.rotation.z = side * THREE.MathUtils.lerp(0.2 + speed * 0.1, 0, raise);
       elbow.rotation.x = THREE.MathUtils.lerp(0.22 + speed * 0.5, 0.04, raise);
     }
+    this.holdHand(p, dt);
     this.drape.follow(this.arms.map((arm) => arm.shoulder));
     const breath = Math.sin(time * 1.6) * 0.004;
     this.figure.position.y = breath + (p.grounded ? Math.abs(Math.sin(step)) * 0.035 * speed : 0);
@@ -538,6 +564,24 @@ export class Hero implements Figure {
     this.magic.material.opacity = 0.25 + this.raised * 0.75;
     this.magic.scale.setScalar(0.12 + this.raised * 0.12 + p.charge * 0.5);
     for (const cloth of this.cloths) cloth.update(time, drift);
+  }
+
+  /** Each spell has its own gesture, the same ones as in first person. */
+  private holdHand(p: Player, dt: number): void {
+    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * 6));
+    const { lerp } = THREE.MathUtils;
+    const { pose } = this;
+    const open = p.spell === 'bolt' ? this.opened : 0;
+    for (const part of POSE_PARTS) {
+      const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
+      pose[part] += (lerp(HAND_POSES.idle[part], casting, this.raised) - pose[part]) * (1 - Math.exp(-dt * 20));
+    }
+    this.casting.rotation.set(0, pose.roll, pose.wrist);
+    this.fingers.forEach((finger, i) => {
+      finger.rotation.z = -(i ? pose.curl : pose.index);
+      finger.rotation.x = (1.5 - i) * 0.16 * open;
+    });
+    this.focus.position.set(lerp(0, -0.06, pose.palm), lerp(-0.155, -0.09, pose.palm), lerp(-0.021, 0, pose.palm));
   }
 }
 

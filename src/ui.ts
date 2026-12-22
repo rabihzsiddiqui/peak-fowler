@@ -1,3 +1,4 @@
+import { Reticle } from './reticle';
 import { HUNTERS, SPELL_ORDER, SPELLS } from './sim/arsenal';
 import { carries, KILLS_TO_WIN, MATCH_SECONDS, MAX_HEALTH, ranking, type Game } from './sim/game';
 import { CHOICES, type Settings } from './settings';
@@ -80,6 +81,7 @@ export class Hud {
     $('spells').append(slot);
     return { id, slot, key: i + 1 };
   });
+  private reticle = new Reticle($('crosshair'));
   private formSlot = element('div');
   private hitFlash = 0;
   private hurtFlash = 0;
@@ -108,12 +110,11 @@ export class Hud {
     }
   }
 
-  update(game: Game, yaw: number, fps: number, dt: number): void {
+  update(game: Game, yaw: number, focal: number, fps: number, dt: number): void {
     const p = game.players[0]!;
     this.hitFlash -= dt;
     this.hurtFlash -= dt;
-    $('crosshair').classList.toggle('hit', this.hitFlash > 0);
-    $('crosshair').style.setProperty('--charge', String(p.charge));
+    this.reticle.update(p.spell, p.charge, this.hitFlash > 0, focal, dt);
     $('hurt').style.opacity = String(Math.max(0, this.hurtFlash) * 0.8);
 
     const from = game.players[this.attacker]!.pos;
