@@ -1,10 +1,11 @@
-import type { GameEvent } from './sim/game';
+import type { Game } from './sim/game';
 
 /** Small synthesised sounds, so there is nothing to download. */
 export class Sound {
   private context?: AudioContext;
   private out?: GainNode;
   private noise?: AudioBuffer;
+  private loudness = 1; // of the event being played
   on = true;
 
   /** Browsers only allow sound after a click or tap, so call this from one. */
@@ -26,28 +27,42 @@ export class Sound {
     }
   }
 
-  handle(events: GameEvent[]): void {
+  /** Plays the latest tick's events as player 0 hears them: quieter with distance. */
+  handle(game: Game): void {
     if (!this.on || this.context?.state !== 'running') return;
-    for (const e of events) {
+    const ears = game.players[0]!.pos;
+    for (const e of game.events) {
+      const from = 'pos' in e ? e.pos : game.players[e.by]!.pos;
+      const away = Math.hypot(from.x - ears.x, from.y - ears.y, from.z - ears.z);
+      const yours = e.by === 0;
+      this.loudness = yours ? 1 : Math.max(0, 1 - away / 32) ** 2 * 0.7;
+      if (this.loudness < 0.02) continue;
       switch (e.type) {
         case 'fire':
-          if (e.weapon === 'beam') this.tone('sawtooth', 1400, 180, 0.35, 0.5);
-          else if (e.weapon === 'lob') this.tone('sine', 190, 60, 0.22, 1);
-          else this.tone('square', 880 - 500 * e.charge, 180, 0.09 + 0.2 * e.charge, 0.3 + 0.3 * e.charge);
+          if (e.spell === 'ray') this.tone('triangle', 1700, 420, 0.4, 0.9);
+          else if (e.spell === 'ember') this.tone('sine', 190, 60, 0.22, 1);
+          else this.tone('triangle', 1300 - 600 * e.charge, 420, 0.1 + 0.2 * e.charge, 0.3 + 0.3 * e.charge);
           break;
-        case 'hit': this.tone('triangle', 1250, 1000, 0.05, 0.6); break;
+        case 'hit':
+          if (yours) this.tone('triangle', 1250, 1000, 0.05, 0.6);
+          if (e.victim === 0) {
+            this.loudness = 1;
+            this.tone('sine', 170, 80, 0.12, 0.9);
+          }
+          break;
         case 'destroyed':
           this.tone('triangle', 620, 1500, 0.16, 0.8);
           this.hiss(0.25, 2400, 0.5);
           break;
         case 'blast': this.hiss(0.45, 700, 1.4); break;
-        case 'jump': this.tone('sine', 260, 460, 0.1, 0.35); break;
-        case 'land': this.hiss(0.06, 400, 0.4); break;
+        case 'pad': this.tone('sine', 240, 900, 0.35, 0.5); break;
+        case 'jump': if (yours) this.tone('sine', 260, 460, 0.1, 0.35); break;
+        case 'land': if (yours) this.hiss(0.06, 400, 0.4); break;
         case 'form': this.tone('sawtooth', 130, 420, 0.14, 0.35); break;
         case 'ram': this.hiss(0.3, 1300, 0.9); break;
         case 'mine': this.tone('sine', 520, 340, 0.08, 0.5); break;
-        case 'pickup': this.tone('triangle', 520, 1040, 0.18, 0.7); break;
-        case 'switch': this.tone('square', 340, 420, 0.04, 0.2); break;
+        case 'pickup': if (yours) this.tone('triangle', 520, 1040, 0.18, 0.7); break;
+        case 'switch': if (yours) this.tone('square', 340, 420, 0.04, 0.2); break;
       }
     }
   }
@@ -55,7 +70,7 @@ export class Sound {
   private envelope(seconds: number, volume: number): GainNode {
     const gain = this.context!.createGain();
     const now = this.context!.currentTime;
-    gain.gain.setValueAtTime(volume, now);
+    gain.gain.setValueAtTime(volume * this.loudness, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + seconds);
     gain.connect(this.out!);
     return gain;

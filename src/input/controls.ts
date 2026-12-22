@@ -1,4 +1,4 @@
-import type { WeaponId } from '../sim/arsenal';
+import type { SpellId } from '../sim/arsenal';
 import type { Command } from '../sim/game';
 import { clamp } from '../sim/vec';
 import type { Settings } from '../settings';
@@ -17,7 +17,7 @@ export class Controls {
   /** Multiplier for touch aiming, lowered while the crosshair is over a target. */
   touchSlowdown = 1;
 
-  select: WeaponId | null = null;
+  select: SpellId | null = null;
   cycle = 0;
 
   private held = new Map<Action, Set<string>>(ACTIONS.map((a) => [a, new Set<string>()]));

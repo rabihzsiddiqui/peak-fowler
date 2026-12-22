@@ -1,4 +1,4 @@
-import { WEAPON_ORDER } from '../sim/arsenal';
+import { SPELL_ORDER } from '../sim/arsenal';
 import type { Action, Controls } from './controls';
 
 const LOOK_SPEED = 0.0022; // radians per mouse count at aim speed 1
@@ -8,7 +8,7 @@ const MAX_JUMP = 400; // browsers sometimes report one huge movement as the poin
 const KEYS: Record<string, Action> = { Space: 'jump', ShiftLeft: 'form', ShiftRight: 'form', KeyF: 'form' };
 const BUTTONS: Record<number, Action> = { 0: 'fire', 2: 'charge' };
 
-/** WASD or arrows to move, mouse to aim, fire and charge, Shift or F for the movement form, 1 to 3 or the wheel for weapons. */
+/** WASD or arrows to move, mouse to aim, fire and charge, Shift or F for the movement form, 1 to 3 or the wheel for spells. */
 export function setupDesktop(canvas: HTMLCanvasElement, controls: Controls, isPlaying: () => boolean) {
   const keys = new Set<string>();
   let lastWheel = 0;
@@ -29,7 +29,7 @@ export function setupDesktop(canvas: HTMLCanvasElement, controls: Controls, isPl
       controls.press(action, e.code);
     }
     const slot = /^Digit([1-3])$/.exec(e.code);
-    if (slot) controls.select = WEAPON_ORDER[Number(slot[1]) - 1]!;
+    if (slot) controls.select = SPELL_ORDER[Number(slot[1]) - 1]!;
     updateMove();
   });
   window.addEventListener('keyup', (e) => {

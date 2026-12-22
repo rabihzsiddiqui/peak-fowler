@@ -1,29 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, topAt } from '../src/sim/collision';
-import { WEAPONS, type HunterId } from '../src/sim/arsenal';
-import { carries, createGame, eyeOf, stepGame, TICK, type Command, type Game } from '../src/sim/game';
-import { testRoom, type Solid } from '../src/sim/room';
+import { SPELLS, type HunterId } from '../src/sim/arsenal';
+import { carries, createGame as create, eyeOf, IDLE, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
+import { arena, testRoom, type Room, type Solid } from '../src/sim/room';
 
-const idle: Command = {
-  moveX: 0, moveY: 0, yaw: 0, pitch: 0, jump: false, fire: false,
-  charge: false, form: false, select: null, cycle: 0,
-};
+const idle: Command = IDLE;
+const createGame = (room: Room, hunter: HunterId = 'kestrel') => create(room, [{ name: 'You', hunter }]);
 
 function run(game: Game, seconds: number, cmd: Partial<Command> = {}, each?: () => void) {
   for (let i = 0; i < Math.round(seconds / TICK); i++) {
-    stepGame(game, { ...idle, ...cmd });
+    stepGame(game, [{ ...idle, ...cmd }]);
     each?.();
   }
 }
 
 function at(x: number, y: number, z: number, hunter: HunterId = 'kestrel'): Game {
   const game = createGame(testRoom, hunter);
-  game.player.pos = { x, y, z };
+  game.players[0]!.pos = { x, y, z };
   return game;
 }
 
 function aimAt(game: Game, pos: { x: number; y: number; z: number }) {
-  const eye = eyeOf(game.player);
+  const eye = eyeOf(game.players[0]!);
   const dx = pos.x - eye.x, dy = pos.y - eye.y, dz = pos.z - eye.z;
   return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
 }
@@ -32,41 +30,41 @@ describe('movement', () => {
   it('stands still when nothing is pressed', () => {
     const game = createGame(testRoom);
     run(game, 1);
-    expect(game.player.pos).toEqual(testRoom.spawn.pos);
-    expect(game.player.grounded).toBe(true);
+    expect(game.players[0]!.pos).toEqual(testRoom.spawns[0]!.pos);
+    expect(game.players[0]!.grounded).toBe(true);
   });
 
   it('moves the way the player is facing', () => {
     const game = at(0, 0, 10);
     run(game, 0.5, { moveY: 1, yaw: Math.PI / 2 });
-    expect(game.player.pos.x).toBeLessThan(-3);
-    expect(game.player.pos.z).toBeCloseTo(10);
+    expect(game.players[0]!.pos.x).toBeLessThan(-3);
+    expect(game.players[0]!.pos.z).toBeCloseTo(10);
   });
 
   it('is no faster on a diagonal', () => {
     const game = at(0, 0, 13);
     run(game, 0.5, { moveX: 1, moveY: 1 });
-    expect(Math.hypot(game.player.vel.x, game.player.vel.z)).toBeCloseTo(8.5);
+    expect(Math.hypot(game.players[0]!.vel.x, game.players[0]!.vel.z)).toBeCloseTo(8.5);
   });
 
   it('stops at walls', () => {
     const game = at(0, 0, 13);
     run(game, 3, { moveY: -1 });
-    expect(game.player.pos.z).toBeCloseTo(16 - PLAYER_RADIUS);
+    expect(game.players[0]!.pos.z).toBeCloseTo(16 - PLAYER_RADIUS);
   });
 
   it('walks up the ramp and back down without leaving the ground', () => {
     const game = at(0, 0, 8);
-    run(game, 1, { moveY: 1 }, () => expect(game.player.grounded).toBe(true));
-    expect(game.player.pos.y).toBeCloseTo(1.8);
-    run(game, 1, { moveY: -1 }, () => expect(game.player.grounded).toBe(true));
-    expect(game.player.pos.y).toBeCloseTo(0);
+    run(game, 1, { moveY: 1 }, () => expect(game.players[0]!.grounded).toBe(true));
+    expect(game.players[0]!.pos.y).toBeCloseTo(1.8);
+    run(game, 1, { moveY: -1 }, () => expect(game.players[0]!.grounded).toBe(true));
+    expect(game.players[0]!.pos.y).toBeCloseTo(0);
   });
 
   it('cannot enter a ramp from its side', () => {
     const game = at(-4, 0, 2);
     run(game, 1, { moveX: 1 });
-    expect(game.player.pos.x).toBeLessThanOrEqual(-1.5 - PLAYER_RADIUS + 1e-6);
+    expect(game.players[0]!.pos.x).toBeLessThanOrEqual(-1.5 - PLAYER_RADIUS + 1e-6);
   });
 
   it('jumps higher with a second press, and only twice', () => {
@@ -74,10 +72,10 @@ describe('movement', () => {
       const game = createGame(testRoom);
       let top = 0;
       for (let i = 0; i < 120; i++) {
-        stepGame(game, { ...idle, jump: presses.includes(i) });
-        top = Math.max(top, game.player.pos.y);
+        stepGame(game, [{ ...idle, jump: presses.includes(i) }]);
+        top = Math.max(top, game.players[0]!.pos.y);
       }
-      expect(game.player.grounded).toBe(true);
+      expect(game.players[0]!.grounded).toBe(true);
       return top;
     };
     const single = peak([0]);
@@ -98,15 +96,15 @@ describe('movement', () => {
         cmd.form = random() < 0.2;
         cmd.fire = random() < 0.3;
       }
-      stepGame(game, cmd);
-      const { x, y, z } = game.player.pos;
+      stepGame(game, [cmd]);
+      const { x, y, z } = game.players[0]!.pos;
       expect(Math.abs(x)).toBeLessThanOrEqual(12 - PLAYER_RADIUS + 1e-6);
       expect(Math.abs(z)).toBeLessThanOrEqual(16 - PLAYER_RADIUS + 1e-6);
       for (const s of testRoom.solids) {
         const inside =
           x + PLAYER_RADIUS > s.min.x + 1e-4 && x - PLAYER_RADIUS < s.max.x - 1e-4 &&
           z + PLAYER_RADIUS > s.min.z + 1e-4 && z - PLAYER_RADIUS < s.max.z - 1e-4 &&
-          y + game.player.height > s.min.y + 1e-4 && y < topAt(s, x, z) - 1e-4;
+          y + game.players[0]!.height > s.min.y + 1e-4 && y < topAt(s, x, z) - 1e-4;
         expect(inside, `inside a solid at tick ${i}`).toBe(false);
       }
     }
@@ -117,16 +115,16 @@ describe('shooting', () => {
   it('fires at a steady rate while held', () => {
     const game = createGame(testRoom);
     run(game, 1.5, { fire: true });
-    expect(game.stats.shots).toBe(10);
+    expect(game.players[0]!.shots).toBe(10);
   });
 
-  it('destroys a target after four hits, then brings it back', () => {
+  it('destroys a target after six hits, then brings it back', () => {
     const game = createGame(testRoom);
     const target = game.targets[0]!;
     const aim = aimAt(game, target.pos);
     let ticks = 0;
-    while (target.health > 0 && ticks++ < 300) stepGame(game, { ...idle, ...aim, fire: true });
-    expect(game.stats).toMatchObject({ hits: 4, destroyed: 1 });
+    while (target.health > 0 && ticks++ < 300) stepGame(game, [{ ...idle, ...aim, fire: true }]);
+    expect(game).toMatchObject({ destroyed: 1, players: [{ hits: 6 }] });
     run(game, 3);
     expect(target.health).toBe(60);
   });
@@ -142,48 +140,48 @@ describe('shooting', () => {
   });
 });
 
-describe('weapons', () => {
-  it('charges a pulse and fires it on release', () => {
+describe('spells', () => {
+  it('charges a bolt and fires it on release', () => {
     const game = createGame(testRoom);
     const aim = aimAt(game, game.targets[0]!.pos);
     run(game, 1, { ...aim, charge: true });
-    expect(game.stats.shots).toBe(0);
+    expect(game.players[0]!.shots).toBe(0);
     run(game, 0.5, aim);
-    expect(game.stats).toMatchObject({ shots: 1, hits: 1, destroyed: 1 });
+    expect(game).toMatchObject({ destroyed: 1, players: [{ shots: 1, hits: 1 }] });
   });
 
-  it('starts with only its own weapon, and drops a picked-up one when it runs out', () => {
+  it('starts with only its own spell, and drops a picked-up one when it runs out', () => {
     const game = at(5, 0, -8);
-    game.player.pos.x = 0;
-    run(game, TICK, { select: 'lob' });
-    expect(game.player.weapon).toBe('pulse');
+    game.players[0]!.pos.x = 0;
+    run(game, TICK, { select: 'ember' });
+    expect(game.players[0]!.spell).toBe('bolt');
 
-    game.player.pos.x = 5;
+    game.players[0]!.pos.x = 5;
     run(game, TICK);
-    expect(game.player.weapon).toBe('lob');
-    expect(game.player.ammo.lob).toBe(WEAPONS.lob.ammo);
+    expect(game.players[0]!.spell).toBe('ember');
+    expect(game.players[0]!.ammo.ember).toBe(SPELLS.ember.ammo);
     expect(game.pickups[1]!.respawn).toBeGreaterThan(0);
 
     run(game, 7.5, { fire: true, yaw: Math.PI });
-    expect(carries(game.player, 'lob')).toBe(false);
-    expect(game.player.weapon).toBe('pulse');
+    expect(carries(game.players[0]!, 'ember')).toBe(false);
+    expect(game.players[0]!.spell).toBe('bolt');
   });
 
-  it('damages several targets with one lob', () => {
+  it('damages several targets with one ember', () => {
     const game = createGame({ ...testRoom, targets: [{ x: -1, y: 1, z: 7 }, { x: 1, y: 1, z: 7 }] }, 'tusk');
     run(game, TICK, { fire: true, pitch: -0.3 });
     run(game, 1, { pitch: -0.3 });
     expect(game.targets.every((t) => t.health < 60)).toBe(true);
-    expect(game.stats).toMatchObject({ shots: 1, hits: 1 });
+    expect(game.players[0]).toMatchObject({ shots: 1, hits: 1 });
   });
 
-  it('hits instantly with the beam', () => {
+  it('hits instantly with the ray', () => {
     const game = createGame(testRoom);
-    game.player.ammo.beam = 1;
+    game.players[0]!.ammo.ray = 1;
     const aim = aimAt(game, game.targets[0]!.pos);
-    run(game, 0.3, { ...aim, select: 'beam' });
+    run(game, 0.3, { ...aim, select: 'ray' });
     run(game, TICK, { ...aim, fire: true });
-    expect(game.stats.destroyed).toBe(1);
+    expect(game.destroyed).toBe(1);
   });
 });
 
@@ -191,19 +189,19 @@ describe('movement forms', () => {
   it('fits through the tunnel only in a form, and cannot stand up inside', () => {
     const standing = at(-5, 0, -2);
     run(standing, 2, { moveX: 1 });
-    expect(standing.player.pos.x).toBeLessThan(-3);
+    expect(standing.players[0]!.pos.x).toBeLessThan(-3);
 
     for (const hunter of ['kestrel', 'tusk'] as const) {
       const game = at(-5, 0, -2, hunter);
       run(game, TICK, { form: true });
-      while (game.player.pos.x < 0) run(game, TICK, { moveX: 1 });
-      expect(game.player.weapon).toBe('beam');
+      while (game.players[0]!.pos.x < 0) run(game, TICK, { moveX: 1 });
+      expect(game.players[0]!.spell).toBe('ray');
       run(game, TICK, { form: true });
-      expect(game.player.inForm).toBe(true);
+      expect(game.players[0]!.inForm).toBe(true);
       run(game, 1, { moveX: 1 });
-      expect(game.player.pos.x).toBeGreaterThan(3);
+      expect(game.players[0]!.pos.x).toBeGreaterThan(3);
       run(game, TICK, { form: true });
-      expect(game.player.inForm).toBe(false);
+      expect(game.players[0]!.inForm).toBe(false);
     }
   });
 
@@ -213,7 +211,7 @@ describe('movement forms', () => {
     let most = 0, top = 0;
     run(game, 3, { fire: true }, () => {
       most = Math.max(most, game.mines.length);
-      top = Math.max(top, game.player.pos.y);
+      top = Math.max(top, game.players[0]!.pos.y);
     });
     expect(most).toBe(3);
     expect(top).toBeGreaterThan(1);
@@ -223,7 +221,66 @@ describe('movement forms', () => {
     const game = createGame({ ...testRoom, targets: [{ x: 0, y: 1, z: 9 }] }, 'tusk');
     run(game, TICK, { form: true });
     run(game, 0.6, { fire: true });
-    expect(game.stats.destroyed).toBe(1);
-    expect(game.player.pos.z).toBeLessThan(9);
+    expect(game.targets[0]!.health).toBe(10);
+    expect(game.players[0]!.pos.z).toBeLessThan(9);
+  });
+});
+
+describe('matches', () => {
+  const entrants = [{ name: 'A', hunter: 'kestrel' as const }, { name: 'B', hunter: 'tusk' as const }];
+
+  /** Two players facing each other, five metres apart, past their spawn shields. */
+  function duel(): Game {
+    const game = create(arena, entrants, true);
+    for (const p of game.players) p.shield = 0;
+    Object.assign(game.players[0]!, { pos: { x: 14, y: 0, z: 17 } });
+    Object.assign(game.players[1]!, { pos: { x: 9.5, y: 0, z: 18 } });
+    return game;
+  }
+  const shootB = (game: Game) => ({ ...idle, ...aimAt(game, { ...game.players[1]!.pos, y: 1 }), fire: true });
+
+  it('scores a defeat, brings the loser back far away, and shields them', () => {
+    const game = duel();
+    let ticks = 0;
+    while (game.players[1]!.health > 0 && ticks++ < 300) stepGame(game, [shootB(game)]);
+    expect(game.players[0]).toMatchObject({ kills: 1, deaths: 0 });
+    expect(game.players[1]).toMatchObject({ kills: 0, deaths: 1 });
+    run(game, 3.1);
+    const b = game.players[1]!;
+    expect(b.health).toBe(100);
+    expect(b.shield).toBeGreaterThan(0);
+    expect(Math.hypot(b.pos.x - 14, b.pos.z - 17)).toBeGreaterThan(25);
+  });
+
+  it('ends on the last needed defeat or when time runs out', () => {
+    const game = duel();
+    game.players[0]!.kills = KILLS_TO_WIN - 1;
+    for (let i = 0; i < 300; i++) stepGame(game, [shootB(game)]);
+    expect(game.match!.over).toBe(true);
+    expect(ranking(game)[0]!.name).toBe('A');
+
+    const timed = duel();
+    timed.match!.timeLeft = 0.5;
+    run(timed, 1);
+    expect(timed.match!.over).toBe(true);
+  });
+
+  it('heals with a health pickup, but not at full health', () => {
+    const game = duel();
+    const a = game.players[0]!;
+    a.pos = { x: 0, y: 1, z: 19 };
+    run(game, 0.1);
+    expect(game.pickups.every((p) => p.respawn <= 0)).toBe(true);
+    a.health = 30;
+    run(game, 0.1);
+    expect(a.health).toBe(80);
+  });
+
+  it('never hurts the caster with their own ember', () => {
+    const game = duel();
+    const b = game.players[1]!;
+    for (let i = 0; i < 60; i++) stepGame(game, [idle, { ...idle, pitch: -1.4, fire: true }]);
+    expect(b.shots).toBeGreaterThan(0);
+    expect(b.health).toBe(100);
   });
 });

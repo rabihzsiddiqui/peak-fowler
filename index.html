@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#123a40" />
+    <meta name="theme-color" content="#33203a" />
     <title>Peak Fowler</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -11,46 +11,60 @@
     <canvas id="view"></canvas>
 
     <div id="hud">
-      <div id="stats"></div>
+      <div id="hurt"></div>
+      <div id="hurt-from"></div>
+      <div id="health"><div id="health-bar"></div><span id="health-value"></span></div>
       <div id="fps"></div>
+      <div id="score"></div>
+      <div id="feed"></div>
       <div id="crosshair"></div>
-      <div id="weapons"></div>
+      <div id="message"></div>
+      <div id="spells"></div>
     </div>
 
     <div id="touch">
       <div id="stick"><div id="knob"></div></div>
-      <div class="button" id="fire" data-action="fire">Fire</div>
+      <div class="button" id="fire" data-action="fire">Cast</div>
       <div class="button" id="jump" data-action="jump">Jump</div>
       <div class="button" id="form" data-action="form">Form</div>
-      <div class="button" id="weapon" data-action="cycle">Weapon</div>
+      <div class="button" id="spell" data-action="cycle">Spell</div>
     </div>
     <button id="menu-button" type="button">Menu</button>
 
     <div id="menu">
       <div class="panel">
         <div>
-          <h1>Peak Fowler</h1>
-          <p>Test room. Shoot the orange targets, find the other arm weapons, and switch form to get through the tunnel.</p>
-          <div id="hunters" role="radiogroup" aria-label="Hunter"></div>
-          <p class="portrait-hint">Turn your phone sideways for more room.</p>
+          <h1 id="title">Peak Fowler</h1>
+          <p id="intro"></p>
+          <table id="ranking"></table>
           <button id="play" type="button">Play</button>
+          <button id="restart" type="button">Start over</button>
+          <p class="portrait-hint">Turn your phone sideways for more room.</p>
+        </div>
+        <div>
+          <div class="choices" id="hunter" role="radiogroup" aria-label="Hunter"></div>
+          <div class="choices row" id="opponents" role="radiogroup" aria-label="Opponents"></div>
+          <div class="choices row" id="skill" role="radiogroup" aria-label="Difficulty"></div>
+          <p id="change-note">Changing any of these starts a new match.</p>
         </div>
         <div>
           <label for="sensitivity">Aim speed <output id="sensitivity-value"></output></label>
           <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
-          <label class="check touch-help"><input id="aim-help" type="checkbox" /> Slow down over targets</label>
+          <label class="check touch-help"><input id="aim-help" type="checkbox" /> Slow down over opponents</label>
           <label class="check"><input id="sound" type="checkbox" /> Sound</label>
+        </div>
+        <div>
           <dl class="touch-help">
             <dt>Move</dt><dd>drag on the left</dd>
             <dt>Aim</dt><dd>drag on the right, or on a button</dd>
           </dl>
           <dl class="mouse-help">
             <dt>Move</dt><dd>W A S D</dd>
-            <dt>Aim, fire</dt><dd>mouse, left button</dd>
-            <dt>Charge pulse</dt><dd>hold right button, let go</dd>
-            <dt>Movement form</dt><dd>Shift or F, then left button to attack</dd>
-            <dt>Weapons</dt><dd>1, 2, 3 or wheel</dd>
             <dt>Jump</dt><dd>space, twice to go higher</dd>
+            <dt>Aim, cast</dt><dd>mouse, left button</dd>
+            <dt>Charge Bolt</dt><dd>hold right button, let go</dd>
+            <dt>Animal form</dt><dd>Shift or F, then left button to attack</dd>
+            <dt>Spells</dt><dd>1, 2, 3 or wheel</dd>
             <dt>Menu</dt><dd>Esc</dd>
           </dl>
         </div>
