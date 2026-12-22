@@ -207,12 +207,70 @@ function pendant(): THREE.Group {
 const around = (angle: number, rx: number, rz: number, y: number, out: THREE.Vector3) =>
   out.set(Math.sin(angle) * rx, y, -Math.cos(angle) * rz);
 
+/**
+ * The top of the cape. It starts beside the neckline, falls off both shoulders, wraps the upper arms and
+ * closes across the back. The parts lying on the arms move with them.
+ */
+class Drape {
+  readonly mesh: THREE.Mesh;
+  private rest: Float32Array;
+  /** How far each point follows the arm on its side. */
+  private grip: number[] = [];
+
+  constructor(material: THREE.Material) {
+    const { smoothstep, lerp } = THREE.MathUtils;
+    const geometry = grid(96, 20, (u, v, out) => {
+      // Measured from the front. The front edges run outwards as they fall, so the bodice stays in view.
+      const open = lerp(0.42, 1.12, v ** 0.8);
+      const angle = Math.PI + (u * 2 - 1) * (Math.PI - open);
+      const from = Math.abs(Math.PI * 2 - angle < angle ? Math.PI * 2 - angle : angle);
+      const top = 1.396 - 0.1 * smoothstep(from, 0.4, 1.35) + 0.04 * smoothstep(from, 1.9, Math.PI);
+      const drop = 0.1 + 0.1 * smoothstep(from, 0.5, 1.5) + 0.2 * smoothstep(from, 1.7, 2.7) + 0.012 * Math.sin(from * 9);
+      const y = top - drop * v;
+      const front = Math.cos(angle) > 0;
+      // Close to the body beside the neck, then wide enough to go around the arms.
+      const wide = lerp(0.1, 0.183, smoothstep(1.405 - y, 0, 0.1)) + 0.02 * smoothstep(1.3 - y, 0, 0.15);
+      const deep = front ? lerp(0.066, 0.138, smoothstep(1.41 - y, 0, 0.17)) : lerp(0.062, 0.112, smoothstep(1.4 - y, 0, 0.2));
+      // A rolled upper edge, and folds that fan out from the neckline.
+      const roll = 0.007 * Math.exp(-(((v - 0.1) / 0.12) ** 2));
+      const folds = (Math.sin(from * 9 - v * 5) * 0.0055 + Math.sin(from * 17 + v * 3) * 0.0025) * (0.35 + v);
+      around(angle, wide + roll + folds, deep + roll + folds, y, out);
+      const side = smoothstep(Math.abs(out.x), 0.1, 0.17);
+      this.grip.push(side * smoothstep(1.36 - y, 0.02, 0.1) * 0.9);
+    });
+    this.rest = Float32Array.from(geometry.getAttribute('position').array);
+    this.mesh = mesh(geometry, material);
+    this.mesh.frustumCulled = false;
+  }
+
+  /** Moves the cloth with the shoulders, given left then right. */
+  follow(shoulders: THREE.Object3D[]): void {
+    const position = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const still = new THREE.Vector3(), moved = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      still.fromArray(this.rest, i * 3);
+      const shoulder = shoulders[still.x > 0 ? 1 : 0]!;
+      moved.copy(still).sub(shoulder.position);
+      // Only the cloth near the shoulder turns with the arm. The rest hangs from it.
+      const hanging = Math.min(0, moved.y + 0.1);
+      moved.y -= hanging;
+      moved.applyEuler(shoulder.rotation).add(shoulder.position);
+      moved.y += hanging;
+      still.lerp(moved, this.grip[i]!);
+      position.setXYZ(i, still.x, still.y, still.z);
+    }
+    position.needsUpdate = true;
+    this.mesh.geometry.computeVertexNormals();
+  }
+}
+
 export class Hero implements Figure {
   readonly group = new THREE.Group();
   readonly focus = new THREE.Object3D();
   private figure = new THREE.Group();
   private head = new THREE.Group();
   private cloths: Cloth[] = [];
+  private drape!: Drape;
   private legs: { hip: THREE.Group; knee: THREE.Group; side: number }[] = [];
   private arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
@@ -233,7 +291,7 @@ export class Hero implements Figure {
     const dress = surface(0xffffff, { map: bodiceTexture(), roughness: 0.5, rim: 0.7 });
     this.figure.add(
       mesh(body([[0.86, 0.15, 0.115], [0.94, 0.148, 0.112], [1.05, 0.106, 0.084], [1.14, 0.114, 0.092, 0.004], [1.225, 0.132, 0.112, 0.014], [1.31, 0.13, 0.088, 0.004], [1.375, 0.088, 0.062], [1.41, 0.05, 0.05]], 40), dress),
-      mesh(body([[1.27, 0.115, 0.07], [1.335, 0.146, 0.054], [1.372, 0.13, 0.046], [1.402, 0.078, 0.042], [1.43, 0.042, 0.042], [1.47, 0.038, 0.04], [1.53, 0.04, 0.043]], 24), skin),
+      mesh(body([[1.26, 0.112, 0.07], [1.315, 0.132, 0.06], [1.35, 0.14, 0.05], [1.374, 0.122, 0.044], [1.394, 0.084, 0.042], [1.418, 0.05, 0.042], [1.45, 0.038, 0.04], [1.53, 0.039, 0.042]], 36), skin),
       mesh(body([[1.408, 0.053, 0.053], [1.44, 0.045, 0.047]], 24), surface(HERO.white)),
       at(pendant(), 0, 1.252, -0.128, 0.05),
     );
@@ -362,7 +420,7 @@ export class Hero implements Figure {
       const elbow = at(new THREE.Group(), 0, -0.255, 0);
       const down = (g: THREE.BufferGeometry) => g.rotateX(-Math.PI / 2); // limbs point along -z, arms hang down
       const hand = at(new THREE.Group(), 0, -0.235, 0);
-      shoulder.add(mesh(down(limb(0.0345, 0.0225, 0.255)), skin), elbow);
+      shoulder.add(mesh(body([[-0.27, 0.0205, 0.022], [-0.2, 0.0225, 0.0245], [-0.11, 0.0265, 0.029], [-0.04, 0.032, 0.0345], [0.006, 0.0315, 0.034], [0.026, 0.021, 0.024], [0.034, 0, 0]], 20), skin), elbow);
       elbow.add(mesh(down(limb(0.0225, 0.0155, 0.235)), skin), hand);
       hand.add(mesh(body([[-0.088, 0.013, 0.026], [-0.05, 0.012, 0.027], [0, 0.013, 0.0155]], 12), skin));
       [-0.021, -0.007, 0.007, 0.02].forEach((z, i) => {
@@ -418,23 +476,17 @@ export class Hero implements Figure {
     });
     this.figure.add(mesh(belt, surface(HERO.gold, { metalness: 0.7, roughness: 0.35, doubleSided: true })));
 
-    // The cape sits off both shoulders, as a gathered band across the back and upper arms.
-    const drape = grid(40, 8, (u, v, out) => {
-      const a = Math.PI + (u - 0.5) * 2 * 2.3;
-      const swell = Math.sin(v * Math.PI) * 0.014 + Math.sin(v * 9 + u * 5) * 0.003;
-      const low = Math.abs(Math.sin(a)) * 0.05;
-      around(a, 0.174 + swell, 0.086 + swell, 1.385 - low - v * (0.075 + low * 0.5), out);
-    });
-    this.figure.add(mesh(drape, surface(HERO.violet, { doubleSided: true, roughness: 0.6, rim: 0.9 })));
+    this.drape = new Drape(surface(0xffffff, { map: panelTexture(HERO.violet, HERO.violet, false), doubleSided: true, roughness: 0.62, rim: 0.8 }));
+    this.figure.add(this.drape.mesh);
 
     // Two long cape tails from behind the shoulders, parting down the back.
     for (const s of [-1, 1]) {
       this.addCloth(cape, 1.25, s * 1.3 + 2, (u, v, out) => {
         const taper = v < 0.6 ? 1 : 1 - ((v - 0.6) / 0.4) ** 1.5;
         const spread = 0.62 + v * 0.1;
-        const a = s * (Math.PI - 0.12 - spread) + (u - 0.5) * 2 * spread * taper * (1 - 0.15 * v) + s * v * -0.12;
-        const r = 0.15 + 0.26 * v ** 1.1 + Math.sin(u * Math.PI * 3) * 0.018 * v;
-        around(a, r, 0.075 + (r - 0.15) * 1.1 + 0.03 * v, 1.375 - 1.24 * v + Math.abs(Math.sin(a)) * 0.02, out);
+        const a = s * (Math.PI + 0.1 - spread) + (u - 0.5) * 2 * spread * taper * (1 - 0.15 * v) + s * v * -0.12;
+        const r = 0.155 + 0.28 * v ** 1.1 + Math.sin(u * Math.PI * 3) * 0.018 * v;
+        around(a, r, 0.08 + (r - 0.155) * 1.1 + 0.03 * v, 1.3 - 1.17 * v, out);
       });
     }
   }
@@ -477,6 +529,7 @@ export class Hero implements Figure {
       shoulder.rotation.z = side * THREE.MathUtils.lerp(0.2 + speed * 0.1, 0, raise);
       elbow.rotation.x = THREE.MathUtils.lerp(0.22 + speed * 0.5, 0.04, raise);
     }
+    this.drape.follow(this.arms.map((arm) => arm.shoulder));
     const breath = Math.sin(time * 1.6) * 0.004;
     this.figure.position.y = breath + (p.grounded ? Math.abs(Math.sin(step)) * 0.035 * speed : 0);
     this.figure.rotation.x = -speed * 0.12 * forward;
