@@ -166,8 +166,7 @@ body {
 }
 
 #crosshair .ring-edge,
-#crosshair .ring,
-#crosshair .charge {
+#crosshair .ring {
   fill: none;
 }
 
@@ -184,13 +183,6 @@ body {
 #crosshair .gems {
   fill: color-mix(in srgb, var(--spell) 45%, white);
   transition: fill 0.2s;
-}
-
-/* Fills up around the ring while a spell charges. */
-#crosshair .charge {
-  stroke: var(--hot);
-  stroke-width: 3;
-  transform: rotate(-90deg);
 }
 
 #crosshair.hit svg {

@@ -35,12 +35,12 @@ const finger = (a: number, b: number, c: number, spread = 0): Finger => ({ curl:
 const GESTURES: Record<SpellId, Gesture> = {
   // A relaxed hand, as if resting on a computer mouse. It opens into CHARGED as the spell builds.
   bolt: {
-    wrist: [0.42, 0.08],
+    wrist: [0.6, 0.08],
     roll: 0.05,
     offset: [0, -0.02, 0],
-    digits: [finger(0.15, 0.2, 0.2, -0.05), finger(0.2, 0.42, 0.28, 0.06), finger(0.16, 0.44, 0.28, 0.01), finger(0.22, 0.46, 0.3, -0.04), finger(0.3, 0.48, 0.3, -0.1)],
-    focus: [0, -0.055, -0.15],
-    glow: 0.045,
+    digits: [finger(0.3, 0.3, 0.35, -0.5), finger(0.2, 0.42, 0.28, 0.06), finger(0.16, 0.44, 0.28, 0.01), finger(0.22, 0.46, 0.3, -0.04), finger(0.3, 0.48, 0.3, -0.1)],
+    focus: [-0.012, -0.055, -0.055],
+    glow: 0.085,
     cast: { tilt: 0.2, push: 0.05, open: 0.35 },
   },
   // The palm turns up and cups a flame, then throws it.
@@ -70,8 +70,8 @@ const CHARGED: Gesture = {
   roll: 0.12,
   offset: [-0.01, -0.07, -0.02],
   digits: [finger(-0.1, 0, 0.05, 0.1), finger(-0.02, 0.08, 0.06, 0.14), finger(-0.06, 0.05, 0.05, 0.03), finger(0, 0.1, 0.07, -0.07), finger(0.06, 0.14, 0.1, -0.18)],
-  focus: [0, -0.07, -0.11],
-  glow: 0.075,
+  focus: [-0.006, -0.06, -0.06],
+  glow: 0.09,
   cast: { tilt: 0.12, push: 0.07, open: 0.3 },
 };
 

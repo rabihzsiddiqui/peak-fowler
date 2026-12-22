@@ -26,17 +26,17 @@ interface Shape {
 
 /** How far away Ember lands at each of its lines, in metres, when aiming level. */
 const EMBER_RANGES = [14, 17, 20] as const;
-const CHARGE_RADIUS = 14.5;
 const POINTS = 48; // a multiple of 12, so that the triangle's corners each get a point
 
 /** How far below the aim Ember has fallen, as a slope. */
 const drop = (range: number) => (EMBER.gravity * (range / EMBER.speed + TICK)) / (2 * EMBER.speed) - EMBER.lift / EMBER.speed;
 
 /** The focal length turns slopes into pixels, so Ember's lines stay true at any window size. */
-function shapeOf(spell: SpellId, focal: number): Shape {
+function shapeOf(spell: SpellId, focal: number, charge: number): Shape {
   if (spell === 'bolt') {
-    const line = (angle: number): Line => ({ angle, distance: 20, length: 14, width: 2.6 });
-    return { ring: 10, triangle: 0, gems: 0, dot: 2, lines: 1, line: [line(90), line(-45), line(-135)] };
+    // Charging opens the whole thing up: a larger ring, with longer lines further out.
+    const line = (angle: number): Line => ({ angle, distance: 20 + charge * 15, length: 14 + charge * 20, width: 2.6 + charge * 0.8 });
+    return { ring: 10 + charge * 12, triangle: 0, gems: 0, dot: 2, lines: 1, line: [line(90), line(-45), line(-135)] };
   }
   if (spell === 'ember') {
     const line = (angle: number, i: number): Line => ({ angle, distance: drop(EMBER_RANGES[i]!) * focal, length: 36 - i * 9, width: 3 });
@@ -90,7 +90,6 @@ export class Reticle {
   private shape?: Shape;
   private time = 0;
   private image: SVGSVGElement;
-  private charge: SVGCircleElement;
   private lines: SVGPathElement[];
   private rings: SVGPathElement[];
   private gems: SVGPathElement;
@@ -99,9 +98,6 @@ export class Reticle {
 
   constructor(private root: HTMLElement) {
     this.image = svg('svg', '', root);
-    this.charge = svg('circle', 'charge', this.image);
-    this.charge.setAttribute('r', String(CHARGE_RADIUS));
-    this.charge.setAttribute('pathLength', '1');
     this.lines = [0, 1, 2].map(() => svg('path', 'line', this.image));
     this.rings = ['ring-edge', 'ring'].map((name) => svg('path', name, this.image));
     this.gems = svg('path', 'gems', this.image);
@@ -110,21 +106,19 @@ export class Reticle {
 
   update(spell: SpellId, charge: number, hit: boolean, focal: number, dt: number): void {
     this.time += dt;
-    const goal = shapeOf(spell, focal);
+    const goal = shapeOf(spell, focal, charge);
     const shape = (this.shape ??= goal);
     approach(shape, goal, 1 - Math.exp(-dt * 13));
 
     this.root.classList.toggle('hit', hit);
     this.root.style.setProperty('--spell', `#${SPELL_COLOURS[spell].toString(16).padStart(6, '0')}`);
-    this.charge.style.strokeDasharray = `${charge} 1`;
-    this.charge.style.opacity = charge > 0 ? '1' : '0';
     for (const ring of this.rings) ring.setAttribute('d', ringPath(shape));
     this.gems.setAttribute('d', gemsPath(shape));
     this.dot.setAttribute('r', n(shape.dot));
     this.lines.forEach((path, i) => {
       const line = shape.line[i]!;
-      // Bolt's lines drift a little, and make room for the charge. Ember's stay put, since they mark distances.
-      const drift = spell === 'bolt' ? charge * 3 + (this.still.matches ? 0 : Math.sin(this.time * 2.4 + i * 2.1) * 0.8) : 0;
+      // Bolt's lines drift a little. Ember's stay put, since they mark distances.
+      const drift = spell === 'bolt' && !this.still.matches ? Math.sin(this.time * 2.4 + i * 2.1) * 0.8 : 0;
       path.setAttribute('d', linePath(line));
       path.setAttribute('transform', `rotate(${n(line.angle - 90)}) translate(0 ${n(line.distance + drift)})`);
       path.style.opacity = n(shape.lines);

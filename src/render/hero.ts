@@ -72,7 +72,7 @@ function panelTexture(base: number, tip: number, trim: boolean): THREE.Texture {
 }
 
 // The face picture covers this much of the head, in metres: x from -HALF_FACE to HALF_FACE, y from CHIN upwards.
-const HALF_FACE = 0.085, CHIN = -0.125, FACE_HEIGHT = 0.245;
+const HALF_FACE = 0.09, CHIN = -0.125, FACE_HEIGHT = 0.245;
 
 /** The face, seen straight on. The left half of each feature is drawn once and mirrored. */
 function faceTexture(): THREE.Texture {
@@ -254,7 +254,7 @@ interface HandPose {
 }
 
 const HAND_POSES: Record<SpellId | 'charged' | 'idle', HandPose> = {
-  bolt: { roll: 1.5, wrist: 0.4, index: 0.6, curl: 0.65, palm: 0.6 },
+  bolt: { roll: 1.5, wrist: 0.4, index: 0.6, curl: 0.65, palm: 1 },
   charged: { roll: 1.5, wrist: 1.2, index: -0.05, curl: 0, palm: 1 },
   ember: { roll: -1.5, wrist: 0, index: 0.5, curl: 0.55, palm: 1 },
   ray: { roll: 0, wrist: 0, index: 0, curl: 1.2, palm: 0 },
@@ -295,7 +295,7 @@ export class Hero implements Figure {
     this.figure.add(
       mesh(body([[0.86, 0.15, 0.115], [0.94, 0.148, 0.112], [1.05, 0.106, 0.084], [1.14, 0.114, 0.092, 0.004], [1.225, 0.132, 0.112, 0.014], [1.31, 0.13, 0.088, 0.004], [1.375, 0.088, 0.062], [1.41, 0.05, 0.05]], 40), dress),
       mesh(body([[1.26, 0.112, 0.07], [1.315, 0.132, 0.06], [1.35, 0.14, 0.05], [1.374, 0.122, 0.044], [1.394, 0.084, 0.042], [1.418, 0.05, 0.042], [1.45, 0.038, 0.04], [1.53, 0.039, 0.042]], 36), skin),
-      mesh(body([[1.408, 0.053, 0.053], [1.44, 0.045, 0.047]], 24), surface(HERO.white)),
+      mesh(body([[1.408, 0.053, 0.053], [1.44, 0.045, 0.047]], 36), surface(HERO.white, { doubleSided: true })),
       at(pendant(), 0, 1.252, -0.128, 0.05),
     );
   }
@@ -306,8 +306,8 @@ export class Hero implements Figure {
 
     // Outlines of the head from chin to crown: height, half-width, and how far it reaches forwards and backwards.
     const outline = [
-      [-0.119, 0.004, 0.06, -0.05], [-0.115, 0.018, 0.071, -0.03], [-0.1, 0.036, 0.081, 0.012], [-0.075, 0.056, 0.086, 0.05],
-      [-0.04, 0.0715, 0.0885, 0.08], [0, 0.0775, 0.089, 0.096], [0.04, 0.077, 0.086, 0.098], [0.08, 0.06, 0.066, 0.078], [0.104, 0.034, 0.036, 0.046], [0.114, 0.002, 0.002, 0.004],
+      [-0.119, 0.004, 0.06, -0.05], [-0.115, 0.018, 0.071, -0.03], [-0.1, 0.036, 0.081, 0.012], [-0.075, 0.058, 0.086, 0.05],
+      [-0.04, 0.0765, 0.0885, 0.08], [0, 0.0865, 0.09, 0.096], [0.04, 0.0885, 0.09, 0.098], [0.08, 0.075, 0.076, 0.084], [0.104, 0.048, 0.048, 0.056], [0.114, 0.002, 0.002, 0.004],
     ];
     const slice = (y: number, column: 1 | 2 | 3) => {
       const k = Math.max(1, outline.findIndex((o) => o[0]! >= y));
@@ -326,7 +326,7 @@ export class Hero implements Figure {
       if (cos > 0) {
         const bridge = smoothstep(-y, -0.004, 0.054) * (1 - smoothstep(-y, 0.056, 0.069));
         z -= 0.0135 * bridge * bump(x, 0.0065 + 0.0035 * bridge);
-        z += 0.005 * bump(Math.abs(x) - 0.033, 0.017) * bump(y + 0.014, 0.014); // eyes sit back a little
+        z += 0.005 * bump(Math.abs(x) - 0.035, 0.018) * bump(y + 0.014, 0.014); // eyes sit back a little
         z -= 0.003 * bump(x, 0.015) * bump(y + 0.08, 0.008); // lips
         z -= 0.003 * bump(x, 0.013) * bump(y + 0.106, 0.01); // chin
       }
@@ -346,7 +346,7 @@ export class Hero implements Figure {
 
     this.head.add(buildHair());
     this.head.scale.setScalar(1.12);
-    this.figure.add(at(this.head, 0, 1.622, -0.008));
+    this.figure.add(at(this.head, 0, 1.6, -0.008));
   }
 
   private buildLegs(skin: THREE.Material): void {
@@ -512,7 +512,7 @@ export class Hero implements Figure {
       finger.rotation.z = -(i ? pose.curl : pose.index);
       finger.rotation.x = (1.5 - i) * 0.16 * open;
     });
-    this.focus.position.set(lerp(0, -0.06, pose.palm), lerp(-0.155, -0.09, pose.palm), lerp(-0.021, 0, pose.palm));
+    this.focus.position.set(lerp(0, -0.05, pose.palm), lerp(-0.155, -0.055, pose.palm), lerp(-0.021, 0, pose.palm));
   }
 }
 
