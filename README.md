@@ -43,4 +43,4 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 
 ## Credits
 
-The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `src/assets/hand/LICENSE.md`. Its proportions, surface detail, skin and nails are our own.
+The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own.
