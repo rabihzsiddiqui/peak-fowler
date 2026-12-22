@@ -100,3 +100,15 @@ export const isShared = (texture: THREE.Texture | null | undefined) => texture =
 /** A tapered tube along z. `front` is the radius at the end facing forward (-z). */
 export const tube = (back: number, front: number, length: number, z = 0, sides = 8) =>
   new THREE.CylinderGeometry(front, back, length, sides).rotateX(-Math.PI / 2).translate(0, 0, z);
+
+/** A picture painted in code. */
+export function painted(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext('2d')!);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}

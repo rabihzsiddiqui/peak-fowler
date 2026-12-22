@@ -36,7 +36,7 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
 - `src/reticle.ts` has the crosshairs. Each spell has its own, and one morphs into the next.
 - `src/render` draws the game with Three.js.
-    - `hero.ts` has the main character and her bird form, with their colours in `palette.ts`.
+    - `hero.ts` has the main character and her bird form, with her hair in `hair.ts` and their colours in `palette.ts`.
     - `arm.ts` has the first-person arm and its gestures, and `hand.ts` the hand's bones and skin.
     - `props.ts` has the opponents, which are stand-ins for now, and the pickups.
     - `scenery.ts` has the arena's surfaces, lights and sky.

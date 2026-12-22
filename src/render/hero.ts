@@ -2,23 +2,13 @@ import * as THREE from 'three';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { openHand, type Figure, type Motion } from './figure';
-import { glowSprite, HERO, shaded, SPELL_COLOURS, surface } from './palette';
+import { buildHair } from './hair';
+import { glowSprite, HERO, painted, shaded, SPELL_COLOURS, surface } from './palette';
 import { body, Cloth, grid, limb, spline, strand } from './shape';
 
 // The main character and her bird form. Proportions are in metres, colours are in palette.ts.
 
 const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
-
-function painted(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext('2d')!);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
-}
 
 function polygon(c: CanvasRenderingContext2D, points: number[][], fill?: string, stroke?: string, line = 0): void {
   c.beginPath();
@@ -164,18 +154,6 @@ function faceTexture(): THREE.Texture {
 }
 
 /** Fine strands running down the hair. White, so the hair's own colours show through. */
-function strandTexture(): THREE.Texture {
-  return painted(1024, 64, (c) => {
-    c.fillStyle = '#e6e6e6';
-    c.fillRect(0, 0, 1024, 64);
-    for (let i = 0; i < 520; i++) {
-      const wide = 1 + ((i * 7) % 5);
-      c.fillStyle = i % 2 ? `rgb(255 255 255 / ${0.12 + ((i * 13) % 10) * 0.03})` : `rgb(40 44 90 / ${0.05 + ((i * 17) % 10) * 0.025})`;
-      c.fillRect((i * 619) % 1024, 0, wide, 64);
-    }
-  });
-}
-
 const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material) => shaded(new THREE.Mesh(geometry, material));
 
 function at<T extends THREE.Object3D>(object: T, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): T {
@@ -366,54 +344,7 @@ export class Hero implements Figure {
     face.emissiveIntensity = 0.13;
     this.head.add(mesh(skull, face));
 
-    // The bob is one smooth shell over the head. Its lower edge does the styling: a V between the brows,
-    // open at the temples, long points beside the chin, then shorter towards the nape.
-    const TEMPLE = 0.86, FRONT = 1.02, TOP = 0.13, WIDEST = 0.02;
-    const hem = (angle: number) => {
-      if (angle < TEMPLE) return -0.006 + 0.068 * (angle / TEMPLE) ** 0.85;
-      if (angle < FRONT) return lerp(0.062, -0.172, (angle - TEMPLE) / (FRONT - TEMPLE));
-      const back = (angle - FRONT) / (Math.PI - FRONT);
-      const tips = Math.abs(((back * 5) % 1) - 0.5) * 0.026;
-      return -0.172 + 0.088 * back ** 0.62 + tips * Math.min(1, back * 5);
-    };
-    const shell = grid(180, 40, (u, v, out) => {
-      const angle = (u - 0.5) * Math.PI * 2, from = Math.abs(angle);
-      const y = lerp(TOP, hem(from), v ** 1.7);
-      const low = Math.max(0, WIDEST - y) / 0.19;
-      const dome = y > WIDEST ? Math.sqrt(Math.max(0, 1 - ((y - WIDEST) / (TOP - WIDEST)) ** 2)) : 1 - 0.2 * low ** 1.8;
-      const fringe = 0.005 * (1 - smoothstep(from, TEMPLE - 0.08, TEMPLE + 0.02));
-      const strands = 1 + 0.009 * Math.sin(from * 21) * Math.min(1, v * 2);
-      const wide = (0.0945 + fringe + 0.012 * bump(y + 0.035, 0.05)) * dome * strands;
-      const front = (0.106 + fringe) * dome * strands, behind = (0.117 - 0.03 * low) * dome * strands;
-      const cos = Math.cos(angle);
-      out.set(-Math.sin(angle) * wide, y, cos > 0 ? -(cos ** 0.9) * front : -cos * behind);
-    });
-    const colors: number[] = [];
-    const dark = new THREE.Color(HERO.hair).multiplyScalar(0.62), main = new THREE.Color(HERO.hair), bright = new THREE.Color(HERO.hairLight);
-    const tone = new THREE.Color();
-    for (let row = 0; row <= 40; row++) {
-      for (let column = 0; column <= 180; column++) {
-        const angle = (column / 180 - 0.5) * Math.PI * 2;
-        tone.copy(dark).lerp(main, smoothstep(row / 40, 0, 0.7));
-        // One half of the fringe catches the light.
-        if (angle > 0 && angle < TEMPLE) tone.lerp(bright, 0.75 * (1 - angle / TEMPLE) + 0.15);
-        colors.push(tone.r, tone.g, tone.b);
-      }
-    }
-    shell.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    const bob = surface(0xffffff, { map: strandTexture(), roughness: 0.42, rim: 0.9, doubleSided: true });
-    bob.vertexColors = true;
-    this.head.add(mesh(shell, bob));
-
-    const hair = surface(HERO.hair, { roughness: 0.42, rim: 0.9 });
-    const light = surface(HERO.hairLight, { roughness: 0.4, rim: 0.9 });
-    const lock = (points: [number, number, number][], width: number, thick: number, side: [number, number, number], material = hair, fullest = 0.35) =>
-      this.head.add(mesh(strand(points, width, thick, side, fullest, 0.5), material));
-    // The swept-back spikes.
-    lock([[-0.02, 0.07, 0.06], [-0.045, 0.05, 0.13], [-0.075, 0.062, 0.19], [-0.105, 0.09, 0.25]], 0.036, 0.018, [0, 1, 0.2], hair, 0.25);
-    lock([[-0.03, 0.02, 0.07], [-0.06, 0, 0.13], [-0.09, -0.008, 0.18], [-0.125, 0.008, 0.225]], 0.034, 0.018, [0, 1, 0.2], light, 0.25);
-    lock([[0.02, 0.05, 0.07], [0.03, 0.03, 0.13], [0.03, 0.035, 0.18], [0.02, 0.06, 0.225]], 0.03, 0.017, [0, 1, 0.2], hair, 0.25);
-
+    this.head.add(buildHair());
     this.head.scale.setScalar(1.12);
     this.figure.add(at(this.head, 0, 1.622, -0.008));
   }
