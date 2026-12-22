@@ -3,6 +3,7 @@ import handData from '../assets/hand/hand.bin?inline';
 import reliefPicture from '../assets/hand/relief.webp?inline';
 import skinPicture from '../assets/hand/skin.webp?inline';
 import { shaded, surface } from './palette';
+import { grid } from './shape';
 
 // A detailed right hand with bones, made by tools/bake-hand.mjs. With no rotation it lies palm down,
 // fingers along -z, with the wrist at the origin.
@@ -94,13 +95,17 @@ export class Hand {
   readonly palm: THREE.Bone;
   /** Where the index finger ends. */
   readonly tip = new THREE.Object3D();
-  private bones: THREE.Bone[];
+  readonly bones: THREE.Bone[];
+  readonly skin: THREE.SkinnedMesh;
+  /** Where each bone is when the hand is at rest, in the forearm's space. */
+  readonly restWorld: THREE.Matrix4[];
   private rest: THREE.Quaternion[];
 
   constructor(tint: number, nailColor: number) {
     if (!model) throw new Error('Call loadHand first');
     const { bones, skin, nails, color, relief } = model;
     const world = bones.map((b) => new THREE.Matrix4().compose(new THREE.Vector3(...b.position), new THREE.Quaternion(...b.rotation), new THREE.Vector3(1, 1, 1)));
+    this.restWorld = world;
     this.bones = bones.map((b, i) => {
       const bone = new THREE.Bone();
       const local = b.parent < 0 ? world[i]!.clone() : world[b.parent]!.clone().invert().multiply(world[i]!);
@@ -114,7 +119,7 @@ export class Hand {
     const material = surface(tint, { map: color, roughness: 0.52, rim: 0.35 });
     material.bumpMap = relief;
     material.bumpScale = 1.6;
-    const mesh = shaded(new THREE.SkinnedMesh(skin, material));
+    const mesh = (this.skin = shaded(new THREE.SkinnedMesh(skin, material)));
     mesh.frustumCulled = false;
     this.root.updateMatrixWorld(true);
     // The forearm comes last in the model's list of bones.
@@ -125,6 +130,31 @@ export class Hand {
     for (const { bone, geometry } of nails) this.bones[bone]!.add(shaded(new THREE.Mesh(geometry, polish)));
     this.tip.position.z = -bones[6]!.length! - 0.003;
     this.bones[6]!.add(this.tip);
+  }
+
+  /** The rest of the arm, carrying on from where the detailed skin ends. */
+  forearm(): THREE.BufferGeometry {
+    const position = this.skin.geometry.getAttribute('position');
+    let end = 0;
+    for (let i = 0; i < position.count; i++) end = Math.max(end, position.getZ(i));
+    const edge = end - 0.003;
+    // The outline of the skin near its end, as a distance for each direction.
+    const middle = new THREE.Vector3(0, -0.002, edge);
+    const inside = new THREE.Mesh(this.skin.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    const outline = Array.from({ length: 48 }, (_, i) => {
+      const angle = (i / 48) * Math.PI * 2;
+      const [hit] = new THREE.Raycaster(middle, new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0)).intersectObject(inside);
+      return hit?.distance ?? 0.026;
+    });
+    return grid(48, 24, (u, v, out) => {
+      const angle = -u * Math.PI * 2;
+      const z = edge + v ** 1.5 * 0.4;
+      // Slim at the wrist, fullest below the elbow.
+      const round = THREE.MathUtils.smoothstep(v, 0, 0.6);
+      const grow = 1 + 0.62 * THREE.MathUtils.smoothstep(z, edge - 0.02, 0.26);
+      const radius = THREE.MathUtils.lerp(outline[(48 - Math.round(u * 48)) % 48]!, 0.0265, round) * grow - 0.0002;
+      out.set(Math.cos(angle) * radius, middle.y + Math.sin(angle) * radius, z);
+    });
   }
 
   /** Bends one digit. Curl bends each joint towards the palm, spread leans the digit towards the thumb's side. */
