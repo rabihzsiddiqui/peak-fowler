@@ -1,23 +1,38 @@
-import type { HunterId } from './sim/arsenal';
+import { HUNTERS, type HunterId } from './sim/arsenal';
+import type { Skill } from './sim/bots';
 
 const KEY = 'peak-fowler-settings';
+
+/** The choices offered for each option in the menu. The first save picks from `DEFAULTS`. */
+export const CHOICES = {
+  hunter: Object.keys(HUNTERS) as HunterId[],
+  opponents: ['1', '2', '3', 'none'],
+  skill: ['easy', 'medium', 'hard'] as Skill[],
+};
 
 export interface Settings {
   sensitivity: number;
   aimHelp: boolean;
   sound: boolean;
   hunter: HunterId;
+  /** How many bots to fight. "none" is practice with still targets. */
+  opponents: string;
+  skill: Skill;
 }
 
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, sound: true, hunter: 'kestrel', opponents: '3', skill: 'easy' };
+
 export function loadSettings(): Settings {
-  const settings: Settings = { sensitivity: 1, aimHelp: true, sound: true, hunter: 'kestrel' };
+  const settings = { ...DEFAULTS };
   // Storage can be missing or blocked, for example in a private window.
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     if (saved.sensitivity >= 0.3 && saved.sensitivity <= 2.5) settings.sensitivity = saved.sensitivity;
     if (typeof saved.aimHelp === 'boolean') settings.aimHelp = saved.aimHelp;
     if (typeof saved.sound === 'boolean') settings.sound = saved.sound;
-    if (saved.hunter === 'tusk') settings.hunter = 'tusk';
+    if (CHOICES.hunter.includes(saved.hunter)) settings.hunter = saved.hunter;
+    if (CHOICES.opponents.includes(saved.opponents)) settings.opponents = saved.opponents;
+    if (CHOICES.skill.includes(saved.skill)) settings.skill = saved.skill;
   } catch {}
   return settings;
 }
