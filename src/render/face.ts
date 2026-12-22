@@ -39,42 +39,43 @@ function faceTexture(): THREE.Texture {
       c.restore();
     };
     c.lineCap = c.lineJoin = 'round';
-    soft(0, 40, 9, '222 124 112 / 0.3', 1.2); // the tip of the nose
-    soft(0, 88, 16, '222 140 126 / 0.22', 1.5); // the chin
+    soft(0, 37.5, 9, '222 124 112 / 0.3', 1.2); // the tip of the nose
+    soft(0, 84.5, 16, '222 140 126 / 0.22', 1.5); // the chin
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
-      soft(44, 27, 24, '232 116 110 / 0.36', 1.2); // cheeks
-      soft(4.8, 45.5, 2.6, '140 66 62 / 0.75', 1.2); // nostrils
+      soft(44, 27, 24, '232 116 110 / 0.27', 1.2); // cheeks
+      soft(4.6, 43, 2.4, '140 66 62 / 0.75', 1.2); // nostrils
       // Smoky blue on the lids, darkest at the outer corner.
-      soft(42, -8, 11, '70 70 146 / 0.7', 2);
-      soft(56, -8, 9, '26 26 86 / 0.85', 1.6);
+      soft(39, -7, 11, '70 70 146 / 0.7', 2);
+      soft(53, -7, 9, '26 26 86 / 0.85', 1.6);
       c.strokeStyle = 'rgb(92 62 110 / 0.5)'; // the fold of the lid
       c.lineWidth = 0.7;
-      c.stroke(new Path2D('M23 -4 Q30 -12.5 44 -13.2 Q54 -13 62 -10'));
+      c.stroke(new Path2D('M23 -3 Q30 -10.8 41 -11.4 Q51 -11.2 60 -8.4'));
       c.strokeStyle = 'rgb(18 18 54)';
-      c.lineWidth = 2.8;
-      c.stroke(new Path2D('M22 2.8 C26 -3 32 -7.2 44 -8 C52 -7.9 58 -6.8 63 -5.6'));
+      c.lineWidth = 2.3;
+      c.stroke(new Path2D('M21 3.6 C25 -1.6 30.5 -5.5 39 -6.2 C47 -6.3 53 -5.4 59.5 -3.9'));
       c.strokeStyle = 'rgb(128 56 66 / 0.8)';
       c.lineWidth = 0.9;
-      c.stroke(new Path2D('M20 6 Q28 8.8 37 9.4 Q46 9.4 52 6 Q58 1 62 -5'));
+      c.stroke(new Path2D('M19 6.3 Q27 8.6 36 9.2 Q45 8.8 51 5.6 Q55.5 1.8 57 -2'));
       c.strokeStyle = 'rgb(30 24 62 / 0.75)';
       c.lineWidth = 1.2;
-      c.stroke(new Path2D('M51 6.8 Q58 1.6 62.5 -5'));
+      c.stroke(new Path2D('M50 6.4 Q56 1.8 57.8 -2'));
       // Slim blue brows, thickest at the inner end.
       c.fillStyle = '#2f5ba8';
-      c.fill(new Path2D('M19 -13.6 Q21 -17.4 26 -19.2 Q38 -22.6 64 -21.6 Q44 -20 34 -16.8 Q26 -14.6 19 -13.6 Z'));
+      c.fill(new Path2D('M17 -13.2 Q19 -16.8 24 -18.4 Q36 -21.8 59 -21 Q42 -19 31.5 -15.8 Q23.5 -13.8 17 -13.2 Z'));
       c.restore();
     }
     // Lips.
-    c.fillStyle = '#d95560';
+    c.translate(0, -3.7);
+    c.fillStyle = '#d4626a';
     c.fill(new Path2D('M-16.5 61.6 Q-9 58.4 -3.4 56.9 Q0 58.6 3.4 56.9 Q9 58.4 16.5 61.6 Q0 64.4 -16.5 61.6 Z'));
-    c.fillStyle = '#ee7a7c';
-    c.fill(new Path2D('M-14.5 61.8 Q0 64.2 14.5 61.8 Q9.5 70.4 0 70.7 Q-9.5 70.4 -14.5 61.8 Z'));
+    c.fillStyle = '#ea8885';
+    c.fill(new Path2D('M-14.5 61.8 Q0 64.2 14.5 61.8 Q9.5 69 0 69.4 Q-9.5 69 -14.5 61.8 Z'));
     soft(0, 66.5, 4, '255 224 220 / 0.55', 1.5);
     c.strokeStyle = 'rgb(132 34 52 / 0.85)';
     c.lineWidth = 0.8;
-    c.stroke(new Path2D('M-17 61.4 Q-7 62.8 0 62 Q7 62.8 17 61.4'));
+    c.stroke(new Path2D('M-17 60.7 Q-7 63 0 62 Q7 63 17 60.7'));
   });
 }
 
@@ -88,12 +89,12 @@ function eyeTexture(): THREE.Texture {
       c.arc(x, y, r, 0, 7);
       c.fill();
     };
-    const iris = c.createRadialGradient(128, 146, 8, 128, 128, 72);
+    const iris = c.createRadialGradient(128, 146, 8, 128, 128, 68);
     iris.addColorStop(0, '#b8f0ff');
     iris.addColorStop(0.5, '#56b4f4');
     iris.addColorStop(0.85, '#2f78d0');
     iris.addColorStop(1, '#0e2258');
-    disc(72, iris);
+    disc(68, iris);
     c.strokeStyle = 'rgb(200 240 255 / 0.35)';
     for (let i = 0; i < 40; i++) {
       const a = (i / 40) * Math.PI * 2;
@@ -104,11 +105,11 @@ function eyeTexture(): THREE.Texture {
     }
     disc(17, '#060a1e');
     // The upper lid shades the eye.
-    const shade = c.createLinearGradient(0, 56, 0, 130);
+    const shade = c.createLinearGradient(0, 74, 0, 140);
     shade.addColorStop(0, 'rgb(20 20 60 / 0.75)');
     shade.addColorStop(1, 'rgb(20 20 60 / 0)');
     c.fillStyle = shade;
-    c.fillRect(0, 0, 256, 130);
+    c.fillRect(0, 0, 256, 140);
     disc(9, '#ffffff', 140, 112);
     disc(4, 'rgb(255 255 255 / 0.7)', 110, 152);
   });

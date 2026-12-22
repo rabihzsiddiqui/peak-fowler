@@ -8,12 +8,12 @@ const MM = 0.000972;
 const bump = (x, width) => Math.exp(-((x / width) ** 2));
 
 /** Half the width of the face at each height, down to the chin. */
-const OUTLINE = [[30, 70], [0, 69], [-20, 66], [-36, 60], [-50, 53], [-62, 45], [-74, 34], [-84, 21.5], [-90, 12]];
+const OUTLINE = [[30, 70], [0, 69], [-20, 66.5], [-34, 61.5], [-46, 54.5], [-58, 46], [-69, 35.5], [-79, 23], [-87, 12]];
 /** The eyelids, from the inner corner to the outer one. */
-const UPPER = [[20, -6], [24, -0.6], [30, 4], [37, 6.7], [44, 7.4], [52, 7], [58, 6], [62, 5]];
-const LOWER = [[20, -6], [27, -8], [36, -9], [44, -8.6], [51.5, -5.8], [57.5, -0.6], [62, 5]];
+const UPPER = [[19, -6.3], [23, -1.4], [27.5, 2.2], [33, 4.4], [39, 5.1], [46, 4.9], [52.5, 3.8], [57, 2]];
+const LOWER = [[19, -6.3], [27, -7.7], [36, -8.6], [44, -8], [50.5, -5.3], [55, -1.4], [57, 2]];
 /** The middle of each iris. */
-const IRIS = [38.5, -0.6];
+const IRIS = [36.5, -0.8];
 const LID = 80;
 
 const curve = (points) => new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal').getSpacedPoints(LID).map((p) => [p.x, p.y]);
@@ -39,26 +39,28 @@ function relief(x, y) {
   const a = Math.abs(x);
   let out = 0;
   // A slim bridge that grows into a small, slightly upturned tip, with soft wings.
-  const along = y > -38 ? smoothstep(-y, -10, 38) : 1 - smoothstep(-y, 37, 51);
-  out += (y > -38 ? 1.5 * smoothstep(-y, -14, 4) * (1 - along) + 11.5 * along ** 1.7 : 11.5 * along) * bump(a, lerp(4.6, 7.4, along));
-  out += 3 * bump(a - 7.6, 3.6) * bump(y + 41, 4);
+  const n = y - 2.6;
+  const along = n > -38 ? smoothstep(-n, -10, 38) : 1 - smoothstep(-n, 37, 51);
+  out += (n > -38 ? 1.5 * smoothstep(-n, -14, 4) * (1 - along) + 13 * along ** 1.7 : 13 * along) * bump(a, lerp(4.4, 6.6, along));
+  out += 2.6 * bump(a - 7, 3.4) * bump(n + 41, 4);
   // The groove over the lips, the lips, and the hollow under them.
-  out -= 0.7 * bump(a, 2.4) * bump(y + 52, 4);
-  out += 2.6 * bump(a, 22) * bump(y + 62, 13);
+  const m = y - 3.7;
+  out -= 0.7 * bump(a, 2.4) * bump(m + 52, 4);
+  out += 2.6 * bump(a, 22) * bump(m + 62, 13);
   const line = -62 + 0.0016 * a * a;
-  out += 2.2 * bump(a - 3, 9) * bump(y - line - 2.6, 2.4) + 3.2 * bump(a, 9.5) * bump(y - line + 4, 3.8);
-  out -= 1.9 * bump(a, 13) * bump(y - line, 1);
-  out -= 0.8 * bump(a - 17.5, 2.6) * bump(y + 61, 3);
-  out -= 1.8 * bump(a, 12) * bump(y + 74, 4);
+  out += 2.2 * bump(a - 3, 9) * bump(m - line - 2.6, 2.4) + 3.2 * bump(a, 9.5) * bump(m - line + 4, 3.8);
+  out -= 1.9 * bump(a, 13) * bump(m - line, 1);
+  out -= 0.8 * bump(a - 17.5, 2.6) * bump(m + 61, 3);
+  out -= 1.8 * bump(a, 12) * bump(m + 74, 4);
   // A small round chin and full cheeks.
-  out += 4.5 * bump(a, 15) * bump(y + 84, 9);
+  out += 4.5 * bump(a, 15) * bump(y + 80.5, 9);
   out += 2.4 * bump(a - 42, 17) * bump(y + 28, 17);
   // The eyes sit back a little beside the nose.
   out -= 1.8 * bump(a - 15, 9) * bump(y - 1, 11);
   if (a > 8 && a < 76 && Math.abs(y) < 26) {
     const { d, top } = fromEye(x, y);
     const near = Math.max(0, d);
-    out += top ? 1.7 * bump(near - 1.5, 3) - 0.9 * bump(near - 6.6, 1.5) : 0.7 * bump(near - 1, 2.2);
+    out += top ? 1.7 * bump(near - 1.5, 3) - 0.9 * bump(near - 6.6, 1.5) : 0.4 * bump(near - 1, 2.2);
   }
   return out;
 }
@@ -179,7 +181,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   for (const side of [-1, 1]) {
     const first = eyes.verts.length, N = 34;
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-      const x = lerp(15, 67, i / N), y = lerp(-14, 13, j / N);
+      const x = lerp(13, 63, i / N), y = lerp(-14, 13, j / N);
       const dome = 1.8 * bump(Math.hypot(x - IRIS[0], y - IRIS[1]), 11);
       eyes.verts.push(point(new THREE.Vector3(side * x * MM, eyeLevel + y * MM, depth(side * x, y) + (3 - dome) * MM)));
       const a = first + j * (N + 1) + i;
@@ -191,10 +193,10 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       const t = i / LID, before = upper[Math.max(0, i - 1)], after = upper[Math.min(LID, i + 1)];
       const slope = Math.atan2(after[1] - before[1], after[0] - before[0]);
       const lean = lerp(Math.PI / 2, 0.62, smoothstep(t, 0.6, 1)) + slope * 0.6;
-      const long = lerp(0.5, 7.5, t ** 2.2);
+      const long = lerp(0.4, 5.6, t ** 2.6);
       [[-0.7, 0.2], [0.5, 0.9 + long * 0.25], [1, 0.4 + long * 0.55]].forEach(([k, lift]) => {
         const px = x + Math.cos(lean) * long * k, py = y + Math.sin(lean) * (k < 0 ? 0.7 * k : long * k);
-        lashes.verts.push(point(new THREE.Vector3(side * px * MM, eyeLevel + py * MM, depth(side * Math.min(px, 66), py) - (relief(px, py) + lift) * MM)));
+        lashes.verts.push(point(new THREE.Vector3(side * px * MM, eyeLevel + py * MM, depth(side * Math.min(px, 62), py) - (relief(px, py) + lift) * MM)));
       });
       if (i < LID) for (const k of [0, 1]) { const a = start + i * 3 + k; lashes.faces.push([a, a + 3, a + 4, a + 1]); }
     });
@@ -207,6 +209,6 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   return {
     head, eyes, lashes,
     irises: [-1, 1].map((side) => new THREE.Vector3(side * IRIS[0] * MM, eyeLevel + IRIS[1] * MM, depth(side * IRIS[0], IRIS[1]))),
-    mouth: eyeLevel - 62 * MM,
+    mouth: eyeLevel - 58.3 * MM,
   };
 }

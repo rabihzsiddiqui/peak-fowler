@@ -19,7 +19,7 @@ const ARCH = 0.62, SOLE = 0.006;
 /** Brings her back to the height of the game's hunters after lengthening her legs. */
 const SIZE = 0.972;
 /** From the head sheet: chin to eyes, eyes to the top of the skull, half the distance between the eyes, and depth. */
-const FACE = { eyes: 0.094, skull: 0.116, apart: 0.0345, deep: 1 };
+const FACE = { eyes: 0.0905, skull: 0.116, apart: 0.0345, deep: 1 };
 
 /** MakeHuman's own shape sliders, and how far each one is pushed. */
 const SHAPE = {
