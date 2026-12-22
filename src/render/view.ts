@@ -9,10 +9,12 @@ import type { DebugCamera } from './debugCamera';
 import type { Figure } from './figure';
 import { Flurry } from './flurry';
 import { HeroBird } from './bird';
+import { Boar } from './boar';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, HERO, isShared, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
 import { buildPad, buildPickup, Rival, RivalForm } from './props';
 import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
+import { Tusk } from './tusk';
 
 const VERTICAL_FOV = 68;
 const SHOT_POOL = 48;
@@ -146,10 +148,9 @@ export class View {
       const shield = add(glow(new THREE.SphereGeometry(1.1, 24, 16)));
       shield.material.color.set(0x7f9bff);
       shield.material.opacity = 0.16;
-      // Your Kestrel is the main character. Opponents keep simple stand-in figures until they get their own designs.
-      const hero = i === 0 && p.hunter === 'kestrel';
-      const hunter = hero ? new Hero() : new Rival(p.hunter, PLAYER_COLOURS[i]!);
-      const form = hero ? new HeroBird() : new RivalForm(p.hunter, PLAYER_COLOURS[i]!);
+      // Opposing Kestrels keep a simple stand-in figure until they get their own design.
+      const cloth = PLAYER_COLOURS[i]!;
+      const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : i === 0 ? [new Hero(), new HeroBird()] : [new Rival(cloth), new RivalForm(cloth)];
       add(hunter.group);
       add(form.group);
       return { hunter, form, shield, stride: 0, change: { amount: p.inForm ? 1 : 0, air: 0 } };
@@ -366,7 +367,7 @@ export class View {
     else if (advance(change, p.inForm, p.grounded, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel));
     // In first person you see yourself only once the camera is clear of your body. A wall close behind can stop it
     // from ever getting clear.
-    const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > 1.1);
+    const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > (p.hunter === 'tusk' ? 1.7 : 1.1));
     hunter.group.visible = alive && seen && hunterShows(change);
     form.group.visible = alive && seen && animalShows(change);
     shield.visible = alive && p.shield > 0 && p.id !== 0;

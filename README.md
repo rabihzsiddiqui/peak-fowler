@@ -36,17 +36,19 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
 - `src/reticle.ts` has the crosshairs. Each spell has its own, and one morphs into the next.
 - `src/render` draws the game with Three.js.
-    - `hero.ts` moves the main character. Her body and bones are in `body.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
+    - `hero.ts` moves the main character. Bodies and bones load in `body.ts` and arms are posed in `limbs.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
     - `bird.ts` has her bird form, and `palette.ts` the colours they share.
+    - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. Opponents wear his design in their own colours.
     - `change.ts` has the move between hunter and animal, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears.
-    - `props.ts` has the opponents, which are stand-ins for now, and the pickups.
+    - `props.ts` has the pickups and the stand-in figure for opposing Kestrels.
     - `scenery.ts` has the arena's surfaces, lights and sky.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
+- `tools/bake-tusk.mjs` builds Tusk from the same source files. `clay.mjs` is the sculpting kit, `sculpt-boar.mjs` the boar, `tusk-parts.mjs` their fur, horn and metal, and `mesh.mjs` what all the body tools share.
 
 ## Credits
 
 The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own.
 
-The main character's body starts from the [MakeHuman](http://www.makehumancommunity.org/) base body, which is public domain (CC0). Her proportions, clothes, hair and face paint are our own.
+The bodies of the main character and Tusk start from the [MakeHuman](http://www.makehumancommunity.org/) base body, which is public domain (CC0). Their proportions, clothes and hair, her face, and his head, feet and boar are our own.

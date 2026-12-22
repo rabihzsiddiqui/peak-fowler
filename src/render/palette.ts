@@ -23,7 +23,9 @@ export const HERO = {
   gold: 0xc79a55,
   gem: 0x2f6bff,
 };
-export const SKIN: Record<HunterId, number> = { kestrel: HERO.skin, tusk: 0x8d5a3b };
+/** Tusk's colours that are not stored in his model. */
+export const BRUTE = { skin: 0x88624a, gold: 0xc08a3a, ember: 0xff7a2a };
+export const SKIN: Record<HunterId, number> = { kestrel: HERO.skin, tusk: BRUTE.skin };
 
 interface Look {
   map?: THREE.Texture;
@@ -34,7 +36,22 @@ interface Look {
   glow?: number;
   doubleSided?: boolean;
   rim?: number;
+  /** Uses the colours stored in the shape, dyed with the surface's own. */
+  coloured?: boolean;
+  /** Fine grain for hide, fur and stone: how strong it is, and how many specks there are to a metre in each direction. */
+  grain?: { strength: number; scale: [number, number, number] };
 }
+
+const GRAIN = `
+varying vec3 vRest;
+float speck(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float blotch(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(speck(i), speck(i + vec3(1, 0, 0)), f.x), mix(speck(i + vec3(0, 1, 0)), speck(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(speck(i + vec3(0, 0, 1)), speck(i + vec3(1, 0, 1)), f.x), mix(speck(i + vec3(0, 1, 1)), speck(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`;
 
 /** The surface everything shares: lit by the moon, with a cold edge of light that lifts shapes off the dark. */
 export function surface(color: number, look: Look = {}): THREE.MeshStandardMaterial {
@@ -47,8 +64,9 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
     emissive: look.glow === undefined ? 0 : color,
     emissiveIntensity: look.glow ?? 0,
     side: look.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+    vertexColors: look.coloured ?? false,
   });
-  const rim = (look.rim ?? 0.5).toFixed(2);
+  const rim = (look.rim ?? 0.5).toFixed(2), { grain } = look;
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
@@ -56,8 +74,31 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
       totalEmissiveRadiance += vec3(0.16, 0.26, 0.7) * edge * edge * edge * ${rim};`,
     );
+    if (!grain) return;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${GRAIN}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 spot = vRest * vec3(${grain.scale.map((x) => x.toFixed(1)).join(', ')});
+        // It fades out in the distance, where it would only flicker.
+        float clear = 1.0 - smoothstep(0.25, 1.1, length(fwidth(spot)));
+        float grain = (blotch(spot) * 0.6 + blotch(spot * 2.3) * 0.4 - 0.5) * clear;
+        diffuseColor.rgb *= 1.0 + grain * ${(grain.strength * 1.6).toFixed(2)};`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        vec3 acrossX = -dFdx(vViewPosition), acrossY = -dFdy(vViewPosition);
+        vec3 r1 = cross(acrossY, normal), r2 = cross(normal, acrossX);
+        float facing = dot(acrossX, r1), depth = grain * ${(grain.strength * 0.8 / Math.max(...grain.scale)).toFixed(6)};
+        normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
+      );
   };
-  material.customProgramCacheKey = () => `rim${rim}`;
+  material.customProgramCacheKey = () => `rim${rim}${grain ? `grain${grain.strength},${grain.scale}` : ''}`;
   return material;
 }
 

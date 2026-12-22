@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import bodyData from '../assets/body/body.bin?inline';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
@@ -6,25 +7,10 @@ import { carryHunter, ease, pathOf, Shine, swell } from './change';
 import { wearFace } from './face';
 import { openHand, type Figure, type Motion } from './figure';
 import { buildHair } from './hair';
+import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
 import { glowSprite, HERO, shaded, SPELL_COLOURS, surface } from './palette';
 import { grid, type Limb } from './shape';
-
-/**
- * How a hand is held, in radians. With everything at zero the arm hangs down, fingers straight, palm to her side.
- * The roll turns the palm back, and the wrist then bends it up to face forward.
- */
-interface HandPose {
-  roll: number;
-  wrist: number;
-  thumb: number;
-  index: number;
-  middle: number;
-  ring: number;
-  pinky: number;
-  /** Where the magic gathers: 0 is the fingertip, 1 is in front of the palm. */
-  palm: number;
-}
 
 const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
   bolt: { roll: 1.1, wrist: 0.25, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
@@ -36,88 +22,14 @@ const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
   idle: { roll: 0.25, wrist: 0.05, thumb: 0.05, index: 0.14, middle: 0.2, ring: 0.26, pinky: 0.32, palm: 0.5 },
 };
 
-const POSE_PARTS = ['roll', 'wrist', 'thumb', 'index', 'middle', 'ring', 'pinky', 'palm'] as const;
-const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
-
 const { lerp } = THREE.MathUtils;
-const Y = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
-const turn = (x: number, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
-
-/** One arm, posed as if it hung straight down at rest, whatever its real resting pose is. */
-class Arm {
-  /** How far the upper arm has turned from hanging straight down. */
-  readonly swing = new THREE.Quaternion();
-  private bones: Record<'upper' | 'lower' | 'hand', THREE.Bone>;
-  /** Turns that take each part from its resting pose to hanging straight down with the palm to her side. */
-  private hang: Record<'upper' | 'lower' | 'hand', THREE.Quaternion>;
-  private fingers: { bones: THREE.Bone[]; axis: THREE.Vector3 }[];
-  /** The hand's own directions at rest: along the fingers, across towards the thumb, and out of its back. */
-  readonly along: THREE.Vector3;
-  readonly across: THREE.Vector3;
-  readonly back: THREE.Vector3;
-  readonly tip = new THREE.Vector3();
-  readonly palm = new THREE.Vector3();
-
-  constructor(body: Body, readonly side: number) {
-    const s = side > 0 ? 'r' : 'l';
-    const bone = (name: string) => body.bones.get(`${name}_${s}`)!;
-    const start = (name: string) => body.rest.get(`${name}_${s}`)!.start;
-    const way = (from: string, to: string) => start(to).clone().sub(start(from)).normalize();
-    this.bones = { upper: bone('upperarm'), lower: bone('lowerarm'), hand: bone('hand') };
-
-    const along = way('hand', 'middle_01');
-    const across = way('pinky_01', 'index_01').addScaledVector(along, -way('pinky_01', 'index_01').dot(along)).normalize();
-    const palm = new THREE.Vector3().crossVectors(across, along).multiplyScalar(side);
-    this.along = along;
-    this.across = across;
-    this.back = palm.clone().negate();
-    const frame = (a: THREE.Vector3, b: THREE.Vector3) => new THREE.Matrix4().makeBasis(a, b, new THREE.Vector3().crossVectors(a, b));
-    const hand = new THREE.Quaternion().setFromRotationMatrix(
-      frame(DOWN.clone(), new THREE.Vector3(0, 0, -1)).multiply(frame(along, across).transpose()),
-    );
-    const upper = new THREE.Quaternion().setFromUnitVectors(way('upperarm', 'lowerarm'), DOWN);
-    const lower = new THREE.Quaternion().setFromUnitVectors(way('lowerarm', 'hand'), DOWN);
-    // The forearm takes half of the hand's twist, as a real one does.
-    const extra = hand.clone().multiply(lower.clone().invert());
-    const twist = 2 * Math.atan2(extra.y, extra.w);
-    lower.premultiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.atan2(Math.sin(twist), Math.cos(twist)) / 2));
-    this.hang = { upper, lower, hand };
-
-    this.fingers = FINGERS.map((name) => {
-      const parts = [1, 2, 3].map((k) => `${name}_0${k}`);
-      const direction = way(parts[0]!, parts[2]!);
-      return { bones: parts.map(bone), axis: new THREE.Vector3().crossVectors(direction, palm).normalize() };
-    });
-    const { start: last, end } = body.rest.get(`index_03_${s}`)!;
-    this.tip.copy(end).addScaledVector(end.clone().sub(last).normalize(), 0.012).sub(start('hand'));
-    this.palm.copy(along).multiplyScalar(0.05).addScaledVector(palm, 0.04);
-  }
-
-  /** Bends are in radians: the swing forwards, the splay outwards, the elbow, and the sweep forwards of an arm held out. */
-  pose(swing: number, splay: number, elbow: number, hand: HandPose, sweep = 0): void {
-    const { bones, hang, side } = this;
-    this.swing.copy(turn(0, side * sweep)).multiply(turn(swing, 0, side * splay));
-    bones.upper.quaternion.copy(this.swing).multiply(hang.upper);
-    // Half the roll happens in the forearm and half at the wrist.
-    const bend = turn(elbow).multiply(turn(0, (side * hand.roll) / 2));
-    const parent = hang.upper.clone().invert();
-    bones.lower.quaternion.copy(parent).multiply(bend).multiply(hang.lower);
-    const wrist = turn(0, (side * hand.roll) / 2).multiply(turn(0, 0, side * hand.wrist));
-    bones.hand.quaternion.copy(hang.lower).invert().multiply(wrist).multiply(hang.hand);
-    this.fingers.forEach(({ bones: joints, axis }, i) => {
-      const curl = hand[FINGERS[i]!];
-      joints.forEach((joint, k) => joint.quaternion.setFromAxisAngle(axis, curl * (i ? [1, 1.1, 0.7][k]! : [0.3, 0.8, 0.9][k]!)));
-    });
-  }
-}
-
 const HEAD = 1.12;
 
 export class Hero implements Figure {
   readonly group = new THREE.Group();
   readonly focus = new THREE.Object3D();
   private figure = new THREE.Group();
-  private body = new Body(this.figure);
+  private body = new Body(this.figure, bodyData);
   private outfit: Outfit;
   private arms = [-1, 1].map((side) => new Arm(this.body, side));
   private pose = { ...HAND_POSES.bolt };

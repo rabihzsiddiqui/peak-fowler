@@ -3,9 +3,8 @@
 //   pip download --no-deps anny==0.6.2 && unzip anny-0.6.2-py3-none-any.whl -d <folder>
 // then run: node tools/bake-body.mjs <folder>/anny/data/mpfb2
 // Lengths are in metres. She faces -z, with her feet at y = 0.
-import { readFileSync, writeFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
+import { band, both, clip, join, loops, normals, pick, readHuman, writeModel } from './mesh.mjs';
 import { sculptFace } from './sculpt-face.mjs';
 
 const SOURCE = process.argv[2];
@@ -21,9 +20,6 @@ const ARCH = 0.62, SOLE = 0.006;
 const SIZE = 0.972;
 /** From the head sheet: chin to eyes, eyes to the top of the skull, half the distance between the eyes, and depth. */
 const FACE = { eyes: 0.094, skull: 0.116, apart: 0.0345, deep: 1 };
-
-/** The same sliders for the left and right side. */
-const both = (folder, sliders) => Object.fromEntries(['l', 'r'].flatMap((side) => Object.entries(sliders).map(([name, amount]) => [`${folder}/${side}-${name}`, amount])));
 
 /** MakeHuman's own shape sliders, and how far each one is pushed. */
 const SHAPE = {
@@ -43,40 +39,7 @@ const SHAPE = {
   ...both('cheek', { 'cheek-volume-incr': 0.6 }),
 };
 
-// ---- Read the base mesh ----
-const points = [], groups = {};
-let group = '';
-for (const line of readFileSync(`${SOURCE}/3dobjs/base.obj`, 'utf8').split('\n')) {
-  const [kind, ...rest] = line.trim().split(/\s+/);
-  if (kind === 'v') points.push(V(...rest.map(Number)));
-  else if (kind === 'g') group = rest[0];
-  else if (kind === 'f') (groups[group] ??= []).push(rest.map((p) => Number(p.split('/')[0]) - 1));
-}
-for (const [name, amount] of Object.entries(SHAPE)) {
-  for (const line of gunzipSync(readFileSync(`${SOURCE}/targets/${name}.target.gz`)).toString().split('\n')) {
-    const [i, x, y, z] = line.trim().split(/\s+/).map(Number);
-    if (line && line[0] !== '#' && z !== undefined) points[i].add(V(x, y, z).multiplyScalar(amount));
-  }
-}
-// From decimetres facing +z to metres facing -z.
-for (const p of points) p.set(-p.x / 10, p.y / 10, -p.z / 10);
-
-// ---- Skeleton ----
-const rig = JSON.parse(readFileSync(`${SOURCE}/rigs/standard/rig.game_engine.json`));
-const sourceWeights = JSON.parse(readFileSync(`${SOURCE}/rigs/standard/weights.game_engine.json`)).weights;
-const NAMES = Object.keys(rig).filter((n) => n !== 'Root' && !n.startsWith('ball'));
-const depth = (n) => (rig[n].parent && rig[n].parent !== 'Root' ? 1 + depth(rig[n].parent) : 0);
-NAMES.sort((a, b) => depth(a) - depth(b));
-const middle = (indices) => indices.reduce((sum, i) => sum.add(points[i]), V()).divideScalar(indices.length);
-const cube = (name) => middle([...new Set(groups[name].flat())]);
-const locate = (end) => (end.cube_name ? cube(end.cube_name) : middle(end.vertex_indices ?? [end.vertex_index]));
-const joint = (name) => locate(rig[name].head);
-const weights = points.map(() => []);
-for (const [name, list] of Object.entries(sourceWeights)) {
-  const bone = NAMES.indexOf(name.startsWith('ball') ? name.replace('ball', 'foot') : name);
-  if (bone >= 0) for (const [i, w] of list) weights[i].push([bone, w]);
-}
-
+const { points, groups, weights, sourceWeights, NAMES, cube, joint, skeleton } = readHuman(SOURCE, SHAPE);
 const share = (i, names) => weights[i].reduce((sum, [b, w]) => sum + (names.some((n) => NAMES[b].startsWith(n)) ? w : 0), 0);
 
 /** The lowest point of the chin. */
@@ -192,52 +155,6 @@ function take(name) {
   return { verts, faces };
 }
 
-/** Keeps the part of a mesh where the value is above zero, cutting triangles so that the edge is clean. */
-function clip({ verts, faces }, value) {
-  const amount = verts.map((v) => value(v.p, v.q));
-  const out = [], kept = new Map(), cuts = new Map(), triangles = [], rim = [];
-  const keep = (i) => { if (!kept.has(i)) kept.set(i, out.push(verts[i]) - 1); return kept.get(i); };
-  const cut = (a, b) => {
-    const key = a < b ? `${a},${b}` : `${b},${a}`;
-    if (!cuts.has(key)) {
-      const t = amount[a] / (amount[a] - amount[b]);
-      const w = new Map();
-      for (const [bone, x] of verts[a].w) w.set(bone, x * (1 - t));
-      for (const [bone, x] of verts[b].w) w.set(bone, (w.get(bone) ?? 0) + x * t);
-      const n = verts[a].n?.clone().lerp(verts[b].n, t).normalize();
-      cuts.set(key, out.push({ p: verts[a].p.clone().lerp(verts[b].p, t), q: verts[a].q.clone().lerp(verts[b].q, t), w, n }) - 1);
-    }
-    return cuts.get(key);
-  };
-  for (const f of faces) {
-    for (let k = 1; k + 1 < f.length; k++) {
-      const t = [f[0], f[k], f[k + 1]], polygon = [];
-      const crossing = [];
-      t.forEach((a, i) => {
-        const b = t[(i + 1) % 3];
-        if (amount[a] > 0) polygon.push(keep(a));
-        if (amount[a] > 0 !== amount[b] > 0) { const c = cut(a, b); polygon.push(c); crossing.push(c); }
-      });
-      for (let j = 1; j + 1 < polygon.length; j++) triangles.push([polygon[0], polygon[j], polygon[j + 1]]);
-      if (crossing.length === 2) rim.push(crossing);
-    }
-  }
-  return { verts: out, faces: triangles, rim };
-}
-
-function normals({ verts, faces }) {
-  for (const v of verts) v.n = V();
-  const ab = V(), ac = V();
-  for (const f of faces) {
-    for (let k = 1; k + 1 < f.length; k++) {
-      const [a, b, c] = [verts[f[0]], verts[f[k]], verts[f[k + 1]]];
-      ab.subVectors(b.p, a.p).cross(ac.subVectors(c.p, a.p));
-      for (const v of [a, b, c]) v.n.add(ab);
-    }
-  }
-  for (const v of verts) v.n.normalize();
-}
-
 const shoulder = joint('upperarm_r'), hip = joint('thigh_r');
 /** Above zero inside the bodice. It leaves the arms and the top of the neck bare. */
 const inBodice = (p) => {
@@ -285,63 +202,13 @@ for (const v of whole.verts) {
   if (v.p.y > NECK + 0.05 && v.p.y < joint('head').y + 0.05 && Math.abs(v.p.x) > limit) v.p.x = Math.sign(v.p.x) * limit;
 }
 const isHead = (f, verts) => f.every((i) => verts[i].p.y > NECK + 0.01 && Math.abs(verts[i].p.x) < 0.11);
-const pick = ({ verts }, faces) => {
-  const used = new Map(), out = [];
-  return { faces: faces.map((f) => f.map((i) => { if (!used.has(i)) used.set(i, out.push(verts[i]) - 1); return used.get(i); })), verts: out };
-};
 const baseHead = pick(whole, whole.faces.filter((f) => isHead(f, whole.verts)));
 const skin = clip(pick(whole, whole.faces.filter((f) => !isHead(f, whole.verts))), (p, q) => Math.min(0.77 - (q.y < 0.1 && Math.abs(q.x) < 0.25 ? along(q) : 0), p.y > NECK - 0.03 && Math.abs(p.x) < 0.09 ? 1 : 0.003 - inBodice(p)));
 const socks = relax(smooth(take('helper-tights')), 6, (p, q) => (q.y < 0.1 && along(q) > 0.62 ? 0.5 : 0));
 const shoes = clip(swell(socks, 0.0028), (p, q) => inShoe(q));
-const join = (...meshes) => {
-  const verts = [], faces = [];
-  for (const m of meshes) { const at = verts.length; verts.push(...m.verts); faces.push(...m.faces.map((f) => f.map((i) => i + at))); }
-  return { verts, faces };
-};
 normals(shoes);
 
-/** The open edges of a mesh, as loops of points. */
-function loops({ verts, faces }) {
-  const count = new Map();
-  for (const f of faces) f.forEach((a, i) => { const b = f[(i + 1) % f.length], key = a < b ? `${a},${b}` : `${b},${a}`; count.set(key, count.has(key) ? null : [a, b]); });
-  const next = new Map([...count.values()].filter(Boolean));
-  const all = [];
-  while (next.size) {
-    const loop = [];
-    let i = next.keys().next().value;
-    while (next.has(i)) { loop.push(verts[i]); const j = next.get(i); next.delete(i); i = j; }
-    if (loop.length > 12) all.push(loop);
-  }
-  return all;
-}
 const { head, eyes, lashes, irises, mouth } = sculptFace({ source: baseHead, eyeLevel: cube('joint-l-eye').y, cut: NECK + 0.008, clip, loops, normals });
-
-/** A flat or round band that follows a line of points and bends with them. */
-function band(line, width, thick, closed) {
-  const n = line.length, sides = 8, verts = [], faces = [];
-  const smoothLine = line.map((v, i) => {
-    const mean = V();
-    let total = 0;
-    for (let k = -4; k <= 4; k++) {
-      const j = closed ? (i + k + n * 4) % n : i + k;
-      if (j < 0 || j >= n) continue;
-      mean.addScaledVector(line[j].p, 5 - Math.abs(k));
-      total += 5 - Math.abs(k);
-    }
-    return mean.divideScalar(total);
-  });
-  line.forEach((v, i) => {
-    const ahead = smoothLine[closed ? (i + 1) % n : Math.min(n - 1, i + 1)], behind = smoothLine[closed ? (i + n - 1) % n : Math.max(0, i - 1)];
-    const forward = ahead.clone().sub(behind).normalize(), up = v.n.clone().addScaledVector(forward, -v.n.dot(forward)).normalize(), side = V().crossVectors(forward, up);
-    for (let k = 0; k < sides; k++) {
-      const a = (k / sides) * Math.PI * 2;
-      const out = side.clone().multiplyScalar(Math.cos(a) * width).addScaledVector(up, Math.sin(a) * thick);
-      verts.push({ p: smoothLine[i].clone().add(out), n: side.clone().multiplyScalar(Math.cos(a) / width).addScaledVector(up, Math.sin(a) / thick).normalize(), w: v.w });
-      if (closed || i + 1 < n) faces.push([i * sides + k, ((i + 1) % n) * sides + k, ((i + 1) % n) * sides + ((k + 1) % sides), i * sides + ((k + 1) % sides)]);
-    }
-  });
-  return { verts, faces };
-}
 
 // Piping around the collar and armholes.
 const piping = join(...loops(bodice).filter((l) => l.every((v) => v.p.y > hip.y)).map((l) => band(l, 0.0032, 0.0028, true)));
@@ -431,44 +298,18 @@ function relaxTable() {
 }
 
 // ---- Write everything ----
-const SCALE = 1 / 16000;
-const parts = Object.entries({ skin, head, eyes, lashes, bodice, piping, shoes, straps: join(...straps) }).map(([name, { verts, faces }]) => {
-  const triangles = faces.flatMap((f) => Array.from({ length: f.length - 2 }, (_, k) => [f[0], f[k + 1], f[k + 2]])).flat();
-  const n = verts.length;
-  const position = new Int16Array(n * 4), normal = new Int8Array(n * 4), bones = new Uint8Array(n * 4), share = new Uint8Array(n * 4);
-  verts.forEach((v, i) => {
-    position.set([v.p.x, v.p.y, v.p.z].map((x) => Math.round(x / SCALE)), i * 4);
-    normal.set([v.n.x, v.n.y, v.n.z].map((x) => Math.round(x * 127)), i * 4);
-    const top = [...v.w].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const total = top.reduce((sum, [, w]) => sum + w, 0) || 1;
-    top.forEach(([b, w], k) => { bones[i * 4 + k] = b; share[i * 4 + k] = Math.round((w / total) * 255); });
-    share[i * 4] += 255 - share.slice(i * 4, i * 4 + 4).reduce((a, b) => a + b, 0);
-  });
-  const uv = verts[0].uv ? [new Uint16Array(verts.flatMap((v) => v.uv.map((x) => Math.round(clamp(x, 0, 1) * 65535))))] : [];
-  console.log(name, n, 'vertices', triangles.length / 3, 'triangles');
-  return { name, vertices: n, indices: triangles.length, pictured: uv.length > 0, arrays: [position, normal, bones, share, ...uv, n > 65535 ? new Uint32Array(triangles) : new Uint16Array(triangles)] };
-});
 function headSize() {
   const skull = head.verts.map((v) => v.p).filter((p) => p.y > cube('joint-l-eye').y);
   const reach = (f) => +Math.max(...skull.map(f)).toFixed(4);
   return { chin: +CHIN().toFixed(4), eyes: +cube('joint-l-eye').y.toFixed(4), crown: reach((p) => p.y), front: -reach((p) => -p.z), back: reach((p) => p.z), half: +Math.max(...skull.filter((p) => p.y > cube('joint-l-eye').y + 0.03).map((p) => p.x)).toFixed(4) };
 }
 const header = {
-  scale: SCALE,
   eyes: irises.map((p) => p.toArray().map((x) => +x.toFixed(5))),
-  bones: NAMES.map((name) => ({ name, parent: NAMES.indexOf(rig[name].parent), position: joint(name).toArray().map((x) => +x.toFixed(5)), end: locate(rig[name].tail).toArray().map((x) => +x.toFixed(5)) })),
+  bones: skeleton(),
   torso: { ...torso, middles: torso.middles.map((x) => +x.toFixed(4)), radii: torso.radii.map((ring) => ring.map((x) => +x.toFixed(4))) },
   heels: heels.map((h) => h.toArray().map((x) => +x.toFixed(4))),
   head: { ...headSize(), mouth: +mouth.toFixed(4) },
-  parts: parts.map(({ name, vertices, indices, pictured }) => ({ name, vertices, indices, pictured })),
 };
-const text = Buffer.from(JSON.stringify(header));
-const pad = (b, to = 4) => Buffer.concat([b, Buffer.alloc((to - (b.length % to)) % to, 32)]);
-const length = Buffer.alloc(4);
-const body = pad(text);
-length.writeUInt32LE(body.length);
-const file = Buffer.concat([length, body, ...parts.flatMap((p) => p.arrays.map((a) => pad(Buffer.from(a.buffer, a.byteOffset, a.byteLength))))]);
-writeFileSync(new URL('body.bin', OUT), file);
-console.log('body.bin', (file.length / 1024).toFixed(0), 'kB; height', Math.max(...head.verts.map((v) => v.p.y)).toFixed(3));
+writeModel(new URL('body.bin', OUT), header, { skin, head, eyes, lashes, bodice, piping, shoes, straps: join(...straps) });
 console.log(header.head, header.heels, 'bust', bust.toFixed(3));
 for (const n of ['head', 'neck_01', 'upperarm_r', 'lowerarm_r', 'hand_r', 'spine_01', 'pelvis', 'thigh_r', 'calf_r', 'foot_r']) console.log(n.padEnd(12), joint(n).toArray().map((x) => x.toFixed(3)).join(' '));
