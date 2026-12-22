@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { Space } from '../sim/collision';
 import type { Player } from '../sim/game';
 import type { Change } from './change';
 
@@ -13,6 +14,8 @@ export interface Motion {
   pitch: number;
   /** How far they are between hunter and animal. */
   change: Change;
+  /** Free space around an animal, for the parts that reach further than its body. */
+  space: Space;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */

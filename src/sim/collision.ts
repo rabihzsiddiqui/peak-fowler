@@ -1,5 +1,5 @@
 import type { Solid } from './room';
-import { clamp, type Vec3 } from './vec';
+import { clamp, vec, type Vec3 } from './vec';
 
 export const PLAYER_RADIUS = 0.4;
 
@@ -132,4 +132,36 @@ export function firstSolidHit(from: Vec3, to: Vec3, solids: Solid[]): number | n
     if (t !== null && (best === null || t < best)) best = t;
   }
   return best;
+}
+
+/** Free space around a small animal, in metres from its middle. */
+export interface Space {
+  left: number;
+  right: number;
+  behind: number;
+}
+
+/** How far out `spaceAround` looks. Anything further away counts as this far. */
+export const SPACE_REACH = 1.2;
+const ANIMAL_HEIGHT = 0.45;
+
+/** How far the nearest walls are beside and behind an animal, now and over the next moment on its way. */
+export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number): Space {
+  const middle = vec(pos.x, pos.y + ANIMAL_HEIGHT, pos.z);
+  const back = vec(Math.sin(yaw), 0, Math.cos(yaw)), right = vec(back.z, 0, -back.x);
+  const from = (start: Vec3, way: Vec3, far: number) => vec(start.x + way.x * far, start.y, start.z + way.z * far);
+  const look = (start: Vec3, way: Vec3, far = SPACE_REACH) => (firstSolidHit(start, from(start, way, far), solids) ?? 1) * far;
+  const backing = Math.max(0, vel.x * back.x + vel.z * back.z) * 0.16;
+  const behind = Math.min(...[-0.1, 0.1].map((side) => look(from(middle, right, side), back, SPACE_REACH + backing))) - backing;
+  const space: Space = { left: SPACE_REACH, right: SPACE_REACH, behind: Math.max(PLAYER_RADIUS, behind) };
+  for (const ahead of [0, 0.08, 0.16]) {
+    for (const along of [-0.15, 0.15, 0.45]) {
+      const at = from(from(middle, vel, ahead), back, along);
+      // Behind a wall it cannot pass, there is nothing to make room for.
+      if (firstSolidHit(middle, at, solids) !== null) continue;
+      space.left = Math.min(space.left, look(at, vec(-right.x, 0, -right.z)));
+      space.right = Math.min(space.right, look(at, right));
+    }
+  }
+  return space;
 }

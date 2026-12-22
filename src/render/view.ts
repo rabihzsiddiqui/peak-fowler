@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HUNTERS } from '../sim/arsenal';
-import { firstSolidHit } from '../sim/collision';
+import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { CastingArm } from './arm';
@@ -8,11 +8,11 @@ import { advance, animalShows, hunterShows, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import type { Figure } from './figure';
 import { Flurry } from './flurry';
-import { HeroBird } from './bird';
+import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, HERO, isShared, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
-import { buildPad, buildPickup, Rival, RivalForm } from './props';
+import { buildPad, buildPickup, Rival } from './props';
 import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
 import { Tusk } from './tusk';
 
@@ -150,7 +150,7 @@ export class View {
       shield.material.opacity = 0.16;
       // Opposing Kestrels keep a simple stand-in figure until they get their own design.
       const cloth = PLAYER_COLOURS[i]!;
-      const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : i === 0 ? [new Hero(), new HeroBird()] : [new Rival(cloth), new RivalForm(cloth)];
+      const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : i === 0 ? [new Hero(), new Bird()] : [new Rival(cloth), new Bird(cloth)];
       add(hunter.group);
       add(form.group);
       return { hunter, form, shield, stride: 0, change: { amount: p.inForm ? 1 : 0, air: 0 } };
@@ -275,7 +275,7 @@ export class View {
     const at = game.players.map((p, i) => new THREE.Vector3().copy(previous[i]!).lerp(new THREE.Vector3().copy(p.pos), alpha));
     const you = game.players[0]!;
     this.placeCamera(game, at[0]!, yaw, pitch, step);
-    game.players.forEach((p, i) => this.updateAvatar(p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
+    game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
     game.targets.forEach((target, i) => {
       this.targets[i]!.visible = target.health > 0;
@@ -359,7 +359,7 @@ export class View {
     this.camera.updateMatrixWorld();
   }
 
-  private updateAvatar(p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
+  private updateAvatar(game: Game, p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const avatar = this.avatars[p.id]!;
     const { hunter, form, shield, change } = avatar;
     const alive = p.health > 0;
@@ -374,11 +374,12 @@ export class View {
 
     if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
+    const space = spaceAround(game.room.solids, pos, p.vel, yaw);
     for (const figure of [hunter, form]) {
       if (!figure.group.visible) continue;
       figure.group.position.copy(pos);
       figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change });
+      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space });
     }
     if (shield.visible) {
       const spheres = bodySpheres(p);

@@ -102,12 +102,12 @@ export function fromGeometry(g, change) {
   return { verts, faces: Array.from({ length: index.length / 3 }, (_, i) => [index[i * 3], index[i * 3 + 1], index[i * 3 + 2]]) };
 }
 
-/** An eyeball looking along `look`, with an amber iris. */
-export function eye(at, radius, look, iris) {
+/** An eyeball looking along `look`. Its iris is amber unless told otherwise. */
+export function eye(at, radius, look, iris, inner = hex(0xffc04a), white = hex(0xb79a80)) {
   const turn = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), look.clone().normalize());
   return fromGeometry(new THREE.SphereGeometry(radius, 20, 22), (v) => {
     const angle = Math.acos(clamp(v.n.y, -1, 1));
-    v.c = angle < 0.24 ? hex(0x0a0504) : angle < 0.64 ? mix(hex(0xffc04a), iris, smoothstep(angle, 0.25, 0.6)) : angle < 0.74 ? hex(0x2a1208) : hex(0xb79a80);
+    v.c = angle < 0.24 ? hex(0x0a0504) : angle < 0.64 ? mix(inner, iris, smoothstep(angle, 0.25, 0.6)) : angle < 0.74 ? hex(0x2a1208) : white;
     v.p.applyQuaternion(turn).add(at);
     v.n.applyQuaternion(turn);
   });
