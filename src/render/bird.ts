@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import birdData from '../assets/bird/bird.bin?inline';
+import type { Space } from '../sim/collision';
 import type { Player } from '../sim/game';
 import { Body } from './body';
 import { carryAnimal, ease, pathOf, Shine } from './change';
@@ -22,6 +23,16 @@ type Part = keyof typeof FOLD;
 const TUCKED = { t: degToRad(3), s: degToRad(2), p: degToRad(0.5) };
 /** Space to keep between a wing tip and a wall. */
 const SPARE = 0.05;
+/** How far a tucked wing turns down against its side. */
+const TUCK_ROLL = -0.95;
+/** It runs on foot when the walls or the ceiling are closer than the first of these, and takes off again beyond the second. */
+const NARROW = { side: [1.06, 1.15], behind: [0.75, 1], above: [0.9, 1] } as const;
+/** How high the middle of its body is when it stands. */
+const STANDING = 0.285;
+/** How far a foot swings ahead and back, and how high it lifts, in a full run. */
+const STEP = { swing: 0.13, lift: 0.075 };
+/** Where its feet lie under the tail in flight, measured from the hip, and how far the toes turn back. */
+const TRAILING = { down: 0.045, back: 0.235, toes: -2.5 };
 
 interface Wing {
   side: number;
@@ -29,8 +40,30 @@ interface Wing {
   fore: THREE.Bone;
   hand: THREE.Bone;
   feathers: { bone: THREE.Bone; part: Part; fold: number; outer: number }[];
-  /** How far it is folded now, from 0 to 1. */
-  fold: number;
+}
+
+interface Leg {
+  side: number;
+  drum: THREE.Bone;
+  shank: THREE.Bone;
+  foot: THREE.Bone;
+  hip: THREE.Vector3;
+  /** Lengths of the thigh and the shin. */
+  upper: number;
+  lower: number;
+}
+
+/** A value that eases towards its goal without a jolt at either end. */
+class Eased {
+  private speed = 0;
+  constructor(private rate: number, public value = 0) {}
+
+  to(goal: number, dt: number): number {
+    const gap = this.value - goal, push = (this.speed + this.rate * gap) * dt, fade = Math.exp(-this.rate * dt);
+    this.speed = (this.speed - this.rate * push) * fade;
+    this.value = goal + (gap + push) * fade;
+    return this.value;
+  }
 }
 
 /** Fine barbs on both sides of a pale shaft, with a few gaps along the edges. The tip is at the top. */
@@ -68,7 +101,7 @@ function featherTexture(): THREE.Texture {
   });
 }
 
-/** Kestrel's bird: a small falcon with her fringe, her dress and her pendant. Its wings fold to fit the space it has. */
+/** Kestrel's bird: a small falcon with her fringe, her dress and her pendant. Where there is no room for its wings it tucks them in and runs. */
 export class Bird implements Figure {
   readonly group = new THREE.Group();
   private animal = new THREE.Group();
@@ -79,8 +112,19 @@ export class Bird implements Figure {
   /** How far a wing tip reaches from the middle at each step from open to folded. */
   private reach: number[] = [];
   private shine: Shine;
+  private legs: Leg[];
+  /** How far it is on foot, from 0 in flight to 1 on the ground. */
+  private onFoot = new Eased(19);
+  private walking = false;
+  private airborne = 0;
+  private fold = new Eased(22);
+  /** How hard it beats its wings, from 0 when gliding low to 1 when it climbs. */
+  private effort = new Eased(16);
+  private beat = 0;
+  private step = 0;
+  private pace = new Eased(12);
   /** How far its tail is lifted out of the way of a wall behind it, from 0 to 1. */
-  private cocked = 0;
+  private cocked = new Eased(26);
 
   /** `cloth` dyes the long feathers. */
   constructor(cloth = 0x6c38c8) {
@@ -108,7 +152,12 @@ export class Bird implements Figure {
         bone(id).rotation.order = 'ZYX';
         return { bone: bone(id), part, fold: TUCKED[kind] - turn, outer: kind === 'p' ? (Number(id[1]) + 1) / 10 : 0 };
       });
-      return { side, ...parts, feathers, fold: 0 };
+      return { side, ...parts, feathers };
+    });
+    this.legs = [-1, 1].map((side) => {
+      const name = side > 0 ? 'r' : 'l';
+      const length = (id: string) => { const { start, end } = this.body.rest.get(id)!; return start.distanceTo(end); };
+      return { side, drum: bone(`drum_${name}`), shank: bone(`shank_${name}`), foot: bone(`foot_${name}`), hip: this.body.rest.get(`drum_${name}`)!.start.clone(), upper: length(`drum_${name}`), lower: length(`shank_${name}`) };
     });
     this.tail = fans.filter((f) => !f.side).map(({ bone: id, turn }) => ({ bone: bone(id), turn }));
 
@@ -132,16 +181,15 @@ export class Bird implements Figure {
     this.shine = new Shine(this.animal, 0x3f6dff);
   }
 
-  /** Folds a wing and raises it. `bend` lets its outer half trail behind the stroke. */
+  /** Folds a wing and raises it. `bend` turns its outer half further, so it can trail behind the stroke. */
   private poseWing({ side, arm, fore, hand, feathers }: Wing, fold: number, raise: number, bend: number): void {
-    const f = fold * fold * (3 - 2 * fold);
-    arm.rotation.set(0, side * FOLD.arm * f, side * raise);
-    fore.rotation.set(0, side * (FOLD.fore - FOLD.arm) * f, side * bend * 0.5);
-    hand.rotation.set(0, side * (FOLD.hand - FOLD.fore) * f, side * bend * 0.6);
-    for (const { bone, part, fold: turn, outer } of feathers) bone.rotation.set(0, side * (turn - FOLD[part]) * f, side * bend * 0.35 * outer);
+    arm.rotation.set(0, side * FOLD.arm * fold, side * raise);
+    fore.rotation.set(0, side * (FOLD.fore - FOLD.arm) * fold, side * bend * 0.45);
+    hand.rotation.set(0, side * (FOLD.hand - FOLD.fore) * fold, side * bend * 0.55);
+    for (const { bone, part, fold: turn, outer } of feathers) bone.rotation.set(0, side * (turn - FOLD[part]) * fold, side * bend * 0.2 * outer);
   }
 
-  /** The least fold at which a wing fits beside a wall this far away. */
+  /** The least fold at which its wings fit beside a wall this far away. */
   private foldFor(room: number): number {
     const i = this.reach.findIndex((r) => r <= room - SPARE);
     if (i < 0) return 1;
@@ -150,45 +198,80 @@ export class Bird implements Figure {
     return (i - (room - SPARE - narrow) / (wide - narrow)) / 20;
   }
 
+  /** Decides whether it runs or flies. A short hop does not make it open its wings. */
+  private choose(p: Player, { left, right, behind, above }: Space, dt: number): void {
+    this.airborne = p.grounded ? 0 : this.airborne + dt;
+    const limit = this.walking ? 1 : 0;
+    if (above < NARROW.above[limit]) this.walking = true;
+    else if (this.airborne > 0.1) this.walking = false;
+    else if (p.grounded) this.walking = Math.min(left, right) < NARROW.side[limit] || behind < NARROW.behind[limit];
+  }
+
+  /** Bends each leg so its foot meets the ground, and lays the legs back in flight. `pitch` is how far its nose points up. */
+  private poseLegs(onFoot: number, pitch: number, drift: THREE.Vector3): void {
+    const speed = Math.hypot(drift.x, drift.z), stretch = clamp(speed / 4, 0, 1) * STEP.swing;
+    const ahead = drift.z / Math.max(speed, 0.01), across = drift.x / Math.max(speed, 0.01);
+    const at = new THREE.Vector3(), turn = new THREE.Quaternion().copy(this.animal.quaternion).invert();
+    for (const { side, drum, shank, foot, hip, upper, lower } of this.legs) {
+      const beat = this.step + (side > 0 ? Math.PI : 0), swing = Math.cos(beat) * stretch, lift = Math.max(0, -Math.sin(beat)) * STEP.lift * (stretch / STEP.swing);
+      at.set(0, 0.004 + lift, 0.045 + swing * ahead).sub(this.animal.position).setX(0).applyQuaternion(turn).divideScalar(this.animal.scale.x).sub(this.bird.position).sub(hip);
+      at.y = lerp(-TRAILING.down, at.y, onFoot);
+      at.z = lerp(TRAILING.back, at.z, onFoot);
+      const far = clamp(Math.hypot(at.y, at.z), 0.06, (upper + lower) * 0.995), way = Math.atan2(-at.z, -at.y);
+      // The heel bends backwards, as a bird's does.
+      const thigh = way - Math.acos((upper * upper + far * far - lower * lower) / (2 * upper * far));
+      const shin = way + Math.acos(clamp((lower * lower + far * far - upper * upper) / (2 * lower * far), -1, 1));
+      const sole = -pitch - (lift / STEP.lift) * 0.9;
+      drum.rotation.set(thigh, 0, clamp((swing * across) / 0.22, -0.5, 0.5) * onFoot);
+      shank.rotation.x = shin - thigh;
+      foot.rotation.x = lerp(TRAILING.toes, sole, onFoot) - shin;
+    }
+  }
+
   update(p: Player, { time, dt, drift, pitch, change, space }: Motion): void {
     // Out of the change it carries on its last wing beat, then settles into its own rhythm.
     const settled = ease(change.amount, 0.62, 1);
-    const pace = clamp(Math.hypot(drift.x, drift.z) / 13, 0, 1), rising = !p.grounded && drift.y > -1.5;
     const bone = (name: string) => this.body.bones.get(name)!;
+    const speed = Math.hypot(drift.x, drift.z), pace = this.pace.to(clamp(speed / 13, 0, 1), dt);
+    this.choose(p, space, dt);
+    const foot = this.onFoot.to(this.walking ? 1 : 0, dt) * settled;
 
-    // Skimming fast, the wings sweep back. It opens them wide to climb and half shuts them to drop.
-    const wish = (p.grounded ? lerp(0.12, 0.42, pace) : rising ? 0 : 0.34) * settled;
-    const speed = rising ? 15 : lerp(5, 7.5, pace), swing = rising ? 0.62 : lerp(0.2, 0.1, pace);
-    const stroke = -Math.cos((change.amount - 0.5) * Math.PI * 5);
-    for (const wing of this.wings) {
-      const goal = Math.max(wish, this.foldFor(wing.side < 0 ? space.left : space.right));
-      // It folds quickly for a wall and opens again at its ease.
-      wing.fold += (goal - wing.fold) * (1 - Math.exp(-dt * (goal > wing.fold ? 26 : 9)));
-      const open = 1 - wing.fold;
-      const own = 0.1 * open + Math.sin(time * speed) * swing * open - 0.12 * wing.fold;
-      const trail = -0.08 + Math.sin(time * speed - 1.1) * swing * 0.9;
-      this.poseWing(wing, wing.fold, lerp((-0.1 + stroke * 0.8) * open, own, settled), lerp(stroke * 0.5, trail, settled) * open);
-    }
+    // It glides low on wide wings with slow beats, and beats hard to climb. The outer half follows a little later.
+    const effort = this.effort.to(p.grounded ? 0 : 1, dt);
+    this.beat += dt * lerp(5, 17, effort);
+    const fold = this.fold.to(this.walking ? 1 : this.foldFor(Math.min(space.left, space.right)), dt);
+    const stroke = -Math.cos((change.amount - 0.5) * Math.PI * 5), swing = lerp(0.12, 0.55, effort) * (1 - fold * 0.75);
+    const raise = lerp(-0.1 + stroke * 0.75, 0.12 + Math.sin(this.beat) * swing, settled);
+    const bend = lerp(-0.05 + stroke * 0.55, -0.1 + Math.sin(this.beat - 0.9) * swing * 0.92, settled);
+    // On foot they lie against its sides, and shake a little as it runs.
+    const jog = Math.sin(this.step * 2) * 0.03 * pace;
+    for (const wing of this.wings) this.poseWing(wing, fold, lerp(raise, TUCK_ROLL + jog, foot), bend * (1 - foot));
 
-    // The tail fans out to climb, turn and stop, and closes at speed.
-    const fan = clamp(lerp(0.75, 0.25, pace) + (rising ? 0.5 : 0) + Math.abs(drift.x) * 0.05, 0.15, 1.1) * settled + (1 - settled);
+    const path = pathOf('kestrel', change);
+    this.step += dt * Math.min(speed / STEP.swing, 34);
+    // It stands tall, and leans into a run.
+    const lean = lerp(p.grounded ? pitch * 0.15 : clamp(drift.y * 0.05, -0.4, 0.5), lerp(0.5, 0.2, pace), foot) * settled;
+    const hop = Math.abs(Math.sin(this.step)) * 0.022 * pace;
+    this.animal.scale.setScalar(lerp(0.86, 1, settled));
+    carryAnimal(this.animal, path, 0, lean, lerp(Math.sin(time * 2.4) * 0.03 * settled, STANDING + hop - path.height, foot));
+    // Close to the ground it banks less, so nothing scrapes the floor.
+    this.group.rotation.z *= lerp(p.grounded ? 0.6 : 1, 0.25, foot);
+    this.poseLegs(foot, path.pitch + Math.PI / 2 + lean, drift);
+
+    // The tail fans out to climb, turn and stop. On foot it is held level behind.
+    const fan = lerp(clamp(0.7 + effort * 0.4 + Math.abs(drift.x) * 0.03, 0, 1.1), 0.3, foot) * settled + (1 - settled);
     for (const { bone: feather, turn } of this.tail) feather.rotation.y = turn * (fan - 1);
-    const behind = 1 - clamp((space.behind - 0.45) / 0.65, 0, 1);
-    this.cocked += (behind * change.amount - this.cocked) * (1 - Math.exp(-dt * 24));
-    bone('tail').rotation.set(-this.cocked * 1.35 + (rising ? 0.18 : 0.05) * settled + Math.sin(time * 2.4 - 0.6) * 0.03, clamp(drift.x * 0.025, -0.3, 0.3), 0);
+    const cocked = this.cocked.to((1 - clamp((space.behind - 0.45) / 0.65, 0, 1)) * change.amount, dt);
+    bone('tail').rotation.set(-cocked * 1.3 - (lean + 0.06) * foot + effort * 0.12 * settled + Math.sin(time * 2.4 - 0.6) * 0.03, clamp(drift.x * 0.025, -0.3, 0.3) * (1 - foot * 0.5), 0);
     for (const [name, side] of [['l', -1], ['r', 1]] as const) {
       for (let i = 0; i < 5; i++) {
-        const wave = Math.sin(time * 5.2 - i * 0.9 + side * 0.5) * (0.05 + i * 0.022);
-        bone(`stream${i}_${name}`).rotation.set(-this.cocked * 0.1 + wave + clamp(drift.y * 0.012, -0.12, 0.12), side * 0.03 * i * (1 - pace) - clamp(drift.x * 0.012, -0.12, 0.12), 0);
+        const wave = Math.sin(time * 5.2 - i * 0.9 + side * 0.5) * (0.05 + i * 0.022) * (1 - foot * 0.55);
+        bone(`stream${i}_${name}`).rotation.set(-cocked * 0.1 - foot * 0.02 + wave + clamp(drift.y * 0.012, -0.12, 0.12), side * 0.03 * i * (1 - pace) * (1 - foot) - clamp(drift.x * 0.012, -0.12, 0.12) * (1 - foot * 0.6), 0);
       }
     }
 
-    const path = pathOf('kestrel', change);
-    const lean = p.grounded ? pitch * 0.15 : clamp(drift.y * 0.05, -0.4, 0.5);
     // Its head stays level while its body tips.
-    bone('head').rotation.set(clamp(pitch * 0.35 - lean * 0.6, -0.4, 0.4) * settled + Math.sin(time * 1.3) * 0.02, clamp(-drift.x * 0.03, -0.25, 0.25) + Math.sin(time * 0.7) * 0.08 * (1 - pace) * settled, 0);
-    this.animal.scale.setScalar(lerp(0.86, 1, settled));
-    carryAnimal(this.animal, path, 0, lean * settled, Math.sin(time * 2.4) * 0.03 * settled);
+    bone('head').rotation.set(clamp(pitch * 0.35 - lean * lerp(0.6, 0.95, foot), -0.6, 0.4) * settled + Math.sin(time * 1.3) * 0.02, clamp(-drift.x * 0.03, -0.25, 0.25) + Math.sin(time * 0.7) * 0.08 * (1 - pace) * settled, 0);
     this.shine.set(path.shine);
   }
 }

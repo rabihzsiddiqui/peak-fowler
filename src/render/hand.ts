@@ -171,13 +171,14 @@ export class Hand {
   }
 }
 
-/** The same skin with more flesh under it, most of all on the fingers. The wrist stays the size of its cuff. */
+/** The same skin with more flesh under it. The wrist and the heel of the hand widen to carry the thick fingers. */
 function thicken(skin: THREE.BufferGeometry): THREE.BufferGeometry {
   const heavy = skin.clone();
   const position = heavy.getAttribute('position'), normal = heavy.getAttribute('normal');
   for (let i = 0; i < position.count; i++) {
-    const by = 0.0052 * THREE.MathUtils.smoothstep(-position.getZ(i), -0.02, 0.09);
-    position.setXYZ(i, position.getX(i) + normal.getX(i) * by, position.getY(i) + normal.getY(i) * by, position.getZ(i) + normal.getZ(i) * by);
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i), far = Math.max(0.001, Math.hypot(x, y + 0.002));
+    const by = 0.0052 * THREE.MathUtils.smoothstep(-z, -0.02, 0.09), wrist = 0.0185 * THREE.MathUtils.smoothstep(z, -0.072, 0.004);
+    position.setXYZ(i, x + normal.getX(i) * by + (x / far) * wrist, y + normal.getY(i) * by + ((y + 0.002) / far) * wrist, z + normal.getZ(i) * by);
   }
   return heavy;
 }

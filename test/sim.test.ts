@@ -311,7 +311,7 @@ describe('space around an animal', () => {
   const still = { x: 0, y: 0, z: 0 };
 
   it('is open away from walls', () => {
-    expect(spaceAround(arena.solids, { x: 17, y: 0, z: 15 }, still, 0)).toEqual({ left: 1.2, right: 1.2, behind: 1.2 });
+    expect(spaceAround(arena.solids, { x: 17, y: 0, z: 15 }, still, 0)).toEqual({ left: 1.2, right: 1.2, behind: 1.2, above: 1.2 });
   });
 
   it('shows each wall of a tunnel on its own side', () => {
@@ -322,6 +322,7 @@ describe('space around an animal', () => {
     expect(turned.left).toBeCloseTo(0.4);
     const across = spaceAround(arena.solids, { x: 17.6, y: 0, z: 0 }, still, Math.PI / 2);
     expect(across.behind).toBeCloseTo(0.4);
+    expect(across.above).toBeCloseTo(0.8);
   });
 
   it('sees a tunnel coming at full speed', () => {
