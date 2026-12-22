@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SpellId } from '../sim/arsenal';
 import type { Pickup, Player } from '../sim/game';
-import { carryAnimal, carryHunter, ease, pathOf, Shine, swell } from './change';
+import { carryHunter, ease, pathOf, Shine, swell } from './change';
 import type { Figure, Motion } from './figure';
 import { BONE, carved, glowSprite, GOLD, LEATHER, SKIN, SPELL_COLOURS, STONE, tube } from './palette';
 
@@ -18,22 +18,6 @@ function buildWing(side: number): THREE.Group {
   const feathers = new THREE.ConeGeometry(0.28, 0.95, 4).scale(1, 1, 0.14).rotateX(-Math.PI / 2);
   wing.add(place(carved(feathers, 0x8f5530), side * 0.48, 0, 0.05, 0, -side * Math.PI / 2, 0));
   return wing;
-}
-
-/** The stand-in bird, standing on y = 0 and facing -z. `cloth` marks whose it is. */
-function buildForm(cloth: number): THREE.Group {
-  const group = new THREE.Group();
-  const body = carved(new THREE.IcosahedronGeometry(0.24, 1).scale(0.8, 0.7, 1.7), 0xa8663c);
-  const head = carved(new THREE.IcosahedronGeometry(0.15, 1), BONE);
-  const beak = carved(new THREE.ConeGeometry(0.05, 0.16, 5).rotateX(-Math.PI / 2), GOLD);
-  const tail = carved(new THREE.ConeGeometry(0.2, 0.5, 4).rotateX(-Math.PI / 2).scale(1, 0.15, 1), 0x7a4a2c);
-  const scarf = carved(tube(0.17, 0.15, 0.1), cloth);
-  group.add(
-    place(body, 0, 0.38, 0), place(head, 0, 0.5, -0.42), place(beak, 0, 0.47, -0.6),
-    place(tail, 0, 0.38, 0.55), place(scarf, 0, 0.46, -0.28),
-  );
-  for (const side of [-1, 1]) group.add(place(buildWing(side), side * 0.12, 0.44, -0.02));
-  return group;
 }
 
 /** A hooded stand-in hunter, 1.8 m tall. The part named "arm" tilts with their aim, and "magic" shows their spell. */
@@ -106,7 +90,7 @@ export function buildPad(): THREE.Group {
   return group;
 }
 
-/** Opposing Kestrels, for now: a simple hooded figure and bird. */
+/** Opposing Kestrels, for now: a simple hooded figure. */
 export class Rival implements Figure {
   readonly group = new THREE.Group();
   readonly focus: THREE.Object3D;
@@ -149,28 +133,5 @@ export class Rival implements Figure {
     const magic = this.focus as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
     magic.material.color.set(SPELL_COLOURS[p.spell]);
     magic.scale.setScalar((0.6 + p.charge * 1.2 + Math.sin(time * 20) * 0.08) * Math.max(0.01, walk));
-  }
-}
-
-export class RivalForm implements Figure {
-  readonly group = new THREE.Group();
-  private animal: THREE.Group;
-  private shine: Shine;
-
-  constructor(cloth: number) {
-    this.animal = buildForm(cloth);
-    this.group.add(this.animal);
-    this.shine = new Shine(this.animal, 0x3f6dff);
-  }
-
-  update(p: Player, { time, change }: Motion): void {
-    const path = pathOf('kestrel', change);
-    const settled = ease(change.amount, 0.62, 1);
-    this.shine.set(path.shine);
-    const own = Math.sin(time * (p.grounded ? 9 : 22)) * (p.grounded ? 0.12 : 0.6);
-    const flap = THREE.MathUtils.lerp(-Math.cos((change.amount - 0.5) * Math.PI * 5) * 0.7, own, settled);
-    this.animal.getObjectByName('left-wing')!.rotation.z = -flap;
-    this.animal.getObjectByName('right-wing')!.rotation.z = flap;
-    carryAnimal(this.animal, path, 0.42);
   }
 }
