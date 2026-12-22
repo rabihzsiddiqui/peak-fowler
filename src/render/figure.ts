@@ -21,3 +21,9 @@ export interface Figure {
   cast?(): void;
   update(p: Player, motion: Motion): void;
 }
+
+/** How far the hand has opened for a charge, from 0 to 1. A quick tap barely moves it. */
+export function openHand(charge: number): number {
+  const t = Math.min(1, Math.max(0, (charge - 0.06) / 0.6));
+  return t * t * (3 - 2 * t);
+}

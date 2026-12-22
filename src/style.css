@@ -146,35 +146,60 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 22px;
-  height: 22px;
-  margin: -11px;
-  border: 2px solid var(--pale);
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px rgb(11 13 28 / 0.6), inset 0 0 0 1px rgb(11 13 28 / 0.6);
+  width: 0;
+  height: 0;
 }
 
-#crosshair::after {
-  content: '';
+#crosshair svg {
   position: absolute;
-  inset: 7px;
-  border-radius: 50%;
-  background: var(--pale);
+  width: 1px;
+  height: 1px;
+  overflow: visible;
 }
 
-#crosshair.hit {
-  border-color: var(--hot);
+#crosshair path,
+#crosshair circle {
+  fill: var(--pale);
+  stroke: rgb(11 13 28 / 0.6);
+  stroke-width: 1;
+  paint-order: stroke;
+}
+
+#crosshair .ring-edge,
+#crosshair .ring,
+#crosshair .charge {
+  fill: none;
+}
+
+#crosshair .ring-edge {
+  stroke-width: 4;
+}
+
+#crosshair .ring {
+  stroke: var(--pale);
+  stroke-width: 2;
+}
+
+#crosshair .line,
+#crosshair .gems {
+  fill: color-mix(in srgb, var(--spell) 45%, white);
+  transition: fill 0.2s;
+}
+
+/* Fills up around the ring while a spell charges. */
+#crosshair .charge {
+  stroke: var(--hot);
+  stroke-width: 3;
+  transform: rotate(-90deg);
+}
+
+#crosshair.hit svg {
   transform: scale(1.35);
+  transform-origin: 0 0;
 }
 
-/* Fills up around the crosshair while a pulse charges. */
-#crosshair::before {
-  content: '';
-  position: absolute;
-  inset: -9px;
-  border-radius: 50%;
-  background: conic-gradient(var(--hot) calc(var(--charge, 0) * 360deg), transparent 0);
-  mask: radial-gradient(circle, transparent 14px, #000 15px);
+#crosshair.hit .ring {
+  stroke: var(--hot);
 }
 
 #spells {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HunterId, SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
+import { openHand } from './figure';
 import { Hand } from './hand';
 import { glowSprite, GOLD, HERO, LEATHER, PLAYER_COLOURS, shaded, SKIN, SPELL_COLOURS, surface } from './palette';
 import { body, type Slice } from './shape';
@@ -23,6 +24,8 @@ interface Gesture {
   digits: [Finger, Finger, Finger, Finger, Finger]; // thumb to little finger
   /** Where the magic gathers, relative to the wrist. Without one, it is the tip of the index finger. */
   focus?: [number, number, number];
+  /** How big the magic is at rest. */
+  glow: number;
   /** How casting moves the hand, at full strength. */
   cast: { tilt: number; push: number; open: number };
 }
@@ -30,13 +33,15 @@ interface Gesture {
 const finger = (a: number, b: number, c: number, spread = 0): Finger => ({ curl: [a, b, c], spread });
 
 const GESTURES: Record<SpellId, Gesture> = {
-  // One finger points at the target.
+  // A relaxed hand, as if resting on a computer mouse. It opens into CHARGED as the spell builds.
   bolt: {
-    wrist: [-0.2, 0.1],
-    roll: -0.5,
-    offset: [0, 0, 0],
-    digits: [finger(0.35, 0.35, 0.5, -0.55), finger(-0.02, 0.06, 0.04), finger(1.05, 1.35, 0.7, 0.02), finger(1.2, 1.45, 0.75), finger(1.25, 1.45, 0.75, -0.02)],
-    cast: { tilt: 0.3, push: 0.05, open: 0 },
+    wrist: [0.42, 0.08],
+    roll: 0.05,
+    offset: [0, -0.02, 0],
+    digits: [finger(0.15, 0.2, 0.2, -0.05), finger(0.2, 0.42, 0.28, 0.06), finger(0.16, 0.44, 0.28, 0.01), finger(0.22, 0.46, 0.3, -0.04), finger(0.3, 0.48, 0.3, -0.1)],
+    focus: [0, -0.055, -0.15],
+    glow: 0.045,
+    cast: { tilt: 0.2, push: 0.05, open: 0.35 },
   },
   // The palm turns up and cups a flame, then throws it.
   ember: {
@@ -45,17 +50,29 @@ const GESTURES: Record<SpellId, Gesture> = {
     offset: [-0.02, -0.035, -0.02],
     digits: [finger(0.1, 0.15, 0.2, -0.1), finger(0.3, 0.4, 0.3, 0.1), finger(0.28, 0.4, 0.3), finger(0.34, 0.44, 0.3, -0.04), finger(0.42, 0.45, 0.3, -0.12)],
     focus: [0, -0.08, -0.075],
+    glow: 0.085,
     cast: { tilt: -0.7, push: -0.13, open: 1 },
   },
-  // An open hand held up, palm to the enemy, fingers wide.
+  // One finger points at the target.
   ray: {
-    wrist: [1, 0.1],
-    roll: 0.12,
-    offset: [-0.01, -0.07, -0.02],
-    digits: [finger(-0.1, 0, 0.05, 0.1), finger(-0.02, 0.08, 0.06, 0.14), finger(-0.06, 0.05, 0.05, 0.03), finger(0, 0.1, 0.07, -0.07), finger(0.06, 0.14, 0.1, -0.18)],
-    focus: [0, -0.07, -0.11],
-    cast: { tilt: 0.12, push: 0.07, open: 0.3 },
+    wrist: [-0.2, 0.1],
+    roll: -0.5,
+    offset: [0, 0, 0],
+    digits: [finger(0.35, 0.35, 0.5, -0.55), finger(-0.02, 0.06, 0.04), finger(1.05, 1.35, 0.7, 0.02), finger(1.2, 1.45, 0.75), finger(1.25, 1.45, 0.75, -0.02)],
+    glow: 0.034,
+    cast: { tilt: 0.38, push: 0.07, open: 0 },
   },
+};
+
+/** Bolt at full charge: an open hand held up, palm to the enemy, fingers wide. */
+const CHARGED: Gesture = {
+  wrist: [1, 0.1],
+  roll: 0.12,
+  offset: [-0.01, -0.07, -0.02],
+  digits: [finger(-0.1, 0, 0.05, 0.1), finger(-0.02, 0.08, 0.06, 0.14), finger(-0.06, 0.05, 0.05, 0.03), finger(0, 0.1, 0.07, -0.07), finger(0.06, 0.14, 0.1, -0.18)],
+  focus: [0, -0.07, -0.11],
+  glow: 0.075,
+  cast: { tilt: 0.12, push: 0.07, open: 0.3 },
 };
 
 /** The same hand serves both hunters. Tusk's is heavier and darker. */
@@ -76,6 +93,7 @@ export class CastingArm {
   private motes = Array.from({ length: 5 }, () => glowSprite(0xffffff, 0.012));
   private light = new THREE.PointLight(0xffffff, 0, 1.2, 1.6);
   private pose = { ...structuredClone(GESTURES.bolt), focus: [0, 0, -0.2] };
+  private opened = 0;
   private kick = 0;
   private recoil = 0;
   private flash = 0;
@@ -157,12 +175,15 @@ export class CastingArm {
     this.kick *= Math.exp(-dt * 11);
     this.recoil += (this.kick - this.recoil) * (1 - Math.exp(-dt * 30));
     this.flash *= Math.exp(-dt * 16);
-    const goal = GESTURES[p.spell];
+    // The hand opens as Bolt charges, and closes again a moment after the charge is let go.
+    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * 6));
+    const goal = p.spell === 'bolt' ? mix(GESTURES.bolt, CHARGED, this.opened) : GESTURES[p.spell];
     const ease = 1 - Math.exp(-dt * 16);
     const { pose, recoil } = this;
     blend(pose.wrist, goal.wrist, ease);
     blend(pose.offset, goal.offset, ease);
     pose.cast = goal.cast;
+    pose.glow += (goal.glow - pose.glow) * ease;
     pose.roll += (goal.roll - pose.roll) * ease;
     pose.digits.forEach((f, i) => {
       blend(f.curl, goal.digits[i]!.curl, ease);
@@ -197,8 +218,7 @@ export class CastingArm {
     const color = SPELL_COLOURS[p.spell];
     const flicker = 1 + Math.sin(this.time * 23) * 0.06 + Math.sin(this.time * 37) * 0.05;
     // The magic flares as it leaves, then gathers again.
-    const rest = p.spell === 'ember' ? 0.085 : p.spell === 'ray' ? 0.15 : 0.026;
-    const size = (rest * (1 - recoil * 0.7) + p.charge * 0.075) * flicker + this.flash * 0.09;
+    const size = (pose.glow * (1 - recoil * 0.7) + p.charge * 0.075) * flicker + this.flash * 0.09;
     this.halo.material.color.set(color);
     this.halo.material.opacity = 0.85;
     this.halo.scale.setScalar(size * 2.4);
@@ -213,6 +233,23 @@ export class CastingArm {
       mote.scale.setScalar(0.007 + p.charge * 0.008);
     });
   }
+}
+
+/** The gesture part of the way from one to another. */
+function mix(from: Gesture, to: Gesture, amount: number): Gesture {
+  const pose = structuredClone(from);
+  const between = (a: number, b: number) => a + (b - a) * amount;
+  blend(pose.wrist, to.wrist, amount);
+  blend(pose.offset, to.offset, amount);
+  if (pose.focus && to.focus) blend(pose.focus, to.focus, amount);
+  pose.roll = between(from.roll, to.roll);
+  pose.glow = between(from.glow, to.glow);
+  pose.digits.forEach((f, i) => {
+    blend(f.curl, to.digits[i]!.curl, amount);
+    f.spread = between(f.spread, to.digits[i]!.spread);
+  });
+  pose.cast = { tilt: between(from.cast.tilt, to.cast.tilt), push: between(from.cast.push, to.cast.push), open: between(from.cast.open, to.cast.open) };
+  return pose;
 }
 
 function blend(from: number[], to: number[], amount: number): void {
