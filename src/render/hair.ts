@@ -8,7 +8,7 @@ const { lerp, smoothstep } = THREE.MathUtils;
 /** Heights around the middle of the head, in metres. */
 const TOP = 0.13, WIDEST = 0.02;
 /** Angles from the middle of the face: where the fringe ends, and where the long sides begin. */
-const TEMPLE = 0.86, SIDE = 1.02;
+const TEMPLE = 0.54, SIDE = 0.72;
 
 const DARK = new THREE.Color(HERO.hair).multiplyScalar(0.42);
 const MAIN = new THREE.Color(HERO.hair);
@@ -104,9 +104,9 @@ function spike(points: [number, number, number][], width: number, shade = 1): TH
 /** The dark layer under the locks, which fills any gap between them. */
 function cap(): THREE.BufferGeometry {
   const hem = (angle: number) => {
-    if (angle < TEMPLE) return 0.004 + 0.066 * (angle / TEMPLE) ** 0.85;
-    if (angle < SIDE) return lerp(0.07, -0.12, (angle - TEMPLE) / (SIDE - TEMPLE));
-    return -0.12 + 0.06 * ((angle - SIDE) / (Math.PI - SIDE)) ** 0.62;
+    if (angle < TEMPLE) return 0.012 + 0.062 * (angle / TEMPLE) ** 0.85;
+    if (angle < SIDE) return lerp(0.074, -0.08, (angle - TEMPLE) / (SIDE - TEMPLE));
+    return -0.08 + 0.025 * ((angle - SIDE) / (Math.PI - SIDE)) ** 0.62;
   };
   const shape = grid(120, 30, (u, v, out) => {
     const angle = (u - 0.5) * Math.PI * 2;
@@ -149,32 +149,29 @@ export function buildHair(): THREE.Mesh {
     const add = (from: number, to: number, tip: number, width: number, lift: number, more: Partial<Lock> = {}) =>
       parts.push(lock({ from: s * from, to: s * to, tip, width, lift, ...more }));
     // Underneath, in shadow.
-    add(1.36, 1.27, -0.158, 0.22, 0.001, { shade: 0.72 });
-    add(1.7, 1.63, -0.141, 0.24, 0.001, { shade: 0.7 });
-    add(2.05, 2.02, -0.124, 0.24, 0.001, { shade: 0.7 });
-    add(2.42, 2.42, -0.112, 0.24, 0.001, { shade: 0.7 });
-    add(2.82, 2.84, -0.104, 0.24, 0.001, { shade: 0.7 });
-    // On top, longest beside the face.
-    add(1.22, 1.07, -0.184, 0.27, 0.006, { fullest: 0.6 });
-    add(1.55, 1.46, -0.15, 0.25, 0.004, { flick: 0.004, shade: 0.94 });
-    add(1.88, 1.82, -0.131, 0.26, 0.005, { flick: 0.007 });
-    add(2.24, 2.24, -0.115, 0.26, 0.004, { flick: 0.01, shade: 0.93 });
-    add(2.62, 2.66, -0.103, 0.26, 0.005, { flick: 0.012 });
-    add(3, 3.02, -0.093, 0.24, 0.004, { flick: 0.012, shade: 0.96 });
-    // Loose strands: beside the cheek.
-    add(1.06, 0.95, -0.125, 0.045, 0.009, { fullest: 0.4, shade: 1.15 });
-    add(1.4, 1.2, -0.165, 0.05, 0.0105, { fullest: 0.4, shade: 1.05 });
+    add(1.05, 0.95, -0.118, 0.24, 0.001, { shade: 0.72 });
+    add(1.45, 1.4, -0.108, 0.25, 0.001, { shade: 0.7 });
+    add(1.85, 1.85, -0.1, 0.25, 0.001, { shade: 0.7 });
+    add(2.27, 2.3, -0.092, 0.25, 0.001, { shade: 0.7 });
+    add(2.72, 2.8, -0.086, 0.26, 0.001, { shade: 0.7 });
+    // On top: a broad lock framing the face down to a long point, then shorter ones towards the nape.
+    add(0.9, 0.6, -0.142, 0.35, 0.0065, { fullest: 0.5 });
+    add(1.3, 1.12, -0.122, 0.28, 0.0045, { flick: 0.002, shade: 0.94 });
+    add(1.68, 1.6, -0.106, 0.28, 0.0055, { flick: 0.003 });
+    add(2.08, 2.1, -0.096, 0.28, 0.004, { flick: 0.002, shade: 0.93 });
+    add(2.5, 2.6, -0.088, 0.28, 0.005);
+    add(2.94, 3.02, -0.08, 0.28, 0.004, { shade: 0.96 });
+    // Loose strands beside the cheek.
+    add(0.86, 0.72, -0.112, 0.05, 0.0095, { fullest: 0.4, shade: 1.12 });
+    add(1.22, 1.02, -0.128, 0.05, 0.009, { fullest: 0.4, shade: 1.05 });
+    // Two spikes sweep back and out on each side.
+    const x = (v: number) => s * v;
+    parts.push(
+      spike([[x(0.05), 0.045, 0.03], [x(0.082), 0.036, 0.062], [x(0.122), 0.03, 0.082], [x(0.162), 0.036, 0.1]], 0.034),
+      spike([[x(0.056), 0.02, 0.028], [x(0.086), 0.004, 0.056], [x(0.12), -0.02, 0.07], [x(0.152), -0.046, 0.08]], 0.036, 0.94),
+    );
   }
-  parts.push(lock({ from: 0, to: 0, tip: -0.012, width: TEMPLE + 0.03, lift: 0.007, fullest: 0.66, crease: true }));
-
-  parts.push(
-    spike([[-0.012, 0.085, 0.055], [-0.036, 0.074, 0.115], [-0.068, 0.074, 0.165], [-0.11, 0.102, 0.222]], 0.031),
-    spike([[-0.03, 0.045, 0.065], [-0.06, 0.026, 0.118], [-0.09, 0.014, 0.16], [-0.132, 0.022, 0.205]], 0.029, 0.94),
-    spike([[0.012, 0.055, 0.07], [0.012, 0.04, 0.125], [0, 0.043, 0.168], [-0.028, 0.066, 0.216]], 0.027),
-    spike([[-0.04, 0.07, 0.05], [-0.068, 0.058, 0.1], [-0.094, 0.052, 0.138], [-0.128, 0.062, 0.17]], 0.019, 1.08),
-    spike([[0.034, 0.02, 0.07], [0.042, 0.002, 0.115], [0.04, -0.008, 0.148], [0.03, -0.004, 0.182]], 0.021, 0.92),
-    spike([[-0.01, 0.01, 0.075], [-0.024, -0.018, 0.12], [-0.042, -0.036, 0.15], [-0.07, -0.042, 0.182]], 0.021, 1.02),
-  );
+  parts.push(lock({ from: 0, to: 0, tip: 0.002, width: TEMPLE + 0.02, lift: 0.0085, fullest: 0.62, crease: true }));
 
   const [map, relief] = strandTextures();
   const material = surface(0xffffff, { map, roughness: 0.48, rim: 0.2, doubleSided: true });

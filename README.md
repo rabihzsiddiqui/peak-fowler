@@ -36,12 +36,16 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
 - `src/reticle.ts` has the crosshairs. Each spell has its own, and one morphs into the next.
 - `src/render` draws the game with Three.js.
-    - `hero.ts` has the main character and her bird form, with her hair in `hair.ts` and their colours in `palette.ts`.
+    - `hero.ts` moves the main character. Her body and bones are in `body.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
+    - `bird.ts` has her bird form, and `palette.ts` the colours they share.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears.
     - `props.ts` has the opponents, which are stand-ins for now, and the pickups.
     - `scenery.ts` has the arena's surfaces, lights and sky.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
+- `tools/bake-body.mjs` builds her body. The top of the file says where to get its source files.
 
 ## Credits
 
 The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own.
+
+The main character's body starts from the [MakeHuman](http://www.makehumancommunity.org/) base body, which is public domain (CC0). Her proportions, clothes, hair and face paint are our own.

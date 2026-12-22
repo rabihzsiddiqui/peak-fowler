@@ -157,11 +157,12 @@ export class Hand {
     });
   }
 
-  /** Bends one digit. Curl bends each joint towards the palm, spread leans the digit towards the thumb's side. */
-  bend(digit: number, curl: readonly number[], spread: number): void {
+  /** Bends one digit. Curl bends each joint towards the palm, spread leans the digit towards the thumb's side,
+   * and twist turns it about its own length, which decides the way it curls. */
+  bend(digit: number, curl: readonly number[], spread: number, twist = 0): void {
     for (let joint = 0; joint < 3; joint++) {
       const i = 1 + digit * 3 + joint;
-      TURN.set(-curl[joint]!, joint ? 0 : spread, 0, 'YXZ');
+      TURN.set(-curl[joint]!, joint ? 0 : spread, joint ? 0 : twist, 'YXZ');
       this.bones[i]!.quaternion.copy(this.rest[i]!).multiply(EXTRA.setFromEuler(TURN));
     }
   }

@@ -10,10 +10,11 @@ import { body, type Slice } from './shape';
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
 // moves every joint from one gesture to the next.
 
-/** Finger angles in radians. Curl bends towards the palm, spread leans away from the middle finger. */
+/** Finger angles in radians. Curl bends towards the palm, spread leans away from the middle finger, twist turns the thumb about its length. */
 interface Finger {
   curl: [number, number, number];
   spread: number;
+  twist: number;
 }
 
 interface Gesture {
@@ -33,19 +34,19 @@ interface Gesture {
   cast: { tilt: number; push: number; open: number };
 }
 
-const finger = (a: number, b: number, c: number, spread = 0): Finger => ({ curl: [a, b, c], spread });
+const finger = (a: number, b: number, c: number, spread = 0, twist = 0): Finger => ({ curl: [a, b, c], spread, twist });
 
 const GESTURES: Record<SpellId, Gesture> = {
   // A relaxed hand reaching out: the index finger leads, and each finger below it curls a little more.
-  // It opens into CHARGED as the spell builds.
+  // The thumb stands out from its base and bends to point forward too. It opens into CHARGED as the spell builds.
   bolt: {
     wrist: [0.2, 0.05],
     roll: -0.34,
     offset: [0.005, -0.01, 0],
-    digits: [finger(0.3, 0.12, 0.15, 0.02), finger(0, 0.16, 0.12, 0.03), finger(0.36, 0.5, 0.3, 0.01), finger(0.58, 0.66, 0.38, -0.01), finger(0.76, 0.74, 0.42, -0.04)],
-    focus: [-0.012, -0.055, -0.055],
-    glow: 0.085,
-    behind: 0.12,
+    digits: [finger(-0.08, 0.6, 0.48, -0.15, 0.5), finger(0, 0.16, 0.12, 0.03), finger(0.36, 0.5, 0.3, 0.01), finger(0.58, 0.66, 0.38, -0.01), finger(0.76, 0.74, 0.42, -0.04)],
+    focus: [-0.034, -0.03, -0.088],
+    glow: 0.034,
+    behind: 0.1,
     cast: { tilt: 0.2, push: 0.05, open: 0.35 },
   },
   // The palm turns up and cups a flame, then throws it.
@@ -77,8 +78,8 @@ const CHARGED: Gesture = {
   roll: 0.12,
   offset: [-0.01, -0.07, -0.02],
   digits: [finger(-0.1, 0, 0.05, 0.1), finger(-0.02, 0.08, 0.06, 0.14), finger(-0.06, 0.05, 0.05, 0.03), finger(0, 0.1, 0.07, -0.07), finger(0.06, 0.14, 0.1, -0.18)],
-  focus: [-0.006, -0.06, -0.06],
-  glow: 0.09,
+  focus: [-0.012, -0.045, -0.066],
+  glow: 0.05,
   behind: 0.12,
   cast: { tilt: 0.12, push: 0.07, open: 0.3 },
 };
@@ -166,6 +167,7 @@ export class CastingArm {
     pose.digits.forEach((f, i) => {
       blend(f.curl, goal.digits[i]!.curl, ease);
       f.spread += (goal.digits[i]!.spread - f.spread) * ease;
+      f.twist += (goal.digits[i]!.twist - f.twist) * ease;
     });
 
     const { cast } = pose;
@@ -184,7 +186,7 @@ export class CastingArm {
       // A little life in the fingers, each slightly out of step.
       const idle = Math.sin(this.time * 2 + i * 0.8) * 0.03;
       const open = 1 - recoil * cast.open * 0.8;
-      this.hand.bend(i, [f.curl[0] * open - idle, f.curl[1] * open, f.curl[2] * open], f.spread);
+      this.hand.bend(i, [f.curl[0] * open - idle, f.curl[1] * open, f.curl[2] * open], f.spread, f.twist);
     });
 
     const tip = new THREE.Vector3();
@@ -197,7 +199,7 @@ export class CastingArm {
     const color = SPELL_COLOURS[p.spell];
     const flicker = 1 + Math.sin(this.time * 23) * 0.06 + Math.sin(this.time * 37) * 0.05;
     // The magic flares as it leaves, then gathers again.
-    const size = (pose.glow * (1 - recoil * 0.7) + p.charge * 0.075) * flicker + this.flash * 0.09;
+    const size = (pose.glow * (1 - recoil * 0.7) + p.charge * 0.06) * flicker + this.flash * (p.spell === 'bolt' ? 0.045 : 0.09);
     this.halo.material.color.set(color);
     this.halo.material.opacity = 0.85;
     const spot = this.focus(new THREE.Vector3());
@@ -212,7 +214,7 @@ export class CastingArm {
     this.light.intensity = (0.05 + p.charge * 0.22 + this.flash * 0.3) * (p.spell === 'bolt' ? 1 : 1.6);
     this.motes.forEach((mote, i) => {
       const angle = this.time * (2.5 + p.charge * 9) + (i * Math.PI * 2) / 5;
-      const reach = 0.012 + size * (0.75 - p.charge * 0.25);
+      const reach = 0.008 + size * (0.6 - p.charge * 0.2);
       mote.material.color.set(color);
       mote.position.set(Math.cos(angle) * reach, Math.sin(angle * 1.3 + i) * reach * 0.8, Math.sin(angle) * reach);
       mote.scale.setScalar(0.007 + p.charge * 0.008);
@@ -233,6 +235,7 @@ function mix(from: Gesture, to: Gesture, amount: number): Gesture {
   pose.digits.forEach((f, i) => {
     blend(f.curl, to.digits[i]!.curl, amount);
     f.spread = between(f.spread, to.digits[i]!.spread);
+    f.twist = between(f.twist, to.digits[i]!.twist);
   });
   pose.cast = { tilt: between(from.cast.tilt, to.cast.tilt), push: between(from.cast.push, to.cast.push), open: between(from.cast.open, to.cast.open) };
   return pose;

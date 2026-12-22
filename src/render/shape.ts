@@ -92,6 +92,13 @@ export function strand(points: Vec[], width: number, thickness: number, side: Ve
   });
 }
 
+/** A leg, as a rounded cone with a radius at each end. */
+export interface Limb {
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  radius: [number, number];
+}
+
 /** A hanging piece of cloth that trails behind movement and stirs in the air. */
 export class Cloth {
   readonly mesh: THREE.Mesh;
@@ -102,8 +109,10 @@ export class Cloth {
     place: (u: number, v: number, out: THREE.Vector3) => void,
     private length: number,
     private phase: number,
+    /** How far it stays from the limbs under it, so that overlapping pieces keep their order. */
+    private clearance = 0,
   ) {
-    const geometry = grid(8, 14, place);
+    const geometry = grid(12, 20, place);
     this.rest = Float32Array.from(geometry.getAttribute('position').array);
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.castShadow = this.mesh.receiveShadow = true;
@@ -111,11 +120,12 @@ export class Cloth {
     this.mesh.frustumCulled = false;
   }
 
-  /** `drift` is the wearer's velocity in their own space, in metres per second. */
-  update(time: number, drift: THREE.Vector3): void {
+  /** `drift` is the wearer's velocity in their own space, in metres per second. The cloth is kept outside the given limbs. */
+  update(time: number, drift: THREE.Vector3, limbs: Limb[] = []): void {
     const position = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
     const speed = Math.min(1, Math.hypot(drift.x, drift.z) / 8);
     const uv = this.mesh.geometry.getAttribute('uv');
+    const point = new THREE.Vector3(), outwards = new THREE.Vector3(), along = new THREE.Vector3(), offset = new THREE.Vector3();
     for (let i = 0; i < position.count; i++) {
       const v = uv.getY(i), u = uv.getX(i);
       const loose = v * v * this.length;
@@ -123,7 +133,20 @@ export class Cloth {
       const x = -drift.x * 0.045 * loose + Math.sin(time * 1.1 + this.phase * 2 - v * 2) * 0.05 * loose;
       const z = Math.max(-0.05, -drift.z * 0.05) * loose + wave * (0.05 + speed * 0.07) * loose;
       const y = speed * 0.16 * loose - Math.max(-0.5, Math.min(0.5, drift.y * 0.04)) * loose;
-      position.setXYZ(i, this.rest[i * 3]! + x, this.rest[i * 3 + 1]! + y, this.rest[i * 3 + 2]! + z);
+      point.set(this.rest[i * 3]! + x, this.rest[i * 3 + 1]! + y, this.rest[i * 3 + 2]! + z);
+      // Outwards from the body, which is the way a leg pushes the cloth.
+      outwards.set(this.rest[i * 3]!, 0, this.rest[i * 3 + 2]!).normalize();
+      for (const { from, to, radius } of limbs) {
+        along.subVectors(to, from);
+        offset.subVectors(point, from);
+        const t = Math.min(1, Math.max(0, offset.dot(along) / along.lengthSq()));
+        offset.addScaledVector(along, -t);
+        const size = radius[0] + (radius[1] - radius[0]) * t + this.clearance;
+        const out = offset.dot(outwards), beside = offset.lengthSq() - out * out;
+        const needed = Math.sqrt(Math.max(0, size * size - beside));
+        if (needed > 0 && out < needed) point.addScaledVector(outwards, Math.min(0.3, needed - out));
+      }
+      position.setXYZ(i, point.x, point.y, point.z);
     }
     position.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
