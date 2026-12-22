@@ -103,6 +103,10 @@ export interface Limb {
 export class Cloth {
   readonly mesh: THREE.Mesh;
   private rest: Float32Array;
+  private wing?: Float32Array;
+  /** How far the cloth has turned into its wing, from 0 to 1, and how far the wing is swept forwards, as an angle. */
+  unfolded = 0;
+  sweep = 0;
 
   constructor(
     material: THREE.Material,
@@ -118,6 +122,13 @@ export class Cloth {
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     // Its points move every frame, so its first outline cannot be trusted for hiding it.
     this.mesh.frustumCulled = false;
+  }
+
+  /** Gives the cloth a second shape, a wing, that it can unfold into. */
+  addWing(place: (u: number, v: number, out: THREE.Vector3) => void): void {
+    const shape = grid(12, 20, place);
+    this.wing = Float32Array.from(shape.getAttribute('position').array);
+    shape.dispose();
   }
 
   /** `drift` is the wearer's velocity in their own space, in metres per second. The cloth is kept outside the given limbs. */
@@ -145,6 +156,12 @@ export class Cloth {
         const out = offset.dot(outwards), beside = offset.lengthSq() - out * out;
         const needed = Math.sqrt(Math.max(0, size * size - beside));
         if (needed > 0 && out < needed) point.addScaledVector(outwards, Math.min(0.3, needed - out));
+      }
+      if (this.wing && this.unfolded > 0) {
+        const wx = this.wing[i * 3]!;
+        offset.set(wx * Math.cos(this.sweep), this.wing[i * 3 + 1]!, this.wing[i * 3 + 2]! - Math.abs(wx) * Math.sin(this.sweep));
+        // The edge along the arm goes first and the rest streams after it.
+        point.lerp(offset, THREE.MathUtils.smoothstep(this.unfolded * 1.5 - v * 0.5, 0, 1));
       }
       position.setXYZ(i, point.x, point.y, point.z);
     }

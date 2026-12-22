@@ -6,6 +6,8 @@ import { css, HERO, painted, surface } from './palette';
 
 /** Half the width of the picture, in metres. */
 const HALF = 0.09;
+/** The unit the face is designed in. */
+const UNIT = 0.000972;
 
 /** Lays a picture flat onto a shape from the front. */
 function project(geometry: THREE.BufferGeometry, place: (x: number, y: number, z: number) => [number, number]): void {
@@ -15,13 +17,16 @@ function project(geometry: THREE.BufferGeometry, place: (x: number, y: number, z
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-/** Skin with make-up. Units are millimetres from the middle of the face at eye level, with y pointing down. */
-function faceTexture(mouth: number): THREE.Texture {
+/**
+ * Skin with make-up. Units are those of tools/sculpt-face.mjs, about a millimetre, from the point between the
+ * eyes, but with y pointing down. The eyelid lines match the ones there.
+ */
+function faceTexture(): THREE.Texture {
   return painted(1024, 1024, (c) => {
     c.fillStyle = css(HERO.skin);
     c.fillRect(0, 0, 1024, 1024);
-    c.scale(1024 / (HALF * 2000), 1024 / (HALF * 2000));
-    c.translate(HALF * 1000, HALF * 1000);
+    c.scale((UNIT * 512) / HALF, (UNIT * 512) / HALF);
+    c.translate(HALF / UNIT, HALF / UNIT);
     const soft = (x: number, y: number, r: number, color: string, stretch = 1) => {
       c.save();
       c.translate(x, y);
@@ -33,37 +38,43 @@ function faceTexture(mouth: number): THREE.Texture {
       c.fillRect(-r, -r, r * 2, r * 2);
       c.restore();
     };
-    soft(0, 34, 8, '214 120 110 / 0.28', 1.2); // the tip of the nose
-    soft(0, 88, 14, '214 130 120 / 0.2', 1.4); // the chin
+    c.lineCap = c.lineJoin = 'round';
+    soft(0, 40, 9, '222 124 112 / 0.3', 1.2); // the tip of the nose
+    soft(0, 88, 16, '222 140 126 / 0.22', 1.5); // the chin
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
-      soft(42, 28, 24, '226 116 112 / 0.32', 1.25); // cheeks
-      soft(38, -6, 17, '58 52 140 / 0.55', 1.45); // smoky violet-blue on the lids
-      soft(50, -4, 11, '28 28 88 / 0.6', 1.3); // darkest at the outer corners
-      // Eyeliner, drawn out into a wing.
-      c.strokeStyle = 'rgb(20 20 58 / 0.95)';
-      c.lineCap = 'round';
-      c.lineWidth = 2.6;
-      c.stroke(new Path2D('M22 0 Q27 -6 35 -6.4 Q46 -6.4 53 -1.5 L60 -6'));
+      soft(44, 27, 24, '232 116 110 / 0.36', 1.2); // cheeks
+      soft(4.8, 45.5, 2.6, '140 66 62 / 0.75', 1.2); // nostrils
+      // Smoky blue on the lids, darkest at the outer corner.
+      soft(42, -8, 11, '70 70 146 / 0.7', 2);
+      soft(56, -8, 9, '26 26 86 / 0.85', 1.6);
+      c.strokeStyle = 'rgb(92 62 110 / 0.5)'; // the fold of the lid
       c.lineWidth = 0.7;
-      c.strokeStyle = 'rgb(110 50 80 / 0.45)';
-      c.stroke(new Path2D('M26 8 Q38 11.5 52 2'));
+      c.stroke(new Path2D('M23 -4 Q30 -12.5 44 -13.2 Q54 -13 62 -10'));
+      c.strokeStyle = 'rgb(18 18 54)';
+      c.lineWidth = 2.8;
+      c.stroke(new Path2D('M22 2.8 C26 -3 32 -7.2 44 -8 C52 -7.9 58 -6.8 63 -5.6'));
+      c.strokeStyle = 'rgb(128 56 66 / 0.8)';
+      c.lineWidth = 0.9;
+      c.stroke(new Path2D('M20 6 Q28 8.8 37 9.4 Q46 9.4 52 6 Q58 1 62 -5'));
+      c.strokeStyle = 'rgb(30 24 62 / 0.75)';
+      c.lineWidth = 1.2;
+      c.stroke(new Path2D('M51 6.8 Q58 1.6 62.5 -5'));
       // Slim blue brows, thickest at the inner end.
-      c.fillStyle = '#2b56ac';
-      c.fill(new Path2D('M12 -13.5 Q19 -17.6 30 -19.4 Q44 -21.2 60 -18 Q44 -18.9 31 -16.4 Q21 -14.2 13.5 -10.4 Z'));
+      c.fillStyle = '#2f5ba8';
+      c.fill(new Path2D('M19 -13.6 Q21 -17.4 26 -19.2 Q38 -22.6 64 -21.6 Q44 -20 34 -16.8 Q26 -14.6 19 -13.6 Z'));
       c.restore();
     }
     // Lips.
-    c.translate(0, mouth);
-    c.fillStyle = '#d8545e';
-    c.fill(new Path2D('M-14 -0.4 Q-7 -3.8 -2.6 -4.8 Q0 -3.8 2.6 -4.8 Q7 -3.8 14 -0.4 Q0 2 -14 -0.4 Z'));
-    c.fillStyle = '#ea7a7c';
-    c.fill(new Path2D('M-15.5 -0.6 Q0 1.8 15.5 -0.6 Q13 8.6 0 9 Q-13 8.6 -15.5 -0.6 Z'));
-    soft(0, 4, 5, '255 226 222 / 0.4', 1.3);
-    c.strokeStyle = 'rgb(120 40 56 / 0.8)';
-    c.lineWidth = 0.7;
-    c.stroke(new Path2D('M-13.8 -0.3 Q0 1.8 13.8 -0.3'));
+    c.fillStyle = '#d95560';
+    c.fill(new Path2D('M-16.5 61.6 Q-9 58.4 -3.4 56.9 Q0 58.6 3.4 56.9 Q9 58.4 16.5 61.6 Q0 64.4 -16.5 61.6 Z'));
+    c.fillStyle = '#ee7a7c';
+    c.fill(new Path2D('M-14.5 61.8 Q0 64.2 14.5 61.8 Q9.5 70.4 0 70.7 Q-9.5 70.4 -14.5 61.8 Z'));
+    soft(0, 66.5, 4, '255 224 220 / 0.55', 1.5);
+    c.strokeStyle = 'rgb(132 34 52 / 0.85)';
+    c.lineWidth = 0.8;
+    c.stroke(new Path2D('M-17 61.4 Q-7 62.8 0 62 Q7 62.8 17 61.4'));
   });
 }
 
@@ -78,9 +89,9 @@ function eyeTexture(): THREE.Texture {
       c.fill();
     };
     const iris = c.createRadialGradient(128, 146, 8, 128, 128, 72);
-    iris.addColorStop(0, '#b4ecff');
-    iris.addColorStop(0.5, '#4aa6ee');
-    iris.addColorStop(0.85, '#2160bc');
+    iris.addColorStop(0, '#b8f0ff');
+    iris.addColorStop(0.5, '#56b4f4');
+    iris.addColorStop(0.85, '#2f78d0');
     iris.addColorStop(1, '#0e2258');
     disc(72, iris);
     c.strokeStyle = 'rgb(200 240 255 / 0.35)';
@@ -91,15 +102,15 @@ function eyeTexture(): THREE.Texture {
       c.lineTo(128 + Math.cos(a) * 54, 128 + Math.sin(a) * 54);
       c.stroke();
     }
-    disc(24, '#060a1e');
+    disc(17, '#060a1e');
     // The upper lid shades the eye.
     const shade = c.createLinearGradient(0, 56, 0, 130);
     shade.addColorStop(0, 'rgb(20 20 60 / 0.75)');
     shade.addColorStop(1, 'rgb(20 20 60 / 0)');
     c.fillStyle = shade;
     c.fillRect(0, 0, 256, 130);
-    disc(12, '#ffffff', 106, 104);
-    disc(5, 'rgb(255 255 255 / 0.8)', 152, 154);
+    disc(9, '#ffffff', 140, 112);
+    disc(4, 'rgb(255 255 255 / 0.7)', 110, 152);
   });
 }
 
@@ -108,7 +119,7 @@ export function wearFace(body: Body): void {
   const shape = body.geometry('head');
   // The back of her head takes its colour from the plain lower edge, so the face does not show there too.
   project(shape, (x, y, z) => [0.5 - x / (HALF * 2), z > 0 ? 0.01 : 0.5 + (y - head.eyes) / (HALF * 2)]);
-  const skin = surface(0xffffff, { map: faceTexture((head.eyes - head.mouth) * 1000), roughness: 0.62, rim: 0.4 });
+  const skin = surface(0xffffff, { map: faceTexture(), roughness: 0.62, rim: 0.4 });
   // Hair shades the whole face, so give it a little light of its own to stay readable.
   skin.emissive.set(0xffffff);
   skin.emissiveMap = skin.map;

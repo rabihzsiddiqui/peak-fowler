@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
+import { sculptFace } from './sculpt-face.mjs';
 
 const SOURCE = process.argv[2];
 if (!SOURCE) throw new Error('Pass the folder that holds the MakeHuman data');
@@ -288,7 +289,7 @@ const pick = ({ verts }, faces) => {
   const used = new Map(), out = [];
   return { faces: faces.map((f) => f.map((i) => { if (!used.has(i)) used.set(i, out.push(verts[i]) - 1); return used.get(i); })), verts: out };
 };
-const head = pick(whole, whole.faces.filter((f) => isHead(f, whole.verts)));
+const baseHead = pick(whole, whole.faces.filter((f) => isHead(f, whole.verts)));
 const skin = clip(pick(whole, whole.faces.filter((f) => !isHead(f, whole.verts))), (p, q) => Math.min(0.77 - (q.y < 0.1 && Math.abs(q.x) < 0.25 ? along(q) : 0), p.y > NECK - 0.03 && Math.abs(p.x) < 0.09 ? 1 : 0.003 - inBodice(p)));
 const socks = relax(smooth(take('helper-tights')), 6, (p, q) => (q.y < 0.1 && along(q) > 0.62 ? 0.5 : 0));
 const shoes = clip(swell(socks, 0.0028), (p, q) => inShoe(q));
@@ -297,9 +298,7 @@ const join = (...meshes) => {
   for (const m of meshes) { const at = verts.length; verts.push(...m.verts); faces.push(...m.faces.map((f) => f.map((i) => i + at))); }
   return { verts, faces };
 };
-const eyes = join(smooth(take('helper-l-eye')), smooth(take('helper-r-eye')));
-const lashes = join(...['l', 'r'].map((s) => take(`helper-${s}-eyelashes-2`)));
-for (const m of [shoes, eyes, lashes]) normals(m);
+normals(shoes);
 
 /** The open edges of a mesh, as loops of points. */
 function loops({ verts, faces }) {
@@ -315,6 +314,8 @@ function loops({ verts, faces }) {
   }
   return all;
 }
+const { head, eyes, lashes, irises, mouth } = sculptFace({ source: baseHead, eyeLevel: cube('joint-l-eye').y, cut: NECK + 0.008, clip, loops, normals });
+
 /** A flat or round band that follows a line of points and bends with them. */
 function band(line, width, thick, closed) {
   const n = line.length, sides = 8, verts = [], faces = [];
@@ -454,11 +455,11 @@ function headSize() {
 }
 const header = {
   scale: SCALE,
-  eyes: ['l', 'r'].map((s) => cube(`joint-${s}-eye`).toArray().map((x) => +x.toFixed(5))),
+  eyes: irises.map((p) => p.toArray().map((x) => +x.toFixed(5))),
   bones: NAMES.map((name) => ({ name, parent: NAMES.indexOf(rig[name].parent), position: joint(name).toArray().map((x) => +x.toFixed(5)), end: locate(rig[name].tail).toArray().map((x) => +x.toFixed(5)) })),
   torso: { ...torso, middles: torso.middles.map((x) => +x.toFixed(4)), radii: torso.radii.map((ring) => ring.map((x) => +x.toFixed(4))) },
   heels: heels.map((h) => h.toArray().map((x) => +x.toFixed(4))),
-  head: { ...headSize(), mouth: +((Math.min(...groups['helper-upper-teeth'].flat().map((i) => points[i].y)) + Math.max(...groups['helper-lower-teeth'].flat().map((i) => points[i].y))) / 2).toFixed(4) },
+  head: { ...headSize(), mouth: +mouth.toFixed(4) },
   parts: parts.map(({ name, vertices, indices, pictured }) => ({ name, vertices, indices, pictured })),
 };
 const text = Buffer.from(JSON.stringify(header));

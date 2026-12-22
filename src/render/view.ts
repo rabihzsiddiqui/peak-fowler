@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { HUNTERS } from '../sim/arsenal';
 import { firstSolidHit } from '../sim/collision';
-import { bodySpheres, EYE_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
+import { bodySpheres, EYE_HEIGHT, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { CastingArm } from './arm';
+import { advance, animalShows, hunterShows, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import type { Figure } from './figure';
+import { Flurry } from './flurry';
 import { HeroBird } from './bird';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, HERO, isShared, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
@@ -18,7 +21,7 @@ const RAY_POOL = 4;
 const PUFF_POOL = 24;
 const PUFF_TIME = 0.24;
 const RAY_TIME = 0.2;
-const FORM_SWITCH_TIME = 0.15;
+const FORM_SWITCH_TIME = 0.26;
 const FORM_CAMERA_DISTANCE = 4.2;
 const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
 const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its true path
@@ -32,6 +35,7 @@ interface Avatar {
   form: Figure;
   shield: THREE.Mesh;
   stride: number;
+  change: Change;
 }
 
 type Glow = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -63,6 +67,7 @@ export class View {
   private rays: { mesh: Glow; age: number }[] = [];
   private puffs: { mesh: Glow; age: number }[] = [];
   /** Where each shot in the air left its caster's hand, and where it really started. */
+  private flurry!: Flurry;
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3 }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
 
@@ -147,7 +152,7 @@ export class View {
       const form = hero ? new HeroBird() : new RivalForm(p.hunter, PLAYER_COLOURS[i]!);
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield, stride: 0 };
+      return { hunter, form, shield, stride: 0, change: { amount: p.inForm ? 1 : 0, air: 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(carved(new THREE.IcosahedronGeometry(TARGET_RADIUS, 1), 0x7d1f35, { glow: 0.25 }));
@@ -173,6 +178,8 @@ export class View {
     this.seeds = pool(SEED_POOL, () => carved(new THREE.OctahedronGeometry(0.2, 0).scale(0.8, 1.3, 0.8), HERO.gem, { glow: 0.9 }));
     this.rays = pool(RAY_POOL, () => glow(line)).map((mesh) => ({ mesh, age: Infinity }));
     this.puffs = pool(PUFF_POOL, () => glow(puff)).map((mesh) => ({ mesh, age: Infinity }));
+    this.flurry = new Flurry();
+    add(this.flurry.mesh);
     this.launches.clear();
     this.rayCasts = [];
 
@@ -224,10 +231,10 @@ export class View {
       if (e.type === 'impact' || e.type === 'hit') this.puff(e.pos, 1, 0xbfd2ff);
       if (e.type === 'destroyed') this.puff(e.pos, 6, e.victim === undefined ? GOLD : PLAYER_COLOURS[e.victim]!);
       if (e.type === 'blast') this.puff(e.pos, e.radius / 0.24, SPELL_COLOURS.ember);
-      if (e.type === 'form' || e.type === 'spawn') {
+      if (e.type === 'spawn') {
         // Your own puff would fill the screen in first person.
         const p = game.players[e.by]!;
-        if (e.by !== 0 || p.inForm || this.outside) this.puff({ ...p.pos, y: p.pos.y + 0.7 }, 5, 0x7f8dff);
+        if (e.by !== 0 || this.outside) this.puff({ ...p.pos, y: p.pos.y + 0.7 }, 5, 0x7f8dff);
       }
     }
   }
@@ -290,10 +297,14 @@ export class View {
     if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
     this.lastPos = at[0]!;
     this.arm.update(you, this.stride, this.camera.aspect, step);
+    // The hand swings out of view as the change begins, and comes back up after it.
+    this.arm.group.position.x += this.formBlend * 0.25;
+    this.arm.group.position.y -= this.formBlend * 0.35;
     this.world.updateMatrixWorld();
     for (const { by, to } of this.rayCasts.splice(0)) this.showRay(this.handOf(game.players[by]!), to);
     this.updateShots(game, alpha);
     this.scenery.update(this.time, this.camera.position);
+    this.flurry.update(step, this.camera.position);
     for (const ray of this.rays) {
       ray.age += step;
       ray.mesh.visible = ray.age < RAY_TIME;
@@ -318,17 +329,22 @@ export class View {
   /** First person as a hunter, swinging out behind the body as an animal, and rising above it when defeated. */
   private placeCamera(game: Game, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const p = game.players[0]!;
-    const outside = p.inForm || p.health <= 0;
+    // Changing back, the camera waits until the hunter has taken shape before it returns to their eyes.
+    const outside = p.inForm || p.health <= 0 || this.avatars[0]!.change.amount > 0.4;
     const change = dt / FORM_SWITCH_TIME;
     this.formBlend = Math.min(1, Math.max(0, this.formBlend + (outside ? change : -change)));
 
+    const pulled = this.formBlend * this.formBlend * (3 - 2 * this.formBlend);
+
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
     this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
+    // Follows the height of the body as it changes, so the view never jumps.
+    const height = THREE.MathUtils.lerp(STAND_HEIGHT, HUNTERS[p.hunter].form.height, this.avatars[0]!.change.amount);
     this.outside = this.debug.on;
     if (this.debug.on) {
-      this.debug.place(this.camera, pos, p.height, yaw, game.room.solids);
+      this.debug.place(this.camera, pos, height, yaw, game.room.solids);
     } else if (this.formBlend > 0) {
-      const pivot = { x: pos.x, y: pos.y + p.height * 0.8, z: pos.z };
+      const pivot = { x: pos.x, y: pos.y + height * 0.8, z: pos.z };
       const dir = lookDirection(yaw, pitch);
       const far = {
         x: pivot.x - dir.x * FORM_CAMERA_DISTANCE,
@@ -337,20 +353,22 @@ export class View {
       };
       const clear = Math.max(0, (firstSolidHit(pivot, far, game.room.solids) ?? 1) - 0.06);
       const behind = new THREE.Vector3().copy(pivot).lerp(new THREE.Vector3().copy(far), clear);
-      this.camera.position.lerp(behind, this.formBlend);
+      this.camera.position.lerp(behind, pulled);
     }
     this.camera.updateMatrixWorld();
   }
 
   private updateAvatar(p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const avatar = this.avatars[p.id]!;
-    const { hunter, form, shield } = avatar;
+    const { hunter, form, shield, change } = avatar;
     const alive = p.health > 0;
-    const hidden = p.id === 0 && !this.outside;
-    hunter.group.visible = alive && !p.inForm && !hidden;
-    // With a wall right behind you the camera ends up inside the animal, so leave it out then.
-    const roomToSee = this.camera.position.distanceTo(pos) > 1.2;
-    form.group.visible = alive && p.inForm && (!hidden || (this.formBlend > 0.4 && roomToSee));
+    if (!alive) change.amount = p.inForm ? 1 : 0;
+    else if (advance(change, p.inForm, p.grounded, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel));
+    // In first person you see yourself only once the camera is clear of your body. A wall close behind can stop it
+    // from ever getting clear.
+    const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > 1.1);
+    hunter.group.visible = alive && seen && hunterShows(change);
+    form.group.visible = alive && seen && animalShows(change);
     shield.visible = alive && p.shield > 0 && p.id !== 0;
 
     if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
@@ -358,8 +376,8 @@ export class View {
     for (const figure of [hunter, form]) {
       if (!figure.group.visible) continue;
       figure.group.position.copy(pos);
-      figure.group.rotation.set(0, yaw, figure === form ? -drift.x * 0.04 : 0, 'YXZ');
-      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch });
+      figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
+      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change });
     }
     if (shield.visible) {
       const spheres = bodySpheres(p);
@@ -399,6 +417,7 @@ export class View {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const TOP = new THREE.Vector3();
 const WHITE = new THREE.Color(0xffffff);
 
 /** A dim night to reflect in gold and gems: blue all round, with a bright patch for the moon and a warm one opposite. */

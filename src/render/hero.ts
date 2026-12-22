@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
+import { carryHunter, ease, pathOf, Shine, swell } from './change';
 import { wearFace } from './face';
 import { openHand, type Figure, type Motion } from './figure';
 import { buildHair } from './hair';
@@ -25,11 +26,13 @@ interface HandPose {
   palm: number;
 }
 
-const HAND_POSES: Record<SpellId | 'charged' | 'idle', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
   bolt: { roll: 1.1, wrist: 0.25, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
   charged: { roll: 1.5, wrist: 1.15, thumb: -0.1, index: -0.05, middle: -0.05, ring: -0.02, pinky: 0, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 },
   ray: { roll: 0.6, wrist: 0, thumb: 0.45, index: 0, middle: 1.1, ring: 1.2, pinky: 1.25, palm: 0 },
+  // Fingers long and together, like the tip of a wing.
+  wing: { roll: 1.5, wrist: 0, thumb: 0.1, index: 0.02, middle: 0.04, ring: 0.06, pinky: 0.08, palm: 0.5 },
   idle: { roll: 0.25, wrist: 0.05, thumb: 0.05, index: 0.14, middle: 0.2, ring: 0.26, pinky: 0.32, palm: 0.5 },
 };
 
@@ -90,10 +93,10 @@ class Arm {
     this.palm.copy(along).multiplyScalar(0.05).addScaledVector(palm, 0.04);
   }
 
-  /** Bends are in radians: the swing forwards, the splay outwards, and the elbow. */
-  pose(swing: number, splay: number, elbow: number, hand: HandPose): void {
+  /** Bends are in radians: the swing forwards, the splay outwards, the elbow, and the sweep forwards of an arm held out. */
+  pose(swing: number, splay: number, elbow: number, hand: HandPose, sweep = 0): void {
     const { bones, hang, side } = this;
-    this.swing.copy(turn(swing, 0, side * splay));
+    this.swing.copy(turn(0, side * sweep)).multiply(turn(swing, 0, side * splay));
     bones.upper.quaternion.copy(this.swing).multiply(hang.upper);
     // Half the roll happens in the forearm and half at the wrist.
     const bend = turn(elbow).multiply(turn(0, (side * hand.roll) / 2));
@@ -108,6 +111,8 @@ class Arm {
   }
 }
 
+const HEAD = 1.12;
+
 export class Hero implements Figure {
   readonly group = new THREE.Group();
   readonly focus = new THREE.Object3D();
@@ -120,6 +125,7 @@ export class Hero implements Figure {
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private raised = 0;
   private hold = 0;
+  private shine: Shine;
 
   constructor() {
     this.group.add(this.figure);
@@ -132,10 +138,13 @@ export class Hero implements Figure {
     hair.scale.setScalar(1.06);
     hair.position.set(0, head.eyes + 0.013, (head.front + head.back) / 2 + 0.004);
     this.body.anchor('head').add(hair);
+    // A head a little larger than life, as in an animated film.
+    this.body.bones.get('head')!.scale.setScalar(HEAD);
 
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic);
     for (const arm of this.arms) this.addJewellery(arm);
+    this.shine = new Shine(this.figure, 0x3f6dff);
   }
 
   /** What she wears on each hand: a bangle, with chains over the back of the hand to a gem and on to a ring. */
@@ -192,7 +201,12 @@ export class Hero implements Figure {
     this.raised = 1;
   }
 
-  update(p: Player, { time, dt, stride, drift, pitch }: Motion): void {
+  update(p: Player, { time, dt, stride, drift, pitch, change }: Motion): void {
+    // Turning into the bird: a dip with the arms gathered, then they sweep out and up, and beat down once.
+    const { amount } = change;
+    const dip = swell(amount, 0, 0.24), spread = ease(amount, 0.1, 0.38), glide = ease(amount, 0.2, 0.5);
+    const beat = 0.5 * swell(amount, 0.34, 0.6) - 0.45 * swell(amount, 0.12, 0.42);
+    if (amount > 0) this.hold = 0;
     this.hold = p.charge > 0 ? 0.5 : this.hold - dt;
     this.raised += ((this.hold > 0 ? 1 : 0) - this.raised) * (1 - Math.exp(-dt * 9));
     const bone = (name: string) => this.body.bones.get(name)!;
@@ -210,9 +224,12 @@ export class Hero implements Figure {
       // Standing, one knee is a little bent.
       if (side < 0) { hip += 0.1 * still; knee -= 0.16 * still; }
       if (!p.grounded) [hip, knee] = side > 0 ? [0.55, -1] : [-0.1, -0.45];
+      // Changing, she crouches to spring and then trails her legs out behind.
+      hip = lerp(hip + dip * 0.7, side > 0 ? 0.1 : -0.12, glide);
+      knee = lerp(knee - dip * 1.15, side > 0 ? -0.45 : -0.2, glide);
       bone(`thigh_${s}`).quaternion.copy(turn(hip, side * -0.05 * still, side * 0.03 * still));
       bone(`calf_${s}`).rotation.x = knee;
-      bone(`foot_${s}`).rotation.x = p.grounded ? -(hip + knee) * still - Math.max(0, -knee - 0.4) * 0.35 : -0.35;
+      bone(`foot_${s}`).rotation.x = p.grounded && !glide ? -(hip + knee) * still - Math.max(0, -knee - 0.4) * 0.35 : -0.35 - glide * 0.5;
     }
 
     // Weight rests on one hip, and her chest turns against her steps.
@@ -222,8 +239,9 @@ export class Hero implements Figure {
     bone('spine_01').quaternion.copy(turn(-0.02, -sway * 0.08, -0.03 * still));
     bone('spine_02').quaternion.copy(turn(-0.02 + breath * 0.006, -sway * 0.08, -0.015 * still));
     bone('spine_03').quaternion.copy(turn(0.01 + breath * 0.008, -sway * 0.06, 0.01 * still));
-    bone('neck_01').rotation.x = pitch * 0.2 + speed * 0.04;
-    bone('head').quaternion.copy(turn(pitch * 0.3 + speed * 0.06, 0, 0.02 * still * Math.sin(time * 0.5)));
+    // Her eyes stay on where she is going as her body tips forwards.
+    bone('neck_01').rotation.x = pitch * 0.2 + speed * 0.04 + glide * 0.5;
+    bone('head').quaternion.copy(turn(pitch * 0.3 + speed * 0.06 + glide * 0.55, 0, 0.02 * still * Math.sin(time * 0.5)));
 
     this.holdHand(p, dt);
     for (const arm of this.arms) {
@@ -231,22 +249,29 @@ export class Hero implements Figure {
       const swing = Math.sin(step + (side > 0 ? Math.PI : 0)) * 0.45 * speed * forward;
       const raise = side > 0 ? this.raised : 0;
       arm.pose(
-        lerp(swing - 0.04 + breath * 0.01, Math.PI / 2 + pitch - speed * 0.12, raise),
-        lerp(0.16 + speed * 0.1, 0.02, raise),
-        lerp(0.2 + speed * 0.55, 0.05, raise),
-        side > 0 ? this.pose : HAND_POSES.idle,
+        lerp(lerp(swing - 0.04 + breath * 0.01, Math.PI / 2 + pitch - speed * 0.12, raise) + dip * 0.5, 0, spread),
+        lerp(lerp(0.16 + speed * 0.1, 0.02, raise) - dip * 0.12, 1.62, spread),
+        lerp(lerp(0.2 + speed * 0.55, 0.05, raise) + dip * 0.8, 0.06, spread),
+        spread > 0.3 ? HAND_POSES.wing : side > 0 ? this.pose : HAND_POSES.idle,
+        beat * spread,
       );
     }
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
 
     this.outfit.drape.follow(this.arms.map((arm) => arm.swing));
-    this.figure.position.y = p.grounded ? Math.abs(Math.sin(step)) * 0.035 * speed - 0.004 * still : 0;
-    this.figure.rotation.x = -speed * 0.12 * forward;
+    const path = pathOf('kestrel', change);
+    const bob = p.grounded ? Math.abs(Math.sin(step)) * 0.035 * speed - 0.004 * still : 0;
+    carryHunter(this.figure, 'kestrel', path, -speed * 0.12 * forward * (1 - glide), bob * (1 - glide));
+    this.shine.set(path.shine);
     this.magic.material.color.set(SPELL_COLOURS[p.spell]);
     this.magic.material.opacity = this.raised;
     this.magic.scale.setScalar(this.raised * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35);
     const limbs = this.legs();
-    for (const cloth of this.outfit.cape) cloth.update(time, drift);
+    for (const cloth of this.outfit.cape) {
+      cloth.unfolded = ease(amount, 0.12, 0.42);
+      cloth.sweep = beat * spread;
+      cloth.update(time, drift);
+    }
     for (const cloth of this.outfit.skirt) cloth.update(time, drift, limbs);
   }
 
