@@ -14,12 +14,15 @@
       <div id="stats"></div>
       <div id="fps"></div>
       <div id="crosshair"></div>
+      <div id="weapons"></div>
     </div>
 
     <div id="touch">
       <div id="stick"><div id="knob"></div></div>
       <div class="button" id="fire" data-action="fire">Fire</div>
       <div class="button" id="jump" data-action="jump">Jump</div>
+      <div class="button" id="form" data-action="form">Form</div>
+      <div class="button" id="weapon" data-action="cycle">Weapon</div>
     </div>
     <button id="menu-button" type="button">Menu</button>
 
@@ -27,21 +30,26 @@
       <div class="panel">
         <div>
           <h1>Peak Fowler</h1>
-          <p>Test room. Run, jump twice, and shoot the orange targets.</p>
+          <p>Test room. Shoot the orange targets, find the other arm weapons, and switch form to get through the tunnel.</p>
+          <div id="hunters" role="radiogroup" aria-label="Hunter"></div>
           <p class="portrait-hint">Turn your phone sideways for more room.</p>
           <button id="play" type="button">Play</button>
         </div>
         <div>
           <label for="sensitivity">Aim speed <output id="sensitivity-value"></output></label>
           <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
-          <label class="check"><input id="aim-help" type="checkbox" /> Slow down over targets (touch)</label>
+          <label class="check touch-help"><input id="aim-help" type="checkbox" /> Slow down over targets</label>
+          <label class="check"><input id="sound" type="checkbox" /> Sound</label>
           <dl class="touch-help">
             <dt>Move</dt><dd>drag on the left</dd>
             <dt>Aim</dt><dd>drag on the right, or on a button</dd>
           </dl>
           <dl class="mouse-help">
             <dt>Move</dt><dd>W A S D</dd>
-            <dt>Aim and fire</dt><dd>mouse</dd>
+            <dt>Aim, fire</dt><dd>mouse, left button</dd>
+            <dt>Charge pulse</dt><dd>hold right button, let go</dd>
+            <dt>Movement form</dt><dd>Shift or F, then left button to attack</dd>
+            <dt>Weapons</dt><dd>1, 2, 3 or wheel</dd>
             <dt>Jump</dt><dd>space, twice to go higher</dd>
             <dt>Menu</dt><dd>Esc</dd>
           </dl>

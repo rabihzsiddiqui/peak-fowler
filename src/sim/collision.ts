@@ -2,7 +2,6 @@ import type { Solid } from './room';
 import { clamp, type Vec3 } from './vec';
 
 export const PLAYER_RADIUS = 0.4;
-export const PLAYER_HEIGHT = 1.8;
 
 const STEP_GROUNDED = 0.4;
 const STEP_AIRBORNE = 0.15;
@@ -27,7 +26,18 @@ function overlapsFootprint(s: Solid, x: number, z: number): boolean {
 export interface Body {
   pos: Vec3; // feet
   vel: Vec3;
+  height: number;
   grounded: boolean;
+}
+
+/** Whether a body of this height would stand clear of every solid. */
+export function fitsAt(pos: Vec3, height: number, solids: Solid[]): boolean {
+  return !solids.some(
+    (s) =>
+      overlapsFootprint(s, pos.x, pos.z) &&
+      s.min.y < pos.y + height - EPS &&
+      topAt(s, pos.x, pos.z) > pos.y + STEP_AIRBORNE,
+  );
 }
 
 /** Moves a player-sized body through the solids for one tick, sliding along walls and following ramps. */
@@ -40,7 +50,7 @@ export function moveBody(body: Body, solids: Solid[], dt: number): void {
     pos[axis] += vel[axis] * dt;
     for (const s of solids) {
       if (!overlapsFootprint(s, pos.x, pos.z)) continue;
-      const blocks = topAt(s, pos.x, pos.z) > pos.y + step && s.min.y < pos.y + PLAYER_HEIGHT - EPS;
+      const blocks = topAt(s, pos.x, pos.z) > pos.y + step && s.min.y < pos.y + body.height - EPS;
       if (!blocks) continue;
       if (s.rise) pos[axis] = before;
       else if (vel[axis] > 0) pos[axis] = Math.max(before, s.min[axis] - PLAYER_RADIUS);
@@ -56,12 +66,12 @@ export function moveBody(body: Body, solids: Solid[], dt: number): void {
     if (!overlapsFootprint(s, pos.x, pos.z)) continue;
     const top = topAt(s, pos.x, pos.z);
     if (top <= feet + step + EPS) ground = Math.max(ground, top);
-    if (s.min.y >= feet + PLAYER_HEIGHT - EPS) ceiling = Math.min(ceiling, s.min.y);
+    if (s.min.y >= feet + body.height - EPS) ceiling = Math.min(ceiling, s.min.y);
   }
 
   pos.y += vel.y * dt;
-  if (pos.y + PLAYER_HEIGHT > ceiling) {
-    pos.y = ceiling - PLAYER_HEIGHT;
+  if (pos.y + body.height > ceiling) {
+    pos.y = ceiling - body.height;
     vel.y = Math.min(0, vel.y);
   }
   // Staying glued to the ground within a step's height keeps walking down ramps smooth.

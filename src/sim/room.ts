@@ -1,3 +1,4 @@
+import type { WeaponId } from './arsenal';
 import type { Vec3 } from './vec';
 
 export type SolidStyle = 'floor' | 'wall' | 'platform' | 'crate';
@@ -14,6 +15,7 @@ export interface Room {
   solids: Solid[];
   spawn: { pos: Vec3; yaw: number };
   targets: Vec3[];
+  pickups: { weapon: WeaponId; pos: Vec3 }[];
 }
 
 function box(
@@ -34,8 +36,10 @@ export const testRoom: Room = {
     box(-12, 0, -17, 12, 7, -16, 'wall'),
     box(-12, 0, 16, 12, 7, 17, 'wall'),
 
-    // Centre block with a ramp on its south side.
-    box(-3, 0, -5, 3, 1.8, 1, 'platform'),
+    // Centre block with a ramp on its south side and a tunnel that only movement forms fit through.
+    box(-3, 0, -1, 3, 1.8, 1, 'platform'),
+    box(-3, 0, -5, 3, 1.8, -3, 'platform'),
+    box(-3, 1.25, -3, 3, 1.8, -1, 'platform'),
     box(-1.5, 0, 1, 1.5, 1.8, 6, 'platform', '-z'),
 
     // North balcony, reached by a side ramp or by double jumping from the centre block.
@@ -59,5 +63,10 @@ export const testRoom: Room = {
     { x: 0, y: 4.6, z: -14 },
     { x: 9, y: 4.6, z: -14 },
     { x: 10.5, y: 1.4, z: 9 },
+  ],
+  pickups: [
+    { weapon: 'pulse', pos: { x: -10, y: 0, z: 10 } },
+    { weapon: 'lob', pos: { x: 5, y: 0, z: -8 } },
+    { weapon: 'beam', pos: { x: 0, y: 0, z: -2 } },
   ],
 };

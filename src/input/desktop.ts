@@ -1,12 +1,17 @@
-import type { Controls } from './controls';
+import { WEAPON_ORDER } from '../sim/arsenal';
+import type { Action, Controls } from './controls';
 
 const LOOK_SPEED = 0.0022; // radians per mouse count at aim speed 1
 
 const MAX_JUMP = 400; // browsers sometimes report one huge movement as the pointer locks
 
-/** WASD or arrows to move, mouse to aim and fire, space to jump. */
+const KEYS: Record<string, Action> = { Space: 'jump', ShiftLeft: 'form', ShiftRight: 'form', KeyF: 'form' };
+const BUTTONS: Record<number, Action> = { 0: 'fire', 2: 'charge' };
+
+/** WASD or arrows to move, mouse to aim, fire and charge, Shift or F for the movement form, 1 to 3 or the wheel for weapons. */
 export function setupDesktop(canvas: HTMLCanvasElement, controls: Controls, isPlaying: () => boolean) {
   const keys = new Set<string>();
+  let lastWheel = 0;
   const axis = (minus: string[], plus: string[]) =>
     Number(plus.some((k) => keys.has(k))) - Number(minus.some((k) => keys.has(k)));
 
@@ -18,15 +23,19 @@ export function setupDesktop(canvas: HTMLCanvasElement, controls: Controls, isPl
   window.addEventListener('keydown', (e) => {
     if (!isPlaying() || e.repeat || e.ctrlKey || e.metaKey) return;
     keys.add(e.code);
-    if (e.code === 'Space') {
+    const action = KEYS[e.code];
+    if (action) {
       e.preventDefault();
-      controls.press('jump', 'key');
+      controls.press(action, e.code);
     }
+    const slot = /^Digit([1-3])$/.exec(e.code);
+    if (slot) controls.select = WEAPON_ORDER[Number(slot[1]) - 1]!;
     updateMove();
   });
   window.addEventListener('keyup', (e) => {
     if (!keys.delete(e.code)) return;
-    if (e.code === 'Space') controls.release('jump', 'key');
+    const action = KEYS[e.code];
+    if (action) controls.release(action, e.code);
     updateMove();
   });
 
@@ -37,12 +46,22 @@ export function setupDesktop(canvas: HTMLCanvasElement, controls: Controls, isPl
     } catch {}
   };
   canvas.addEventListener('mousedown', (e) => {
-    if (!isPlaying() || e.button !== 0) return;
+    const action = BUTTONS[e.button];
+    if (!isPlaying() || !action) return;
     if (document.pointerLockElement !== canvas) void lock();
-    controls.press('fire', 'mouse');
+    controls.press(action, 'mouse');
   });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    // A trackpad sends many small steps, so wait between switches.
+    if (!isPlaying() || e.timeStamp - lastWheel < 120 || !e.deltaY) return;
+    lastWheel = e.timeStamp;
+    controls.cycle = Math.sign(e.deltaY);
+  }, { passive: false });
   window.addEventListener('mouseup', (e) => {
-    if (e.button === 0) controls.release('fire', 'mouse');
+    const action = BUTTONS[e.button];
+    if (action) controls.release(action, 'mouse');
   });
   window.addEventListener('mousemove', (e) => {
     if (Math.hypot(e.movementX, e.movementY) > MAX_JUMP) return;
