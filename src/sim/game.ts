@@ -44,8 +44,6 @@ export interface Command {
   pitch: number;
   jump: boolean;
   fire: boolean;
-  /** Hold to charge a bolt shot, let go to fire it. */
-  charge: boolean;
   /** Switches between the hunter and their movement form on each press. */
   form: boolean;
   /** Spell to switch to, if carried. */
@@ -55,7 +53,7 @@ export interface Command {
 }
 
 export const IDLE: Command = {
-  moveX: 0, moveY: 0, yaw: 0, pitch: 0, jump: false, fire: false, charge: false, form: false, select: null, cycle: 0,
+  moveX: 0, moveY: 0, yaw: 0, pitch: 0, jump: false, fire: false, form: false, select: null, cycle: 0,
 };
 
 export interface Player extends Body {
@@ -81,6 +79,9 @@ export interface Player extends Body {
   ramTime: number;
   ramCooldown: number;
   ramHits: string[];
+  fireHeld: boolean;
+  /** A press waiting for the spell to be ready, so fast tapping never loses a shot. */
+  fireQueued: boolean;
   jumpHeld: boolean;
   formHeld: boolean;
   jumpBuffer: number;
@@ -149,7 +150,7 @@ function createPlayer(id: number, name: string, hunter: HunterId): Player {
     pos: vec(), vel: vec(), height: STAND_HEIGHT, grounded: true,
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
-    yaw: 0, pitch: 0, charge: 0, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [],
+    yaw: 0, pitch: 0, charge: 0, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], fireHeld: false, fireQueued: false,
     jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumpUsed: false,
   };
 }
@@ -212,6 +213,7 @@ export function stepGame(game: Game, commands: Command[]): void {
     movePlayer(game, p, cmd);
     if (p.inForm) formAttack(game, p, cmd);
     else useSpell(game, p, cmd);
+    p.fireHeld = cmd.fire;
   }
   stepPickups(game);
   for (const target of game.targets) {
@@ -243,6 +245,7 @@ function switchForm(game: Game, p: Player, cmd: Command): void {
   // There may be no room to stand up, for example inside a tunnel.
   if (p.inForm && !fitsAt(p.pos, STAND_HEIGHT, game.room.solids)) return;
   p.inForm = !p.inForm;
+  p.fireQueued = false;
   p.height = p.inForm ? HUNTERS[p.hunter].form.height : STAND_HEIGHT;
   p.charge = 0;
   p.ramTime = 0;
@@ -263,6 +266,7 @@ function switchSpell(game: Game, p: Player, cmd: Command): void {
 function equip(game: Game, p: Player, spell: SpellId): void {
   p.spell = spell;
   p.charge = 0;
+  p.fireQueued = false;
   p.cooldown = Math.max(p.cooldown, 0.15);
   game.events.push({ type: 'switch', by: p.id });
 }
@@ -324,14 +328,21 @@ function useSpell(game: Game, p: Player, cmd: Command): void {
   p.cooldown = Math.max(0, p.cooldown - TICK);
   const ready = p.cooldown < 1e-6;
 
-  if (p.spell === 'bolt' && cmd.charge) {
-    if (ready) p.charge = Math.min(1, p.charge + TICK / BOLT.chargeTime);
+  // Bolt casts on each press, then charges for as long as the press lasts. Letting go casts the charge.
+  // The other spells keep casting while held.
+  let charge = 0;
+  if (p.spell === 'bolt') {
+    if (cmd.fire && !p.fireHeld) p.fireQueued = true;
+    if (cmd.fire && !p.fireQueued && ready) p.charge = Math.min(1, p.charge + TICK / BOLT.chargeTime);
+    if (!cmd.fire) {
+      if (p.charge >= MIN_CHARGE) charge = p.charge;
+      p.charge = 0;
+    }
+    if (!ready || !(p.fireQueued || charge)) return;
+    p.fireQueued = false;
+  } else if (!ready || !cmd.fire) {
     return;
   }
-  const charge = p.charge >= MIN_CHARGE ? p.charge : 0;
-  const released = p.charge > 0;
-  p.charge = 0;
-  if (!ready || !(cmd.fire || released)) return;
 
   const spell = p.spell;
   const own = spell === HUNTERS[p.hunter].spell;

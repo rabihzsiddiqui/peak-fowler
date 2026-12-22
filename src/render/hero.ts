@@ -1,0 +1,505 @@
+import * as THREE from 'three';
+import type { Player } from '../sim/game';
+import type { Figure, Motion } from './figure';
+import { glowSprite, HERO, shaded, SPELL_COLOURS, surface } from './palette';
+import { body, Cloth, grid, limb, strand } from './shape';
+
+// The main character and her bird form. Proportions are in metres, colours are in palette.ts.
+
+const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
+
+function painted(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext('2d')!);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function polygon(c: CanvasRenderingContext2D, points: number[][], fill?: string, stroke?: string, line = 0): void {
+  c.beginPath();
+  points.forEach(([x, y], i) => (i ? c.lineTo(x!, y!) : c.moveTo(x!, y!)));
+  if (fill) {
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.strokeStyle = stroke;
+    c.lineWidth = line;
+    c.stroke();
+  }
+}
+
+/** The bodice, unrolled: x is the way around with the front at 512, y runs from the collar down to the hips. */
+function bodiceTexture(): THREE.Texture {
+  return painted(1024, 512, (c) => {
+    c.fillStyle = css(HERO.navy);
+    c.fillRect(0, 0, 1024, 512);
+    for (const side of [-1, 1]) {
+      const x = (v: number) => 512 + side * v;
+      // Blue side panels, then white bands that meet in a point at the waist.
+      polygon(c, [[x(150), 0], [x(300), 0], [x(330), 512], [x(120), 512]], css(HERO.blue));
+      polygon(c, [[x(34), 0], [x(170), 0], [x(225), 190], [x(135), 340], [x(10), 512], [x(0), 512], [x(0), 450], [x(104), 200]], css(HERO.white));
+      polygon(c, [[x(170), 0], [x(225), 190], [x(135), 340], [x(10), 512]], undefined, css(HERO.gold), 7);
+      polygon(c, [[x(330), 512], [x(250), 380], [x(170), 440], [x(130), 512]], css(HERO.white));
+      polygon(c, [[x(330), 500], [x(250), 380], [x(170), 440]], undefined, css(HERO.gold), 9);
+    }
+    // The blue centre narrows to a point.
+    polygon(c, [[478, 0], [546, 0], [616, 200], [512, 452], [408, 200]], css(HERO.blue));
+    polygon(c, [[478, 0], [408, 200], [512, 452], [616, 200], [546, 0]], undefined, '#8a95d8', 7);
+    c.fillStyle = css(HERO.white);
+    c.fillRect(0, 0, 1024, 26);
+    c.fillStyle = css(HERO.gold);
+    c.fillRect(0, 26, 1024, 7);
+  });
+}
+
+/** A strip of cloth with gold along both edges, darker towards the top where it is gathered. */
+function panelTexture(base: number, tip: number, trim: boolean): THREE.Texture {
+  return painted(128, 256, (c) => {
+    const fade = c.createLinearGradient(0, 256, 0, 0);
+    fade.addColorStop(0, css(base));
+    fade.addColorStop(0.55, css(base));
+    fade.addColorStop(1, css(tip));
+    c.fillStyle = fade;
+    c.fillRect(0, 0, 128, 256);
+    c.globalAlpha = 0.22;
+    for (const x of [22, 50, 82, 104]) {
+      c.fillStyle = x % 4 ? '#000018' : '#9db4ff';
+      c.fillRect(x, 0, 9, 256);
+    }
+    c.globalAlpha = 1;
+    if (!trim) return;
+    c.fillStyle = css(HERO.gold);
+    c.fillRect(0, 0, 9, 256);
+    c.fillRect(119, 0, 9, 256);
+  });
+}
+
+/** The face, seen straight on. */
+function faceTexture(): THREE.Texture {
+  return painted(512, 512, (c) => {
+    c.fillStyle = css(HERO.skin);
+    c.fillRect(0, 0, 512, 512);
+    for (const side of [-1, 1]) {
+      c.save();
+      c.translate(256, 0);
+      c.scale(side, 1);
+
+      const blush = c.createRadialGradient(118, 330, 4, 118, 330, 62);
+      blush.addColorStop(0, 'rgb(226 132 132 / 0.42)');
+      blush.addColorStop(1, 'rgb(226 132 132 / 0)');
+      c.fillStyle = blush;
+      c.fillRect(40, 250, 170, 160);
+
+      // Blue-violet shadow above the eye.
+      c.fillStyle = 'rgb(96 92 190 / 0.45)';
+      c.beginPath();
+      c.moveTo(44, 256);
+      c.quadraticCurveTo(100, 196, 176, 228);
+      c.quadraticCurveTo(110, 230, 44, 256);
+      c.fill();
+
+      const eye = new Path2D('M46 262 Q92 216 158 240 Q142 278 100 282 Q66 282 46 262 Z');
+      c.fillStyle = '#f3f3fb';
+      c.fill(eye);
+      c.save();
+      c.clip(eye);
+      const iris = c.createRadialGradient(102, 256, 4, 102, 252, 30);
+      iris.addColorStop(0, '#9fd6ff');
+      iris.addColorStop(0.6, '#3b7fe0');
+      iris.addColorStop(1, '#14307f');
+      c.fillStyle = iris;
+      c.beginPath();
+      c.ellipse(102, 251, 26, 29, 0, 0, 7);
+      c.fill();
+      c.fillStyle = '#0a0e26';
+      c.beginPath();
+      c.ellipse(102, 251, 10, 13, 0, 0, 7);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.ellipse(102 - side * 9, 240, 6, 7, 0, 0, 7);
+      c.fill();
+      c.restore();
+
+      c.strokeStyle = '#12163c';
+      c.lineCap = 'round';
+      c.lineWidth = 9;
+      c.stroke(new Path2D('M46 262 Q92 216 158 240 L176 230'));
+      c.lineWidth = 2.5;
+      c.stroke(new Path2D('M66 275 Q104 290 142 270'));
+      c.strokeStyle = '#2b4fae';
+      c.lineWidth = 8;
+      c.stroke(new Path2D('M42 208 Q96 172 172 192'));
+
+      c.fillStyle = 'rgb(150 84 84 / 0.5)';
+      c.beginPath();
+      c.ellipse(11, 345, 5, 3, 0, 0, 7);
+      c.fill();
+      c.restore();
+    }
+    c.fillStyle = '#c4505c';
+    c.fill(new Path2D('M214 402 Q240 388 256 396 Q272 388 298 402 Q256 412 214 402 Z'));
+    c.fillStyle = '#d9707a';
+    c.fill(new Path2D('M218 404 Q256 412 294 404 Q276 427 256 427 Q236 427 218 404 Z'));
+    c.strokeStyle = '#7c2b3a';
+    c.lineWidth = 2.5;
+    c.stroke(new Path2D('M212 402 Q256 412 300 402'));
+  });
+}
+
+const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material) => shaded(new THREE.Mesh(geometry, material));
+
+function at<T extends THREE.Object3D>(object: T, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): T {
+  object.position.set(x, y, z);
+  object.rotation.set(rx, ry, rz);
+  return object;
+}
+
+/** A cut gem in a gold frame, with smaller links hanging below it. It faces -z. */
+function pendant(): THREE.Group {
+  const group = new THREE.Group();
+  const gold = surface(HERO.gold, { metalness: 0.75, roughness: 0.35 });
+  const frame = (w: number, h: number, thick: number, y: number) => {
+    const corners = [[0, h], [w, 0], [0, -h], [-w, 0]] as const;
+    corners.forEach(([x, cy], i) => {
+      const [nx, ny] = corners[(i + 1) % 4]!;
+      const bar = mesh(new THREE.BoxGeometry(Math.hypot(nx - x, ny - cy) + thick, thick, thick), gold);
+      group.add(at(bar, (x + nx) / 2, y + (cy + ny) / 2, 0, 0, 0, Math.atan2(ny - cy, nx - x)));
+    });
+  };
+  const gem = mesh(new THREE.OctahedronGeometry(1, 0).scale(0.026, 0.042, 0.016), surface(HERO.gem, { flat: true, roughness: 0.12, glow: 0.75 }));
+  group.add(gem, at(glowSprite(HERO.gem, 0.16, 0.45), 0, 0, -0.03));
+  frame(0.032, 0.05, 0.007, 0);
+  frame(0.012, 0.018, 0.005, -0.075);
+  for (const side of [-1, 1]) group.add(at(mesh(new THREE.BoxGeometry(0.006, 0.03, 0.006), gold), side * 0.024, -0.05, 0, 0, 0, side * 0.6));
+  return group;
+}
+
+/** The way around the body, in radians: 0 is the front, positive is her right. */
+const around = (angle: number, rx: number, rz: number, y: number, out: THREE.Vector3) =>
+  out.set(Math.sin(angle) * rx, y, -Math.cos(angle) * rz);
+
+export class Hero implements Figure {
+  readonly group = new THREE.Group();
+  readonly focus = new THREE.Object3D();
+  private figure = new THREE.Group();
+  private head = new THREE.Group();
+  private cloths: Cloth[] = [];
+  private legs: { hip: THREE.Group; knee: THREE.Group; side: number }[] = [];
+  private arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
+  private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
+  private raised = 0;
+  private hold = 0;
+
+  constructor() {
+    this.group.add(this.figure);
+    const skin = surface(HERO.skin, { roughness: 0.55, rim: 0.8 });
+    this.buildTorso(skin);
+    this.buildHead();
+    this.buildLegs(skin);
+    this.buildArms(skin);
+    this.buildDress();
+  }
+
+  private buildTorso(skin: THREE.Material): void {
+    const dress = surface(0xffffff, { map: bodiceTexture(), roughness: 0.5, rim: 0.7 });
+    this.figure.add(
+      mesh(body([[0.86, 0.15, 0.115], [0.94, 0.148, 0.112], [1.05, 0.106, 0.084], [1.14, 0.114, 0.092, 0.004], [1.225, 0.132, 0.112, 0.014], [1.31, 0.13, 0.088, 0.004], [1.375, 0.088, 0.062], [1.41, 0.05, 0.05]], 40), dress),
+      mesh(body([[1.27, 0.115, 0.07], [1.335, 0.146, 0.054], [1.372, 0.13, 0.046], [1.402, 0.078, 0.042], [1.43, 0.042, 0.042], [1.47, 0.038, 0.04], [1.53, 0.04, 0.043]], 24), skin),
+      mesh(body([[1.408, 0.053, 0.053], [1.44, 0.045, 0.047]], 24), surface(HERO.white)),
+      at(pendant(), 0, 1.252, -0.128, 0.05),
+    );
+  }
+
+  private buildHead(): void {
+    // A sphere pulled into a narrow jaw, with the face painted straight onto its front.
+    const skull = new THREE.SphereGeometry(0.1, 40, 32);
+    const pos = skull.getAttribute('position'), uv = skull.getAttribute('uv');
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i) / 0.1, y = pos.getY(i) / 0.1, z = pos.getZ(i) / 0.1;
+      const low = Math.max(0, -y);
+      x *= 0.84 * (1 - 0.46 * low ** 1.5);
+      z *= 0.95 * (1 - (z > 0 ? 0.4 : 0.12) * low ** 1.4);
+      if (z < 0) z -= 0.075 * Math.exp(-((x / 0.075) ** 2) - ((y + 0.29) / 0.1) ** 2); // nose
+      y *= y < 0 ? 1.18 : 1;
+      pos.setXYZ(i, x * 0.1, y * 0.1, z * 0.1);
+      // Only the front half shows the face. Elsewhere the edge of the picture is plain skin.
+      uv.setXY(i, z < 0 ? 0.5 + x * 0.56 : 0.02, 0.5 + y * 0.42);
+    }
+    skull.computeVertexNormals();
+    const face = surface(0xffffff, { map: faceTexture(), roughness: 0.55, rim: 0.5 });
+    this.head.add(mesh(skull, face));
+
+    const hair = surface(HERO.hair, { roughness: 0.38, rim: 1.1 });
+    const light = surface(HERO.hairLight, { roughness: 0.34, rim: 1.1 });
+    const lock = (points: [number, number, number][], width: number, thick: number, side: [number, number, number], material = hair, fullest = 0.35) =>
+      this.head.add(mesh(strand(points, width, thick, side, fullest, 0.5), material));
+
+    // The cap leaves the face open, and locks hang from it into a pointed bob.
+    this.head.add(
+      mesh(
+        grid(36, 18, (u, v, out) => {
+          const angle = (u - 0.5) * Math.PI * 2;
+          const front = Math.max(0, Math.cos(angle));
+          const down = v * (1.95 - 1.02 * front ** 0.6);
+          out.set(Math.sin(angle) * Math.sin(down) * -0.106, Math.cos(down) * 0.118 + 0.006, -Math.cos(angle) * Math.sin(down) * 0.115 + 0.006);
+        }),
+        hair,
+      ),
+    );
+    // Fringe: three locks that meet in a point between the brows, the middle one catching the light.
+    lock([[0, 0.12, -0.02], [-0.022, 0.108, -0.082], [-0.03, 0.07, -0.108], [-0.003, 0.002, -0.109]], 0.036, 0.012, [1, 0, 0]);
+    lock([[0, 0.12, -0.02], [0.03, 0.108, -0.08], [0.036, 0.07, -0.106], [0.003, 0.004, -0.11]], 0.034, 0.012, [1, 0, 0]);
+    lock([[0.004, 0.124, -0.02], [0.008, 0.113, -0.085], [0.006, 0.075, -0.114], [0, -0.008, -0.114]], 0.021, 0.012, [1, 0, 0], light);
+    for (const s of [-1, 1]) {
+      // Long front locks past the chin, then shorter ones towards the back.
+      lock([[s * 0.03, 0.116, -0.03], [s * 0.084, 0.07, -0.076], [s * 0.093, -0.02, -0.078], [s * 0.074, -0.1, -0.082], [s * 0.056, -0.178, -0.08]], 0.034, 0.013, [0, 0, 1]);
+      lock([[s * 0.05, 0.1, -0.01], [s * 0.103, 0.05, -0.036], [s * 0.108, -0.04, -0.034], [s * 0.088, -0.135, -0.03]], 0.04, 0.014, [0, 0, 1], s > 0 ? light : hair);
+      lock([[s * 0.05, 0.1, 0.02], [s * 0.107, 0.04, 0.012], [s * 0.104, -0.045, 0.02], [s * 0.074, -0.12, 0.024]], 0.042, 0.015, [0, 0, 1]);
+      lock([[s * 0.04, 0.09, 0.05], [s * 0.084, 0.03, 0.07], [s * 0.078, -0.045, 0.074], [s * 0.046, -0.112, 0.056]], 0.044, 0.016, [s * 0.6, 0, -0.8]);
+    }
+    lock([[0, 0.1, 0.05], [0, 0.03, 0.118], [0, -0.05, 0.106], [0, -0.115, 0.066]], 0.05, 0.017, [1, 0, 0]);
+    // The swept-back spikes.
+    lock([[-0.02, 0.07, 0.06], [-0.045, 0.05, 0.13], [-0.075, 0.062, 0.19], [-0.105, 0.09, 0.25]], 0.036, 0.018, [0, 1, 0.2], hair, 0.25);
+    lock([[-0.03, 0.02, 0.07], [-0.06, 0, 0.13], [-0.09, -0.008, 0.18], [-0.125, 0.008, 0.225]], 0.034, 0.018, [0, 1, 0.2], light, 0.25);
+    lock([[0.02, 0.05, 0.07], [0.03, 0.03, 0.13], [0.03, 0.035, 0.18], [0.02, 0.06, 0.225]], 0.03, 0.017, [0, 1, 0.2], hair, 0.25);
+
+    this.figure.add(at(this.head, 0, 1.605, -0.012));
+  }
+
+  private buildLegs(skin: THREE.Material): void {
+    const strap = surface(HERO.blue, { roughness: 0.5 });
+    for (const side of [-1, 1]) {
+      const hip = at(new THREE.Group(), side * 0.072, 0.9, 0);
+      const knee = at(new THREE.Group(), 0, -0.43, 0);
+      hip.add(mesh(body([[-0.45, 0.043, 0.045], [-0.38, 0.046, 0.05], [-0.2, 0.062, 0.066], [-0.04, 0.074, 0.08], [0.03, 0.06, 0.07]], 16), skin), knee);
+      knee.add(
+        mesh(body([[-0.42, 0.024, 0.026], [-0.36, 0.024, 0.027], [-0.2, 0.038, 0.043, -0.008], [-0.08, 0.043, 0.046, -0.004], [0.02, 0.043, 0.045], [0.05, 0.03, 0.03]], 16), skin),
+        at(mesh(limb(0.03, 0.02, 0.12, 0.6), skin), 0, -0.43, -0.005, -0.32),
+        at(mesh(limb(0.034, 0.024, 0.13, 0.25), strap), 0, -0.452, 0, -0.3),
+        at(mesh(new THREE.ConeGeometry(0.013, 0.075, 8).rotateX(Math.PI), strap), 0, -0.445, 0.035),
+      );
+      [[-0.36, 0.35], [-0.32, -0.35], [-0.27, 0.35], [-0.4, 0]].forEach(([y, tilt], i) => {
+        const wrap = mesh(new THREE.TorusGeometry(0.027 + (i === 2 ? 0.006 : 0), 0.0045, 6, 18).rotateX(Math.PI / 2), strap);
+        knee.add(at(wrap, 0, y!, 0, 0, 0, tilt!));
+      });
+      this.figure.add(hip);
+      this.legs.push({ hip, knee, side });
+    }
+  }
+
+  private buildArms(skin: THREE.Material): void {
+    for (const side of [-1, 1]) {
+      const shoulder = at(new THREE.Group(), side * 0.129, 1.342, 0);
+      const elbow = at(new THREE.Group(), 0, -0.255, 0);
+      const down = (g: THREE.BufferGeometry) => g.rotateX(-Math.PI / 2); // limbs point along -z, arms hang down
+      const hand = at(new THREE.Group(), 0, -0.235, 0);
+      shoulder.add(mesh(down(limb(0.0345, 0.0225, 0.255)), skin), elbow);
+      elbow.add(mesh(down(limb(0.0225, 0.0155, 0.235)), skin), hand);
+      hand.add(mesh(body([[-0.088, 0.013, 0.026], [-0.05, 0.012, 0.027], [0, 0.013, 0.0155]], 12), skin));
+      [-0.021, -0.007, 0.007, 0.02].forEach((z, i) => {
+        const pointing = side > 0 && i === 0;
+        const length = [0.06, 0.066, 0.061, 0.048][i]!;
+        const finger = mesh(down(limb(0.0072, 0.005, length)), skin);
+        hand.add(at(finger, 0, -0.085, z, 0, 0, side * (pointing ? 0 : side > 0 ? -1.2 : -0.25)));
+      });
+      hand.add(at(mesh(down(limb(0.0085, 0.006, 0.045)), skin), 0, -0.03, -0.024, 0.55));
+      if (side > 0) hand.add(at(this.focus, 0, -0.17, -0.021));
+      this.figure.add(shoulder);
+      this.arms.push({ shoulder, elbow, side });
+    }
+    this.focus.add(this.magic);
+  }
+
+  private buildDress(): void {
+    const cloth = (base: number, tip: number, trim: boolean) =>
+      surface(0xffffff, { map: panelTexture(base, tip, trim), doubleSided: true, roughness: 0.6, rim: 0.7 });
+    const blue = cloth(HERO.blue, HERO.blue, true);
+    const white = cloth(HERO.white, HERO.white, true);
+    const train = cloth(HERO.blue, HERO.violet, true);
+    const cape = cloth(HERO.violet, 0x7a3bd0, false);
+
+    /** A pointed panel hanging from the hips. */
+    const panel = (material: THREE.Material, angle: number, half: number, length: number, flare: number, layer: number) => {
+      const point = angle + Math.sign(angle) * 0.12;
+      this.addCloth(material, length, angle * 3, (u, v, out) => {
+        const taper = v < 0.55 ? 1 : 1 - ((v - 0.55) / 0.45) ** 1.3;
+        const a = THREE.MathUtils.lerp(angle, point, v) + (u - 0.5) * 2 * half * taper;
+        // Tight at the waist, over the hips, then out.
+        const down = length * v;
+        const r = 0.11 + layer * (0.002 + v * 0.005) + 0.042 * THREE.MathUtils.smoothstep(down, 0, 0.13) + flare * v ** 1.2;
+        around(a, r, r * 0.83, 1.045 - down, out);
+      });
+    };
+    // A plain underskirt closes the gaps between the panels.
+    panel(blue, 0, 0.5, 0.62, 0.07, 2);
+    for (const s of [-1, 1]) {
+      panel(white, s * 0.62, 0.42, 0.66, 0.08, 3);
+      panel(blue, s * 1.2, 0.48, 0.77, 0.12, 4);
+      panel(white, s * 1.75, 0.42, 0.82, 0.15, 3);
+      panel(train, s * 2.35, 0.5, 0.94, 0.26, 2);
+    }
+    panel(train, Math.PI, 0.5, 1, 0.32, 1);
+    for (let i = 0; i < 6; i++) panel(blue, (i / 6) * Math.PI * 2 + 0.01, 0.62, 0.56, 0.05, -1);
+
+    // A gold belt that dips to a point at the front.
+    const belt = grid(48, 3, (u, v, out) => {
+      const a = (u - 0.5) * Math.PI * 2;
+      const dip = Math.max(0, 1 - Math.abs(a) / 0.9) * 0.045;
+      around(a, 0.135, 0.113, 1.058 - v * 0.02 - dip, out);
+    });
+    this.figure.add(mesh(belt, surface(HERO.gold, { metalness: 0.7, roughness: 0.35, doubleSided: true })));
+
+    // The cape sits off both shoulders, as a gathered band across the back and upper arms.
+    const drape = grid(40, 8, (u, v, out) => {
+      const a = Math.PI + (u - 0.5) * 2 * 2.3;
+      const swell = Math.sin(v * Math.PI) * 0.014 + Math.sin(v * 9 + u * 5) * 0.003;
+      const low = Math.abs(Math.sin(a)) * 0.05;
+      around(a, 0.174 + swell, 0.086 + swell, 1.385 - low - v * (0.075 + low * 0.5), out);
+    });
+    this.figure.add(mesh(drape, surface(HERO.violet, { doubleSided: true, roughness: 0.6, rim: 0.9 })));
+
+    // Two long cape tails from behind the shoulders, parting down the back.
+    for (const s of [-1, 1]) {
+      this.addCloth(cape, 1.25, s * 1.3 + 2, (u, v, out) => {
+        const taper = v < 0.6 ? 1 : 1 - ((v - 0.6) / 0.4) ** 1.5;
+        const spread = 0.62 + v * 0.1;
+        const a = s * (Math.PI - 0.12 - spread) + (u - 0.5) * 2 * spread * taper * (1 - 0.15 * v) + s * v * -0.12;
+        const r = 0.15 + 0.26 * v ** 1.1 + Math.sin(u * Math.PI * 3) * 0.018 * v;
+        around(a, r, 0.075 + (r - 0.15) * 1.1 + 0.03 * v, 1.375 - 1.24 * v + Math.abs(Math.sin(a)) * 0.02, out);
+      });
+    }
+  }
+
+  private addCloth(material: THREE.Material, length: number, phase: number, place: (u: number, v: number, out: THREE.Vector3) => void): void {
+    const cloth = new Cloth(material, place, length, phase);
+    this.cloths.push(cloth);
+    this.figure.add(cloth.mesh);
+  }
+
+  cast(): void {
+    this.hold = 0.9;
+    this.raised = 1;
+  }
+
+  update(p: Player, { time, dt, stride, drift, pitch }: Motion): void {
+    this.hold = p.charge > 0 ? 0.5 : this.hold - dt;
+    this.raised += ((this.hold > 0 ? 1 : 0) - this.raised) * (1 - Math.exp(-dt * 9));
+
+    const speed = Math.min(1, Math.hypot(drift.x, drift.z) / 7);
+    const step = stride * 1.9;
+    // She steps backwards when moving back, and floats a little when in the air.
+    const forward = drift.z > 1 ? -1 : 1;
+    for (const { hip, knee, side } of this.legs) {
+      const swing = Math.sin(step + (side > 0 ? 0 : Math.PI)) * forward;
+      const lift = Math.max(0, Math.cos(step + (side > 0 ? 0 : Math.PI)));
+      if (p.grounded) {
+        hip.rotation.x = swing * 0.62 * speed;
+        knee.rotation.x = -(0.05 + lift * 1.05 * speed);
+      } else {
+        hip.rotation.x = side > 0 ? 0.55 : -0.1;
+        knee.rotation.x = side > 0 ? -1 : -0.45;
+      }
+      hip.rotation.z = side * 0.015;
+    }
+    for (const { shoulder, elbow, side } of this.arms) {
+      const swing = Math.sin(step + (side > 0 ? Math.PI : 0)) * 0.45 * speed * forward;
+      const raise = side > 0 ? this.raised : 0;
+      shoulder.rotation.x = THREE.MathUtils.lerp(swing - 0.05, Math.PI / 2 + pitch - speed * 0.12, raise);
+      shoulder.rotation.z = side * THREE.MathUtils.lerp(0.2 + speed * 0.1, 0, raise);
+      elbow.rotation.x = THREE.MathUtils.lerp(0.22 + speed * 0.5, 0.04, raise);
+    }
+    const breath = Math.sin(time * 1.6) * 0.004;
+    this.figure.position.y = breath + (p.grounded ? Math.abs(Math.sin(step)) * 0.035 * speed : 0);
+    this.figure.rotation.x = -speed * 0.12 * forward;
+    this.head.rotation.x = pitch * 0.45 + speed * 0.1;
+    this.magic.material.color.set(SPELL_COLOURS[p.spell]);
+    this.magic.material.opacity = 0.25 + this.raised * 0.75;
+    this.magic.scale.setScalar(0.12 + this.raised * 0.12 + p.charge * 0.5);
+    for (const cloth of this.cloths) cloth.update(time, drift);
+  }
+}
+
+/** Her bird form: the same blue crest, white breast, violet train and gem. */
+export class HeroBird implements Figure {
+  readonly group = new THREE.Group();
+  private bird = new THREE.Group();
+  private wings: { inner: THREE.Group; outer: THREE.Group; side: number }[] = [];
+  private train: Cloth[] = [];
+
+  constructor() {
+    this.group.add(this.bird);
+    const blue = surface(HERO.hair, { roughness: 0.42, rim: 1.1 });
+    const deep = surface(HERO.blue, { roughness: 0.45, rim: 1 });
+    const light = surface(HERO.hairLight, { roughness: 0.4, rim: 1 });
+    const violet = surface(HERO.violet, { roughness: 0.5, rim: 1.1 });
+    const white = surface(HERO.white, { roughness: 0.55, rim: 0.8 });
+    const gold = surface(HERO.gold, { metalness: 0.7, roughness: 0.35 });
+    const lying = (g: THREE.BufferGeometry) => g.rotateX(-Math.PI / 2); // from upright to nose along -z
+
+    // The trunk is modelled standing up: its front becomes the back of the bird once it lies down.
+    this.bird.add(
+      mesh(lying(body([[-0.42, 0.02, 0.02], [-0.3, 0.075, 0.06], [-0.1, 0.125, 0.11], [0.1, 0.13, 0.125], [0.24, 0.085, 0.09], [0.34, 0.072, 0.078], [0.42, 0.075, 0.078], [0.5, 0.04, 0.045], [0.52, 0, 0]], 24)), blue),
+      mesh(lying(body([[-0.2, 0.03, 0.03, 0.045], [0, 0.078, 0.07, 0.056], [0.14, 0.082, 0.075, 0.056], [0.28, 0.045, 0.045, 0.045], [0.33, 0, 0, 0.04]].map(([y, w, d, f]) => [y!, w!, d!, -f!] as [number, number, number, number]), 20)), white),
+      mesh(strand([[0, 0.01, -0.49], [0, 0, -0.55], [0, -0.03, -0.585], [0, -0.062, -0.58]], 0.02, 0.024, [1, 0, 0], 0.1, 0.9), gold),
+      // The bright point of her fringe, and the crest that echoes her swept-back hair.
+      mesh(strand([[0, 0.05, -0.32], [0, 0.082, -0.42], [0, 0.058, -0.485], [0, 0.02, -0.52]], 0.024, 0.01, [1, 0, 0]), light),
+      mesh(strand([[-0.01, 0.06, -0.4], [-0.02, 0.1, -0.3], [-0.035, 0.13, -0.2], [-0.05, 0.19, -0.1]], 0.026, 0.014, [0, 1, 0.5]), blue),
+      mesh(strand([[0.01, 0.05, -0.38], [0.025, 0.08, -0.28], [0.04, 0.1, -0.18], [0.055, 0.14, -0.09]], 0.024, 0.014, [0, 1, 0.5]), light),
+      at(pendant(), 0, -0.135, -0.16, -Math.PI / 2 + 0.35, 0, Math.PI),
+    );
+    for (const side of [-1, 1]) {
+      this.bird.add(
+        at(mesh(new THREE.SphereGeometry(0.013, 10, 8), surface(0x8fd0ff, { glow: 1.2 })), side * 0.066, 0.022, -0.44),
+        mesh(strand([[side * 0.055, 0.045, -0.49], [side * 0.072, 0.045, -0.44], [side * 0.075, 0.04, -0.38]], 0.012, 0.005, [0, 1, 0]), deep),
+      );
+    }
+
+    for (const side of [-1, 1]) {
+      const inner = at(new THREE.Group(), side * 0.09, 0.05, -0.1);
+      const outer = at(new THREE.Group(), side * 0.42, 0, -0.06);
+      const feather = (parent: THREE.Group, x: number, z: number, length: number, sweep: number, width: number, y: number, material: THREE.Material) =>
+        parent.add(mesh(strand([[side * x, y, z], [side * (x + sweep * length * 0.5), y + 0.012, z + length * 0.5], [side * (x + sweep * length), y - 0.01, z + length * Math.sqrt(1 - sweep * sweep * 0.7)]], width, 0.006, [1, 0, -0.3 * side], 0.45, 0.7), material));
+      inner.add(mesh(strand([[0, 0, 0], [side * 0.2, 0.01, -0.07], [side * 0.44, 0, -0.06]], 0.05, 0.028, [0, 0, 1], 0.3, 0.9), blue));
+      outer.add(mesh(strand([[0, 0, 0], [side * 0.2, 0, 0.0], [side * 0.42, -0.01, 0.1]], 0.042, 0.02, [0, 0, 1], 0.1, 1), blue));
+      for (let i = 0; i < 6; i++) feather(inner, 0.02 + i * 0.075, -0.02, 0.32, 0.05 + i * 0.03, 0.046, -0.012, i % 2 ? deep : violet);
+      for (let i = 0; i < 6; i++) feather(inner, 0.03 + i * 0.075, -0.04, 0.17, 0.05 + i * 0.03, 0.042, 0.012, i % 2 ? white : light);
+      for (let i = 0; i < 7; i++) feather(outer, 0.03 + i * 0.06, i * 0.012, 0.36 + i * 0.045, 0.2 + i * 0.105, 0.04, -0.01, i % 2 ? deep : violet);
+      for (let i = 0; i < 5; i++) feather(outer, 0.03 + i * 0.065, i * 0.012, 0.18, 0.2 + i * 0.1, 0.036, 0.01, i % 2 ? white : light);
+      inner.add(outer);
+      this.bird.add(inner);
+      this.wings.push({ inner, outer, side });
+    }
+
+    // Long ribbons for a tail, cut like the tails of her cape.
+    [-1, 0, 1].forEach((side, i) => {
+      const material = surface(0xffffff, { map: panelTexture(side ? HERO.violet : HERO.blue, side ? 0x7a3bd0 : HERO.violet, true), doubleSided: true, rim: 0.9 });
+      const long = side ? 0.95 : 0.7;
+      const ribbon = new Cloth(material, (u, v, out) => {
+        const taper = v < 0.5 ? 0.6 + v * 0.8 : 1 - ((v - 0.5) / 0.5) ** 1.6;
+        out.set(side * (0.03 + v * 0.2) + (u - 0.5) * 0.16 * taper, 0.01 - v * 0.05, 0.28 + v * long);
+      }, 0.7, i * 2);
+      this.train.push(ribbon);
+      this.bird.add(ribbon.mesh);
+    });
+  }
+
+  update(p: Player, { time, drift, pitch }: Motion): void {
+    const rising = !p.grounded;
+    const beat = Math.sin(time * (rising ? 17 : 5));
+    for (const { inner, outer, side } of this.wings) {
+      inner.rotation.z = side * (0.12 + beat * (rising ? 0.55 : 0.12));
+      outer.rotation.z = side * (-0.1 + Math.sin(time * (rising ? 17 : 5) - 0.9) * (rising ? 0.5 : 0.12));
+    }
+    this.bird.position.y = 0.42 + Math.sin(time * 2.4) * 0.03;
+    this.bird.rotation.x = p.grounded ? pitch * 0.15 : Math.max(-0.4, Math.min(0.5, drift.y * 0.05));
+    const calm = drift.clone().multiplyScalar(0.25);
+    for (const ribbon of this.train) ribbon.update(time, calm);
+  }
+}

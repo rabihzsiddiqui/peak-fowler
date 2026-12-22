@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Room, Solid, SolidStyle } from '../sim/room';
-import { GOLD, INK, inked, LEATHER, PLAYER_COLOURS } from './palette';
+import { carved, glowSprite, GOLD, HERO, LEATHER, STONE, surface } from './palette';
 
 const TILE = 2; // metres covered by one texture
-const SIZE = 256;
+const SIZE = 512;
+const FLAME = 0x5b8bff;
+const MOTES = 260;
 
-const STYLES: Record<SolidStyle, { color: number; draw: (c: CanvasRenderingContext2D) => void }> = {
-  floor: { color: 0x8fbf6a, draw: drawGrass },
-  wall: { color: 0xa99bb0, draw: drawBricks },
-  platform: { color: 0xe2cfae, draw: drawBricks },
-  crate: { color: 0xc68a55, draw: drawPlanks },
+/** Night colours. The air fades to `mist`, and the sky meets the ground in the same colour. */
+export const NIGHT = { mist: 0x12142b, high: 0x04050c, moon: 0xccd6f5 };
+
+const STYLES: Record<SolidStyle, { color: number; draw: (c: CanvasRenderingContext2D) => void; roughness: number }> = {
+  floor: { color: 0x6b6a74, draw: drawFlagstones, roughness: 0.62 },
+  wall: { color: 0x5f5e6a, draw: drawBricks, roughness: 0.9 },
+  platform: { color: 0x858390, draw: drawBricks, roughness: 0.85 },
+  crate: { color: 0x7a5a42, draw: drawPlanks, roughness: 0.85 },
 };
 
 /** A fixed sequence of random-looking numbers, so the world looks the same every time. */
@@ -18,48 +23,100 @@ function scatter(seed: number): () => number {
   return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 }
 
-const grey = (light: number) => `hsl(0 0% ${light}%)`;
+const grey = (light: number, alpha = 1) => `hsl(232 6% ${light}% / ${alpha})`;
 
-function drawBricks(c: CanvasRenderingContext2D): void {
-  const random = scatter(11);
-  c.fillStyle = grey(62);
-  c.fillRect(0, 0, SIZE, SIZE);
-  for (let row = 0; row < 4; row++) {
-    for (let i = -1; i < 2; i++) {
-      c.fillStyle = grey(88 + random() * 11);
-      c.beginPath();
-      c.roundRect(i * 128 + (row % 2) * 64 + 3, row * 64 + 3, 122, 58, 9);
-      c.fill();
-    }
+/** Stains, chips and scratches over a finished texture. */
+function weather(c: CanvasRenderingContext2D, seed: number): void {
+  const random = scatter(seed);
+  for (let i = 0; i < 34; i++) {
+    const x = random() * SIZE, y = random() * SIZE, r = 20 + random() * 80;
+    const stain = c.createRadialGradient(x, y, 0, x, y, r);
+    stain.addColorStop(0, random() < 0.7 ? grey(8, 0.24) : grey(90, 0.1));
+    stain.addColorStop(1, grey(8, 0));
+    c.fillStyle = stain;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
   }
-}
-
-function drawGrass(c: CanvasRenderingContext2D): void {
-  const random = scatter(5);
-  c.fillStyle = grey(94);
-  c.fillRect(0, 0, SIZE, SIZE);
-  c.lineWidth = 3;
-  for (let i = 0; i < 46; i++) {
-    const x = 12 + random() * 232, y = 18 + random() * 226;
-    c.strokeStyle = grey(random() < 0.5 ? 78 : 100);
+  for (let i = 0; i < 2600; i++) {
+    c.fillStyle = random() < 0.6 ? grey(5, 0.22) : grey(95, 0.14);
+    c.fillRect(random() * SIZE, random() * SIZE, 1 + random() * 3, 1 + random() * 3);
+  }
+  c.strokeStyle = grey(6, 0.6);
+  for (let i = 0; i < 7; i++) {
+    let x = random() * SIZE, y = random() * SIZE;
     c.beginPath();
-    c.moveTo(x - 6, y - 10);
-    c.lineTo(x, y);
-    c.lineTo(x + 5, y - 13);
+    c.moveTo(x, y);
+    for (let j = 0; j < 5; j++) c.lineTo((x += (random() - 0.5) * 50), (y += random() * 30));
     c.stroke();
   }
 }
 
+/** A block with a lit top edge and a shaded bottom one. */
+function block(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, light: number): void {
+  c.fillStyle = grey(light);
+  c.beginPath();
+  c.roundRect(x, y, w, h, 9);
+  c.fill();
+  c.fillStyle = grey(light + 16, 0.7);
+  c.fillRect(x + 7, y + 1, w - 14, 3);
+  c.fillStyle = grey(light - 26, 0.7);
+  c.fillRect(x + 7, y + h - 5, w - 14, 4);
+}
+
+function drawBricks(c: CanvasRenderingContext2D): void {
+  const random = scatter(11);
+  c.fillStyle = grey(20);
+  c.fillRect(0, 0, SIZE, SIZE);
+  for (let row = 0; row < 6; row++) {
+    const height = SIZE / 6;
+    for (let i = -1; i < 3; i++) {
+      block(c, i * 171 + (row % 2) * 85 + 4, row * height + 4, 163, height - 8, 58 + random() * 24);
+    }
+  }
+  weather(c, 31);
+}
+
+function drawFlagstones(c: CanvasRenderingContext2D): void {
+  const random = scatter(5);
+  c.fillStyle = grey(16);
+  c.fillRect(0, 0, SIZE, SIZE);
+  for (const [x, y, w, h] of [[0, 0, 300, 200], [300, 0, 212, 300], [0, 200, 150, 312], [150, 200, 150, 160], [150, 360, 200, 152], [300, 300, 212, 60], [350, 360, 162, 152]] as const) {
+    block(c, x + 4, y + 4, w - 8, h - 8, 50 + random() * 22);
+  }
+  // Moss in the cracks.
+  for (let i = 0; i < 170; i++) {
+    c.fillStyle = `hsl(${165 + random() * 30} 32% ${18 + random() * 14}% / 0.4)`;
+    c.beginPath();
+    c.arc([300, 150, 350][i % 3]! + (random() - 0.5) * 26, random() * SIZE, 2 + random() * 8, 0, 7);
+    c.fill();
+  }
+  weather(c, 47);
+}
+
 function drawPlanks(c: CanvasRenderingContext2D): void {
   const random = scatter(23);
-  for (let i = 0; i < 4; i++) {
-    c.fillStyle = grey(84 + random() * 14);
-    c.fillRect(i * 64, 0, 64, SIZE);
-    c.fillStyle = grey(52);
-    c.fillRect(i * 64, 0, 4, SIZE);
-    c.fillStyle = grey(74);
-    for (let j = 0; j < 4; j++) c.fillRect(i * 64 + 12 + random() * 40, random() * 200, 3, 30 + random() * 50);
+  for (let i = 0; i < 6; i++) {
+    const x = (i * SIZE) / 6, w = SIZE / 6;
+    c.fillStyle = grey(56 + random() * 22);
+    c.fillRect(x, 0, w, SIZE);
+    for (let j = 0; j < 16; j++) {
+      c.fillStyle = grey(32, 0.4);
+      c.fillRect(x + random() * w, random() * SIZE, 2, 60 + random() * 160);
+    }
+    c.fillStyle = grey(10);
+    c.fillRect(x, 0, 6, SIZE);
   }
+  for (const y of [28, 440]) {
+    c.fillStyle = grey(30);
+    c.fillRect(0, y, SIZE, 44);
+    c.fillStyle = grey(56);
+    c.fillRect(0, y, SIZE, 4);
+    for (let x = 24; x < SIZE; x += 85) {
+      c.beginPath();
+      c.arc(x, y + 22, 7, 0, 7);
+      c.fill();
+    }
+  }
+  weather(c, 59);
 }
 
 function texture(draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
@@ -69,7 +126,7 @@ function texture(draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 4;
+  map.anisotropy = 8;
   return map;
 }
 
@@ -99,33 +156,56 @@ function solidGeometry(s: Solid): THREE.BufferGeometry {
   return geometry;
 }
 
-/** Everything in a room that never moves. */
-export function buildScenery(room: Room): THREE.Group {
+export interface Scenery {
+  group: THREE.Group;
+  /** Stirs the flames, the mist and the drifting lights. */
+  update(time: number, eye: THREE.Vector3): void;
+}
+
+/** Everything in a room that players cannot change. */
+export function buildScenery(room: Room): Scenery {
   const group = new THREE.Group();
   for (const style of Object.keys(STYLES) as SolidStyle[]) {
     const parts = room.solids.filter((s) => s.style === style).map(solidGeometry);
     if (!parts.length) continue;
-    const material = new THREE.MeshLambertMaterial({
-      color: STYLES[style].color,
-      map: texture(STYLES[style].draw),
-      polygonOffset: true, // keeps outlines crisp in front of the faces they sit on
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
-    });
-    group.add(new THREE.Mesh(mergeGeometries(parts), material));
+    const { color, draw, roughness } = STYLES[style];
+    const map = texture(draw);
+    const material = new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale: 2.2, roughness });
+    const mesh = new THREE.Mesh(mergeGeometries(parts), material);
+    mesh.receiveShadow = true;
+    mesh.castShadow = style !== 'floor';
+    group.add(mesh);
   }
-  const lines = room.solids.map((s) => new THREE.EdgesGeometry(solidGeometry(s)));
-  group.add(new THREE.LineSegments(mergeGeometries(lines), new THREE.LineBasicMaterial({ color: INK })));
+  // Edges catch a little moonlight, so ledges and ramps stay easy to read in the dark.
+  const raised = room.solids.filter((s) => s.style === 'platform' || s.style === 'crate');
+  const lines = raised.map((s) => new THREE.EdgesGeometry(solidGeometry(s)));
+  group.add(new THREE.LineSegments(mergeGeometries(lines), new THREE.LineBasicMaterial({ color: 0x8ea2ff, transparent: true, opacity: 0.32 })));
 
   const floor = room.solids.find((s) => s.style === 'floor')!;
   const top = Math.max(...room.solids.filter((s) => s.style === 'wall').map((s) => s.max.y));
-  group.add(battlements(floor, top), banners(floor, top), ...landscape(floor), sky());
-  return group;
+  const flames = braziers(floor, top);
+  const mist = lowMist(floor);
+  const motes = driftingLights(floor);
+  group.add(battlements(floor, top), banners(floor, top), ...landscape(floor), sky(), flames.group, mist.group, motes.points);
+  return {
+    group,
+    update(time, eye) {
+      flames.update(time);
+      mist.update(time, eye);
+      motes.update(time);
+    },
+  };
 }
 
+/** Broken, pointed stonework along the top of the walls. */
 function battlements(floor: Solid, top: number): THREE.Mesh {
-  const blocks: THREE.BufferGeometry[] = [];
-  const add = (x: number, z: number) => blocks.push(new THREE.BoxGeometry(1, 1, 1).translate(x, top + 0.5, z));
+  const random = scatter(91);
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (x: number, z: number) => {
+    const height = 0.7 + random() * 0.7;
+    parts.push(new THREE.BoxGeometry(1, height, 1).translate(x, top + height / 2, z));
+    if (random() < 0.55) parts.push(new THREE.ConeGeometry(0.62, 1.5, 4).rotateY(Math.PI / 4).translate(x, top + height + 0.75, z));
+  };
   for (let x = floor.min.x + 0.5; x < floor.max.x; x += 2) {
     add(x, floor.min.z + 0.5);
     add(x, floor.max.z - 0.5);
@@ -134,31 +214,39 @@ function battlements(floor: Solid, top: number): THREE.Mesh {
     add(floor.min.x + 0.5, z);
     add(floor.max.x - 0.5, z);
   }
-  return inked(mergeGeometries(blocks), STYLES.wall.color);
+  return carved(mergeGeometries(parts), 0x34374a);
 }
 
-/** Long cloth banners on the inside of each wall. */
-function banners(floor: Solid, top: number): THREE.Group {
-  const group = new THREE.Group();
-  const cloth = new THREE.Shape([
-    new THREE.Vector2(-0.8, 0), new THREE.Vector2(0.8, 0), new THREE.Vector2(0.8, -3),
-    new THREE.Vector2(0, -3.7), new THREE.Vector2(-0.8, -3),
-  ]);
-  const geometry = new THREE.ExtrudeGeometry(cloth, { depth: 0.05, bevelEnabled: false });
-  const inset = 1.02;
-  const sides = [
+/** The inside face of each wall: its middle, and the turn that faces the arena. */
+function wallFaces(floor: Solid, inset: number) {
+  return [
     { x: floor.min.x + inset, z: 0, turn: Math.PI / 2 },
     { x: floor.max.x - inset, z: 0, turn: -Math.PI / 2 },
     { x: 0, z: floor.min.z + inset, turn: 0 },
     { x: 0, z: floor.max.z - inset, turn: Math.PI },
   ];
-  sides.forEach(({ x, z, turn }, i) => {
+}
+
+/** Long, torn banners on the inside of each wall. */
+function banners(floor: Solid, top: number): THREE.Group {
+  const group = new THREE.Group();
+  const random = scatter(17);
+  wallFaces(floor, 1.03).forEach(({ x, z, turn }, i) => {
     for (const along of [-7, 7]) {
-      const banner = inked(geometry, PLAYER_COLOURS[i]!);
-      const pole = inked(new THREE.BoxGeometry(2, 0.12, 0.12), GOLD);
-      const diamond = inked(new THREE.OctahedronGeometry(0.4, 0).scale(1, 1.4, 0.1), GOLD);
-      diamond.position.set(0, -1.6, 0.06);
-      banner.add(pole, diamond);
+      const points = [new THREE.Vector2(-0.8, 0), new THREE.Vector2(0.8, 0)];
+      for (let j = 0; j <= 7; j++) points.push(new THREE.Vector2(0.8 - (j / 7) * 1.6, -3.1 - (j % 2 ? 0.75 : 0) - random() * 0.7));
+      const cloth = new THREE.Mesh(
+        new THREE.ShapeGeometry(new THREE.Shape(points)),
+        surface(i % 2 ? 0x33186a : 0x17247e, { doubleSided: true, roughness: 0.9, rim: 0.2 }),
+      );
+      cloth.receiveShadow = true;
+      const pole = carved(new THREE.BoxGeometry(2, 0.1, 0.1), GOLD, { metalness: 0.6 });
+      const diamond = carved(new THREE.OctahedronGeometry(0.34, 0).scale(0.8, 1.35, 0.12), GOLD, { metalness: 0.6 });
+      const gem = carved(new THREE.OctahedronGeometry(0.17, 0).scale(0.8, 1.35, 0.4), HERO.gem, { glow: 0.5 });
+      diamond.position.set(0, -1.5, 0.04);
+      gem.position.set(0, -1.5, 0.06);
+      const banner = new THREE.Group();
+      banner.add(cloth, pole, diamond, gem);
       const sideways = turn === 0 || turn === Math.PI;
       banner.position.set(x + (sideways ? along : 0), top - 0.7, z + (sideways ? 0 : along));
       banner.rotation.y = turn;
@@ -168,43 +256,193 @@ function banners(floor: Solid, top: number): THREE.Group {
   return group;
 }
 
-/** Pines and mountains beyond the walls. */
+/** Iron baskets of blue fire on the walls. */
+function braziers(floor: Solid, top: number) {
+  const group = new THREE.Group();
+  const flames: { light?: THREE.PointLight; glow: THREE.Sprite; tongue: THREE.Mesh; phase: number }[] = [];
+  const height = Math.min(top - 2, 5.4);
+  const reach = floor.max.x > 16 ? 13.5 : 3.5;
+  wallFaces(floor, 1.45).forEach(({ x, z, turn }, side) => {
+    for (const along of [-reach, reach]) {
+      const sideways = turn === 0 || turn === Math.PI;
+      const basket = carved(new THREE.CylinderGeometry(0.34, 0.14, 0.4, 6), 0x23222c, { metalness: 0.5 });
+      const bracket = carved(new THREE.BoxGeometry(0.1, 0.1, 0.5), 0x23222c, { metalness: 0.5 });
+      bracket.position.set(0, -0.12, -0.25);
+      const tongue = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.75, 7).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xc4d8ff, fog: false }));
+      const glow = glowSprite(FLAME, 3.4, 0.75);
+      glow.position.set(0, 0.45, 0.1);
+      const fire = new THREE.Group();
+      fire.add(basket, bracket, tongue, glow);
+      fire.position.set(x + (sideways ? along : 0), height, z + (sideways ? 0 : along));
+      fire.rotation.y = turn;
+      group.add(fire);
+      // Real lights are costly, so only one fire on each wall has one, on alternating ends.
+      let light: THREE.PointLight | undefined;
+      if ((along > 0) === (side % 2 > 0) === side < 2) {
+        light = new THREE.PointLight(FLAME, 1, 24, 1.5);
+        light.position.set(0, 0.8, 0.9);
+        fire.add(light);
+      }
+      flames.push({ light, glow, tongue, phase: flames.length * 1.7 });
+    }
+  });
+  return {
+    group,
+    update(time: number) {
+      for (const { light, glow, tongue, phase } of flames) {
+        const flicker = 1 + Math.sin(time * 11 + phase) * 0.1 + Math.sin(time * 17.3 + phase * 2) * 0.07;
+        if (light) light.intensity = 38 * flicker;
+        glow.scale.setScalar(3.4 * flicker);
+        tongue.scale.set(1, 0.8 + (flicker - 0.8) * 1.4, 1);
+        tongue.rotation.y = time * 3 + phase;
+      }
+    },
+  };
+}
+
+/** Slow banks of mist lying on the ground. */
+function lowMist(floor: Solid) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d')!;
+  const random = scatter(63);
+  for (let i = 0; i < 46; i++) {
+    const angle = random() * 7, far = random() * 36;
+    const x = 64 + Math.cos(angle) * far, y = 64 + Math.sin(angle) * far, r = 10 + random() * 16;
+    const puff = c.createRadialGradient(x, y, 0, x, y, r);
+    puff.addColorStop(0, 'rgb(255 255 255 / 0.16)');
+    puff.addColorStop(1, 'rgb(255 255 255 / 0)');
+    c.fillStyle = puff;
+    c.fillRect(0, 0, 128, 128);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  const group = new THREE.Group();
+  const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const edge = floor.max.x - 1;
+  const banks = Array.from({ length: 22 }, (_, i) => {
+    const material = new THREE.MeshBasicMaterial({ map, color: i % 3 ? 0x4a5bb8 : 0x6a48b0, transparent: true, depthWrite: false, opacity: 0.3 });
+    const bank = new THREE.Mesh(geometry, material);
+    bank.scale.setScalar(9 + random() * 9);
+    bank.rotation.y = random() * 7;
+    group.add(bank);
+    return { bank, material, x: (random() * 2 - 1) * edge, z: (random() * 2 - 1) * edge, y: 0.12 + (i % 6) * 0.09, phase: random() * 7 };
+  });
+  return {
+    group,
+    update(time: number, eye: THREE.Vector3) {
+      for (const { bank, material, x, z, y, phase } of banks) {
+        bank.position.set(x + Math.sin(time * 0.07 + phase) * 3, y, z + Math.cos(time * 0.05 + phase) * 3);
+        // A flat sheet seen from its own height would show as a line, so thin it out there.
+        material.opacity = 0.3 * Math.min(1, Math.abs(eye.y - y) * 0.9);
+      }
+    },
+  };
+}
+
+/** Small lights rising through the air, blue and violet. */
+function driftingLights(floor: Solid) {
+  const random = scatter(29);
+  const edge = floor.max.x - 1;
+  const base = Array.from({ length: MOTES }, () => ({
+    x: (random() * 2 - 1) * edge, y: random() * 8, z: (random() * 2 - 1) * edge, speed: 0.12 + random() * 0.3, phase: random() * 7,
+  }));
+  const geometry = new THREE.BufferGeometry();
+  const position = new THREE.Float32BufferAttribute(new Float32Array(MOTES * 3), 3);
+  const colors: number[] = [];
+  for (let i = 0; i < MOTES; i++) colors.push(...new THREE.Color(i % 3 ? 0x6f9bff : 0xa06bff).toArray());
+  geometry.setAttribute('position', position);
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const dot = glowSprite(0xffffff, 1).material.map;
+  const points = new THREE.Points(geometry, new THREE.PointsMaterial({
+    map: dot, size: 0.09, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  points.frustumCulled = false;
+  return {
+    points,
+    update(time: number) {
+      base.forEach((m, i) => {
+        position.setXYZ(i, m.x + Math.sin(time * 0.4 + m.phase) * 0.7, (m.y + time * m.speed) % 8, m.z + Math.cos(time * 0.3 + m.phase) * 0.7);
+      });
+      position.needsUpdate = true;
+    },
+  };
+}
+
+/** Bare trees, ruined spires and mountains beyond the walls. */
 function landscape(floor: Solid): THREE.Mesh[] {
   const random = scatter(77);
   const edge = Math.max(floor.max.x, floor.max.z);
-  const pines: THREE.BufferGeometry[] = [], trunks: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 34; i++) {
-    const angle = (i / 34) * Math.PI * 2 + random() * 0.1;
-    const far = edge * 1.45 + 4 + random() * 9;
-    const x = Math.cos(angle) * far, z = Math.sin(angle) * far, height = 11 + random() * 8;
-    trunks.push(new THREE.CylinderGeometry(0.4, 0.5, height * 0.5, 5).translate(x, height * 0.25, z));
-    for (let tier = 0; tier < 3; tier++) {
-      const cone = new THREE.ConeGeometry(3 - tier * 0.7, height * 0.42, 7);
-      pines.push(cone.translate(x, height * (0.45 + tier * 0.2), z));
+  const wood: THREE.BufferGeometry[] = [], spires: THREE.BufferGeometry[] = [], peaks: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const branch = (from: THREE.Vector3, dir: THREE.Vector3, length: number, width: number, depth: number) => {
+    const turn = new THREE.Quaternion().setFromUnitVectors(up, dir);
+    wood.push(new THREE.CylinderGeometry(width * 0.6, width, length, 5).translate(0, length / 2, 0).applyQuaternion(turn).translate(from.x, from.y, from.z));
+    if (!depth) return;
+    const end = from.clone().addScaledVector(dir, length * 0.96);
+    for (let i = 0; i < 3; i++) {
+      const bend = new THREE.Vector3(random() - 0.5, random() * 0.35, random() - 0.5).multiplyScalar(1.9);
+      branch(end, dir.clone().add(bend).normalize(), length * (0.55 + random() * 0.25), width * 0.58, depth - 1);
     }
+  };
+  for (let i = 0; i < 22; i++) {
+    const angle = (i / 22) * Math.PI * 2 + random() * 0.2;
+    const far = edge * 1.42 + 3 + random() * 7;
+    branch(new THREE.Vector3(Math.cos(angle) * far, 0, Math.sin(angle) * far), new THREE.Vector3((random() - 0.5) * 0.3, 1, (random() - 0.5) * 0.3).normalize(), 6 + random() * 3.5, 0.55, 3);
   }
-  const peaks: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 13; i++) {
-    const angle = (i / 13) * Math.PI * 2 + random() * 0.3;
-    const height = 26 + random() * 30;
-    peaks.push(
-      new THREE.ConeGeometry(height * 0.75, height, 5).rotateY(random() * 3).translate(Math.cos(angle) * 115, height / 2 - 3, Math.sin(angle) * 115),
+  for (let i = 0; i < 9; i++) {
+    const angle = (i / 9) * Math.PI * 2 + random() * 0.4;
+    const far = edge + 34 + random() * 22;
+    const x = Math.cos(angle) * far, z = Math.sin(angle) * far, height = 22 + random() * 22, width = 3 + random() * 2;
+    spires.push(
+      new THREE.CylinderGeometry(width * 0.8, width, height, 8).translate(x, height / 2, z),
+      new THREE.ConeGeometry(width * 1.05, height * 0.6, 8).translate(x, height * 1.3, z),
+      new THREE.CylinderGeometry(width * 0.35, width * 0.4, height * 0.75, 6).translate(x + width * 1.2, height * 0.375, z),
+      new THREE.ConeGeometry(width * 0.5, height * 0.35, 6).translate(x + width * 1.2, height * 0.92, z),
     );
   }
-  return [inked(mergeGeometries(pines), 0x3f7a5a), inked(mergeGeometries(trunks), LEATHER), inked(mergeGeometries(peaks), 0x9a83b5, 0x7a659a)];
+  for (let i = 0; i < 15; i++) {
+    const angle = (i / 15) * Math.PI * 2 + random() * 0.3;
+    const height = 34 + random() * 40;
+    peaks.push(new THREE.ConeGeometry(height * 0.6, height, 5).rotateY(random() * 3).translate(Math.cos(angle) * 125, height / 2 - 3, Math.sin(angle) * 125));
+  }
+  // These are far beyond the reach of the shadows and mostly a silhouette.
+  const far = (parts: THREE.BufferGeometry[], color: number) => new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ color, flatShading: true }));
+  return [far(wood, LEATHER), far(spires, STONE), far(peaks, 0x3a3f66)];
 }
 
-/** Late afternoon: gold at the horizon, blue above. */
-function sky(): THREE.Mesh {
-  const geometry = new THREE.SphereGeometry(180, 24, 16);
+/** Night sky: violet at the horizon, almost black above, with a large moon. */
+function sky(): THREE.Group {
+  const group = new THREE.Group();
+  const geometry = new THREE.SphereGeometry(180, 32, 24);
   const pos = geometry.getAttribute('position');
   const colors: number[] = [];
-  const low = new THREE.Color(0xffd79a), middle = new THREE.Color(0xf3b7a6), high = new THREE.Color(0x6f9fd8);
+  const low = new THREE.Color(NIGHT.mist), middle = new THREE.Color(0x19163c), high = new THREE.Color(NIGHT.high);
   for (let i = 0; i < pos.count; i++) {
-    const up = Math.max(0, pos.getY(i) / 180);
-    const color = up < 0.25 ? low.clone().lerp(middle, up * 4) : middle.clone().lerp(high, Math.min(1, (up - 0.25) * 2.2));
+    const height = Math.max(0, pos.getY(i) / 180);
+    const color = height < 0.2 ? low.clone().lerp(middle, height * 5) : middle.clone().lerp(high, Math.min(1, (height - 0.2) * 1.8));
     colors.push(color.r, color.g, color.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
+  group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false })));
+
+  const random = scatter(101);
+  const stars: number[] = [];
+  for (let i = 0; i < 500; i++) {
+    const angle = random() * Math.PI * 2, height = 0.16 + random() * 0.84, flat = Math.sqrt(1 - height * height);
+    stars.push(Math.cos(angle) * flat * 172, height * 172, Math.sin(angle) * flat * 172);
+  }
+  const dots = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(stars, 3));
+  group.add(new THREE.Points(dots, new THREE.PointsMaterial({ color: 0xaebcff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.7, fog: false })));
+
+  const moon = new THREE.Mesh(new THREE.CircleGeometry(9.5, 48), new THREE.MeshBasicMaterial({ color: 0xdfe6ff, fog: false }));
+  moon.position.copy(MOON).setLength(165);
+  moon.lookAt(0, 0, 0);
+  const halo = glowSprite(0x4a5cd0, 62, 0.5);
+  halo.position.copy(MOON).setLength(112);
+  group.add(moon, halo);
+  return group;
 }
+
+/** The direction of the moon, which is also where the main light comes from. */
+export const MOON = new THREE.Vector3(9, 11, -13);

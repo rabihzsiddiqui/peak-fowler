@@ -3,6 +3,7 @@ import { aimSlowdown } from './input/aimHelp';
 import { Controls } from './input/controls';
 import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
+import { DebugCamera } from './render/debugCamera';
 import { View } from './render/view';
 import { CHOICES, loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
@@ -17,7 +18,8 @@ const RESULT_DELAY = 1.5; // seconds to take in the final blow before the result
 const canvas = $<HTMLCanvasElement>('view');
 const settings = loadSettings();
 const controls = new Controls(settings);
-const view = new View(canvas);
+const debugCamera = new DebugCamera();
+const view = new View(canvas, debugCamera);
 const sound = new Sound();
 const hud = new Hud();
 
@@ -46,7 +48,7 @@ function newGame(): void {
 let playing = false;
 let touching = matchMedia('(pointer: coarse)').matches;
 const touch = setupTouch($('touch'), controls);
-const desktop = setupDesktop(canvas, controls, () => playing);
+const desktop = setupDesktop(canvas, controls, debugCamera, () => playing);
 
 // Laptops with touchscreens can switch at any time.
 const useTouch = (on: boolean) => {
@@ -159,6 +161,7 @@ function frame(now: number): void {
     if (game.match?.over && (overFor += dt) > RESULT_DELAY) pause();
   }
   view.render(game, previous, behind / TICK, controls.yaw, controls.pitch, dt, playing);
+  $('crosshair').hidden = debugCamera.on;
   hud.update(game, controls.yaw, view.fps, playing ? dt : 0);
   requestAnimationFrame(frame);
 }
@@ -168,5 +171,5 @@ requestAnimationFrame(frame);
 
 // Lets browser tests read the state. Not part of the built game.
 if (import.meta.env.DEV) {
-  Object.assign(window, { peakFowler: { get game() { return game; }, controls } });
+  Object.assign(window, { peakFowler: { get game() { return game; }, controls, debugCamera } });
 }

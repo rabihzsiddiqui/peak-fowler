@@ -1,6 +1,6 @@
 # Peak Fowler
 
-A first-person arena game for the browser, set in a fantasy world. You cast spells with your bare hand, each with its own gesture, and turn into an animal to move in ways a hunter can't. You fight bots for now, with online play to come later.
+A first-person arena game for the browser, set in a dark fantasy world. You cast spells with your bare hand, each with its own gesture, and turn into an animal to move in ways a hunter can't. You fight bots for now, with online play to come later.
 
 The desktop version comes first. Basic touch controls work, and get proper attention later.
 
@@ -21,11 +21,12 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | --- | --- | --- |
 | Move | W A S D | Drag on the left half |
 | Aim | Mouse | Drag on the right half, or on a button |
-| Cast, or attack as an animal | Left button | Cast |
-| Charge Bolt | Hold the right button, let go to cast | |
+| Cast Bolt | Tap the left button. Hold to charge, let go to cast | Cast, tapped or held |
+| Other spells, or attack as an animal | Left button | Cast |
 | Animal form | Shift or F | Form |
 | Switch spell | 1, 2, 3 or the wheel | Spell |
 | Jump, twice to go higher | Space | Jump |
+| See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | |
 
 ## Layout
 
@@ -33,4 +34,8 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
     - `room.ts` has the arena layouts. Bots work out their own routes from them.
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
-- `src/render` draws the game with Three.js. The hand gestures are in `arm.ts`.
+- `src/render` draws the game with Three.js.
+    - `hero.ts` has the main character and her bird form, with their colours in `palette.ts`.
+    - `arm.ts` has the first-person hand and its gestures.
+    - `props.ts` has the opponents, which are stand-ins for now, and the pickups.
+    - `scenery.ts` has the arena's surfaces, lights and sky.
