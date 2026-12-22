@@ -155,7 +155,7 @@ export function buildHair(): THREE.Mesh {
     add(2.27, 2.3, -0.092, 0.25, 0.001, { shade: 0.7 });
     add(2.72, 2.8, -0.086, 0.26, 0.001, { shade: 0.7 });
     // On top: a broad lock framing the face down to a long point, then shorter ones towards the nape.
-    add(0.9, 0.6, -0.142, 0.35, 0.0065, { fullest: 0.5 });
+    add(0.82, 0.6, -0.142, 0.36, 0.0065, { fullest: 0.5 });
     add(1.3, 1.12, -0.122, 0.28, 0.0045, { flick: 0.002, shade: 0.94 });
     add(1.68, 1.6, -0.106, 0.28, 0.0055, { flick: 0.003 });
     add(2.08, 2.1, -0.096, 0.28, 0.004, { flick: 0.002, shade: 0.93 });
@@ -171,12 +171,12 @@ export function buildHair(): THREE.Mesh {
       spike([[x(0.056), 0.02, 0.028], [x(0.086), 0.004, 0.056], [x(0.12), -0.02, 0.07], [x(0.152), -0.046, 0.08]], 0.036, 0.94),
     );
   }
-  parts.push(lock({ from: 0, to: 0, tip: 0.002, width: TEMPLE + 0.02, lift: 0.0085, fullest: 0.62, crease: true }));
+  parts.push(lock({ from: 0, to: 0, tip: 0.002, width: TEMPLE + 0.02, lift: 0.0085, fullest: 0.7, crease: true }));
 
   const [map, relief] = strandTextures();
-  const material = surface(0xffffff, { map, roughness: 0.48, rim: 0.2, doubleSided: true });
+  const material = surface(0xffffff, { map, roughness: 0.62, rim: 0.2, doubleSided: true });
   material.vertexColors = true;
   material.bumpMap = relief;
-  material.bumpScale = 0.6;
+  material.bumpScale = 0.4;
   return shaded(new THREE.Mesh(mergeGeometries(parts), material));
 }

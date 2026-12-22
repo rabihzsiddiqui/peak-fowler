@@ -21,6 +21,9 @@ const SIZE = 0.972;
 /** From the head sheet: chin to eyes, eyes to the top of the skull, half the distance between the eyes, and depth. */
 const FACE = { eyes: 0.094, skull: 0.116, apart: 0.0345, deep: 1 };
 
+/** The same sliders for the left and right side. */
+const both = (folder, sliders) => Object.fromEntries(['l', 'r'].flatMap((side) => Object.entries(sliders).map(([name, amount]) => [`${folder}/${side}-${name}`, amount])));
+
 /** MakeHuman's own shape sliders, and how far each one is pushed. */
 const SHAPE = {
   'macrodetails/caucasian-female-young': 0.6,
@@ -29,16 +32,14 @@ const SHAPE = {
   'macrodetails/universal-female-young-averagemuscle-minweight': 0.55,
   'macrodetails/proportions/female-young-averagemuscle-averageweight-idealproportions': 0.45,
   'macrodetails/proportions/female-young-averagemuscle-minweight-idealproportions': 0.55,
-  // A stylised face: large eyes, a small nose and mouth, and a pointed chin.
-  'eyes/l-eye-scale-incr': 1, 'eyes/r-eye-scale-incr': 1,
-  'eyes/l-eye-height1-decr': 0.1, 'eyes/r-eye-height1-decr': 0.1, 'eyes/l-eye-height2-incr': 0.05, 'eyes/r-eye-height2-incr': 0.05, 'eyes/l-eye-height3-incr': 0.05, 'eyes/r-eye-height3-incr': 0.05,
-  'eyes/l-eye-corner2-up': 0.5, 'eyes/r-eye-corner2-up': 0.5,
-  'eyes/l-eye-bag-decr': 1, 'eyes/r-eye-bag-decr': 1,
-  'nose/nose-scale-horiz-decr': 0.8, 'nose/nose-volume-decr': 0.6, 'nose/nose-point-width-decr': 0.7,
-  'nose/nose-hump-decr': 0.7, 'nose/nose-width1-decr': 0.5, 'nose/nose-width2-decr': 0.6, 'nose/nose-width3-decr': 0.6, 'nose/nose-flaring-decr': 0.6,
-  'mouth/mouth-scale-horiz-decr': 1, 'mouth/mouth-scale-depth-decr': 0.5, 'mouth/mouth-scale-vert-decr': 0.3, 'mouth/mouth-upperlip-volume-incr': 0.4, 'mouth/mouth-lowerlip-volume-incr': 0.1,
-  'chin/chin-width-decr': 0.7, 'chin/chin-triangle': 0.5, 'chin/chin-prominent-decr': 0.2, 'chin/chin-bones-decr': 0.3,
-  'head/head-age-decr': 0.8, 'cheek/l-cheek-volume-incr': 0.5, 'cheek/r-cheek-volume-incr': 0.5,
+  // A stylised face: large eyes under heavy lids, a small nose and mouth, and a soft narrow chin.
+  ...both('eyes', { 'eye-scale-incr': 1.5, 'eye-height1-decr': 0.35, 'eye-height2-decr': 0.45, 'eye-height3-decr': 0.25, 'eye-corner2-up': 0.9, 'eye-bag-decr': 1 }),
+  'nose/nose-scale-horiz-decr': 0.8, 'nose/nose-volume-decr': 0.7, 'nose/nose-point-width-decr': 0.7,
+  'nose/nose-hump-decr': 0.7, 'nose/nose-width1-decr': 0.5, 'nose/nose-width2-decr': 0.6, 'nose/nose-width3-decr': 0.8, 'nose/nose-flaring-decr': 0.8, 'nose/nose-nostrils-width-decr': 0.2, 'nose/nose-scale-vert-decr': 0.2,
+  'mouth/mouth-scale-horiz-decr': 1.3, 'mouth/mouth-scale-depth-decr': 0.9, 'mouth/mouth-scale-vert-decr': 0.8, 'mouth/mouth-trans-down': 0.15, 'mouth/mouth-angles-up': 0.1,
+  'chin/chin-width-decr': 0.35, 'chin/chin-triangle': 0.1, 'chin/chin-prominent-decr': 0.2, 'chin/chin-bones-decr': 0.4,
+  'head/head-age-decr': 0.8,
+  ...both('cheek', { 'cheek-volume-incr': 0.6 }),
 };
 
 // ---- Read the base mesh ----
