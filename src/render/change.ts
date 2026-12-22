@@ -55,7 +55,7 @@ export interface Path {
 /** How high the middle of each hunter and animal is when standing. */
 const MIDDLE: Record<HunterId, { hunter: number; animal: number }> = {
   kestrel: { hunter: 0.98, animal: 0.42 },
-  tusk: { hunter: 0.95, animal: 0.6 },
+  tusk: { hunter: 0.95, animal: 0.55 },
 };
 
 export function pathOf(hunter: HunterId, { amount: t, air }: Change): Path {
@@ -77,7 +77,7 @@ export function pathOf(hunter: HunterId, { amount: t, air }: Change): Path {
     height: lerp(from, to, ease(t, 0.28, 0.6)) + swell(t, 0.05, 0.5) * lerp(0.3, 0.45, air),
     pitch: 0.4 * swell(t, 0, 0.36) * (1 - air) - (Math.PI / 2) * ease(t, 0.24, 0.54) - air * Math.PI * 2 * ease(t, 0.06, 0.92),
     roll: 0,
-    size: 1,
+    size: lerp(1, 0.86, ease(t, 0.25, 0.54)),
     shine,
   };
 }

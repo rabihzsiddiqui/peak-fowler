@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import bodyData from '../assets/body/body.bin?inline';
 
-// The main character's body: bare skin and the bodice over it, sharing one skeleton. Made by
-// tools/bake-body.mjs. At rest she faces -z with her feet on the ground and her arms half lowered.
+// A character's body: meshes that share one skeleton, made by the tools/bake-*.mjs scripts. At rest a hunter
+// faces -z with their feet on the ground and their arms half lowered.
 
 interface BoneData {
   name: string;
@@ -13,32 +12,42 @@ interface BoneData {
 
 interface Header {
   scale: number;
-  eyes: [number, number, number][];
   bones: BoneData[];
+  parts: { name: string; vertices: number; indices: number; pictured: boolean; coloured: boolean }[];
+}
+
+/** The main character's measurements, for fitting her clothes. */
+interface Measures {
+  eyes: [number, number, number][];
   /** Distance from the middle of the torso to its surface, by height and then by direction. */
   torso: { bottom: number; top: number; rows: number; columns: number; middles: number[]; radii: number[][] };
   /** The underside of each heel. */
   heels: [number, number, number][];
   head: { chin: number; eyes: number; crown: number; front: number; back: number; half: number; mouth: number };
-  parts: { name: PartName; vertices: number; indices: number; pictured: boolean }[];
 }
 
-type PartName = 'skin' | 'head' | 'eyes' | 'lashes' | 'bodice' | 'piping' | 'shoes' | 'straps';
+interface Model {
+  header: Header & Measures;
+  parts: Map<string, THREE.BufferGeometry>;
+}
 
-let model: { header: Header; parts: Map<PartName, THREE.BufferGeometry> } | undefined;
+const models = new Map<string, Model>();
 
-function read() {
-  const bytes = Uint8Array.from(atob(bodyData.slice(bodyData.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
+/** Unpacks a model file, given as a data address. Each file is read once. */
+function read(data: string): Model {
+  const known = models.get(data);
+  if (known) return known;
+  const bytes = Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
   const textLength = new DataView(bytes).getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, textLength))) as Header;
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, textLength))) as Model['header'];
   let offset = 4 + textLength;
   const next = <T extends THREE.TypedArray>(type: new (buffer: ArrayBuffer, offset: number, length: number) => T, length: number): T => {
     const array = new type(bytes, offset, length);
     offset += Math.ceil(array.byteLength / 4) * 4;
     return array;
   };
-  const parts = new Map<PartName, THREE.BufferGeometry>();
-  for (const { name, vertices: n, indices, pictured } of header.parts) {
+  const parts: Model['parts'] = new Map();
+  for (const { name, vertices: n, indices, pictured, coloured } of header.parts) {
     const packed = next(Int16Array, n * 4);
     const position = new Float32Array(n * 3);
     for (let i = 0; i < n * 3; i++) position[i] = packed[Math.floor(i / 3) * 4 + (i % 3)]! * header.scale;
@@ -48,11 +57,21 @@ function read() {
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(next(Uint8Array, n * 4), 4));
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(next(Uint8Array, n * 4), 4, true));
     if (pictured) geometry.setAttribute('uv', new THREE.BufferAttribute(next(Uint16Array, n * 2), 2, true));
+    if (coloured) {
+      // Stored as they look on a screen, and turned into amounts of light here.
+      const packed = next(Uint8Array, n * 4), color = new Float32Array(n * 3);
+      for (let i = 0; i < n * 3; i++) color[i] = LIGHT[packed[Math.floor(i / 3) * 4 + (i % 3)]!]!;
+      geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    }
     geometry.setIndex(new THREE.BufferAttribute(n > 65535 ? next(Uint32Array, indices) : next(Uint16Array, indices), 1));
     parts.set(name, geometry);
   }
-  return { header, parts };
+  const model = { header, parts };
+  models.set(data, model);
+  return model;
 }
+
+const LIGHT = Array.from({ length: 256 }, (_, i) => new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r);
 
 export class Body {
   /** Bones by name. None is turned at rest, so every rotation is measured in her own space. */
@@ -60,9 +79,11 @@ export class Body {
   /** Where each bone starts and ends at rest. */
   readonly rest = new Map<string, { start: THREE.Vector3; end: THREE.Vector3 }>();
   private skeleton: THREE.Skeleton;
+  private model: Model;
 
-  constructor(readonly root: THREE.Object3D) {
-    const { header } = (model ??= read());
+  constructor(readonly root: THREE.Object3D, data: string) {
+    this.model = read(data);
+    const { header } = this.model;
     const list = header.bones.map(({ name, parent, position, end }) => {
       const bone = new THREE.Bone();
       const start = new THREE.Vector3(...position);
@@ -77,15 +98,20 @@ export class Body {
     this.skeleton = new THREE.Skeleton(list, header.bones.map(({ position }) => new THREE.Matrix4().makeTranslation(...position).invert()));
   }
 
+  /** Anything else the model's file says about it. */
+  get facts(): unknown {
+    return this.model.header;
+  }
+
   /** Measurements for fitting things to her. */
-  get size(): Pick<Header, 'heels' | 'head' | 'eyes'> & { torsoTop: number; torsoBottom: number } {
-    const { heels, head, eyes, torso } = model!.header;
+  get size(): Pick<Measures, 'heels' | 'head' | 'eyes'> & { torsoTop: number; torsoBottom: number } {
+    const { heels, head, eyes, torso } = this.model.header;
     return { heels, head, eyes, torsoTop: torso.top, torsoBottom: torso.bottom };
   }
 
   /** Distance from the middle of her torso to its surface. Angle 0 is the front, positive is her right. */
   girth(angle: number, y: number): number {
-    const { bottom, top, rows, columns, radii } = model!.header.torso;
+    const { bottom, top, rows, columns, radii } = this.model.header.torso;
     const row = THREE.MathUtils.clamp((y - bottom) / (top - bottom), 0, 1) * (rows - 1);
     const column = ((((angle / (Math.PI * 2)) % 1) + 1) % 1) * columns;
     const r = Math.min(rows - 2, Math.floor(row)), c = Math.floor(column);
@@ -96,7 +122,7 @@ export class Body {
 
   /** A point on the torso, raised by lift. */
   onTorso(angle: number, y: number, lift: number, out: THREE.Vector3): THREE.Vector3 {
-    const { bottom, top, rows, middles } = model!.header.torso;
+    const { bottom, top, rows, middles } = this.model.header.torso;
     const row = Math.round(THREE.MathUtils.clamp((y - bottom) / (top - bottom), 0, 1) * (rows - 1));
     const reach = this.girth(angle, y) + lift;
     return out.set(Math.sin(angle) * reach, y, middles[row]! - Math.cos(angle) * reach);
@@ -110,8 +136,8 @@ export class Body {
     return group;
   }
 
-  geometry(name: PartName): THREE.BufferGeometry {
-    return model!.parts.get(name)!;
+  geometry(name: string): THREE.BufferGeometry {
+    return this.model.parts.get(name)!;
   }
 
   /** Makes a mesh that bends with her. Its geometry needs bone weights. */

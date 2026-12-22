@@ -3,7 +3,7 @@ import handData from '../assets/hand/hand.bin?inline';
 import reliefPicture from '../assets/hand/relief.webp?inline';
 import skinPicture from '../assets/hand/skin.webp?inline';
 import { shaded, surface } from './palette';
-import { grid } from './shape';
+import { grid, strand } from './shape';
 
 // A detailed right hand with bones, made by tools/bake-hand.mjs. With no rotation it lies palm down,
 // fingers along -z, with the wrist at the origin.
@@ -101,7 +101,8 @@ export class Hand {
   readonly restWorld: THREE.Matrix4[];
   private rest: THREE.Quaternion[];
 
-  constructor(tint: number, nailColor: number) {
+  /** `brute` makes the hand thick and heavy, with claws in place of nails. */
+  constructor(tint: number, nailColor: number, brute = false) {
     if (!model) throw new Error('Call loadHand first');
     const { bones, skin, nails, color, relief } = model;
     const world = bones.map((b) => new THREE.Matrix4().compose(new THREE.Vector3(...b.position), new THREE.Quaternion(...b.rotation), new THREE.Vector3(1, 1, 1)));
@@ -119,7 +120,7 @@ export class Hand {
     const material = surface(tint, { map: color, roughness: 0.52, rim: 0.35 });
     material.bumpMap = relief;
     material.bumpScale = 1.6;
-    const mesh = (this.skin = shaded(new THREE.SkinnedMesh(skin, material)));
+    const mesh = (this.skin = shaded(new THREE.SkinnedMesh(brute ? thicken(skin) : skin, material)));
     mesh.frustumCulled = false;
     this.root.updateMatrixWorld(true);
     // The forearm comes last in the model's list of bones.
@@ -127,7 +128,9 @@ export class Hand {
     this.root.add(mesh);
 
     const polish = surface(nailColor, { roughness: 0.16, rim: 0.3, doubleSided: true });
-    for (const { bone, geometry } of nails) this.bones[bone]!.add(shaded(new THREE.Mesh(geometry, polish)));
+    for (const { bone, geometry } of nails) {
+      this.bones[bone]!.add(shaded(new THREE.Mesh(brute ? claw(bones[bone]!.length!, bone === 3) : geometry, polish)));
+    }
     this.tip.position.z = -bones[6]!.length! - 0.003;
     this.bones[6]!.add(this.tip);
   }
@@ -166,6 +169,26 @@ export class Hand {
       this.bones[i]!.quaternion.copy(this.rest[i]!).multiply(EXTRA.setFromEuler(TURN));
     }
   }
+}
+
+/** The same skin with more flesh under it, most of all on the fingers. The wrist stays the size of its cuff. */
+function thicken(skin: THREE.BufferGeometry): THREE.BufferGeometry {
+  const heavy = skin.clone();
+  const position = heavy.getAttribute('position'), normal = heavy.getAttribute('normal');
+  for (let i = 0; i < position.count; i++) {
+    const by = 0.0052 * THREE.MathUtils.smoothstep(-position.getZ(i), -0.02, 0.09);
+    position.setXYZ(i, position.getX(i) + normal.getX(i) * by, position.getY(i) + normal.getY(i) * by, position.getZ(i) + normal.getZ(i) * by);
+  }
+  return heavy;
+}
+
+/** A claw that wraps the end of a finger and hooks down towards the palm. */
+function claw(length: number, thumb: boolean): THREE.BufferGeometry {
+  const size = thumb ? 1.15 : 1, end = -length;
+  return strand(
+    [[0, 0.004, end + 0.012], [0, 0.0062, end - 0.004], [0, 0.002, end - 0.017], [0, -0.0085, end - 0.0275]],
+    0.0082 * size, 0.0068 * size, [1, 0, 0], 0.3, 0.8,
+  );
 }
 
 const TURN = new THREE.Euler();

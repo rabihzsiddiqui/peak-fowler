@@ -4,8 +4,8 @@ import type { Player } from '../sim/game';
 import { openHand } from './figure';
 import { Hand } from './hand';
 import { HandChain } from './jewellery';
-import { glowSprite, GOLD, LEATHER, PLAYER_COLOURS, shaded, SKIN, SPELL_COLOURS, surface } from './palette';
-import { body, type Slice } from './shape';
+import { BRUTE, glowSprite, LEATHER, shaded, SKIN, SPELL_COLOURS, surface } from './palette';
+import { grid } from './shape';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
 // moves every joint from one gesture to the next.
@@ -87,11 +87,8 @@ const CHARGED: Gesture = {
 /** The same hand serves both hunters. Tusk's is heavier and darker. */
 const HANDS: Record<HunterId, { size: number; tint: number; nail: number }> = {
   kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6 },
-  tusk: { size: 1.2, tint: 0xb07a58, nail: 0x4b382c },
+  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a },
 };
-
-/** A body shape laid along -z, with its first number as the distance forward. */
-const along = (slices: Slice[], around = 20) => body(slices, around).rotateX(-Math.PI / 2);
 
 export class CastingArm {
   readonly group = new THREE.Group();
@@ -111,7 +108,7 @@ export class CastingArm {
 
   constructor(hunter: HunterId) {
     const { size, tint, nail } = HANDS[hunter];
-    this.hand = new Hand(tint, nail);
+    this.hand = new Hand(tint, nail, hunter === 'tusk');
     this.group.add(this.hand.root);
     this.group.scale.setScalar(size);
 
@@ -129,12 +126,27 @@ export class CastingArm {
     this.hand.palm.add(this.magic);
   }
 
+  /** Leather wound around the forearm in overlapping turns, with a gold band. */
   private dressTusk(add: (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => THREE.Mesh): void {
-    const leather = surface(LEATHER, { roughness: 0.8 });
-    const gold = surface(GOLD, { metalness: 0.7, roughness: 0.4 });
-    add(this.hand.root, along([[-0.2, 0.05, 0.046], [-0.12, 0.043, 0.039], [-0.03, 0.033, 0.028]]), leather);
-    for (const z of [0.04, 0.1, 0.16]) add(this.hand.root, new THREE.TorusGeometry(0.036 + z * 0.075, 0.004, 6, 24).scale(1, 0.9, 1), gold).position.z = z;
-    add(this.hand.root, along([[-0.5, 0.1, 0.1], [-0.3, 0.075, 0.07], [-0.2, 0.056, 0.052]]), surface(PLAYER_COLOURS[0]!));
+    const { lerp, smoothstep } = THREE.MathUtils;
+    const from = 0.012, to = 0.4, turns = 15;
+    const radius = (z: number) => 0.037 + 0.05 * smoothstep(z, 0.02, 0.3);
+    const wraps = grid(48, 120, (u, v, out) => {
+      const angle = -u * Math.PI * 2, z = lerp(from, to, v);
+      const wind = v * turns + 0.32 * Math.sin(angle + 0.8) + 0.08 * Math.sin(angle * 2 + v * 9);
+      const layer = wind - Math.floor(wind);
+      // Each turn starts thin and ends in a raised edge that covers the next. The first one tucks in at the wrist.
+      const reach = radius(z) + 0.0085 * layer ** 1.4 * (layer > 0.93 ? (1 - layer) / 0.07 : 1) - 0.008 * (1 - smoothstep(v, 0, 0.02));
+      out.set(Math.cos(angle) * reach, Math.sin(angle) * reach * 0.92, z);
+    });
+    add(this.hand.root, wraps, surface(LEATHER, { roughness: 0.75, rim: 0.4, doubleSided: true, grain: { strength: 0.22, scale: [300, 300, 300] } }));
+    const gold = surface(BRUTE.gold, { metalness: 0.75, roughness: 0.35 });
+    const z = 0.062, r = radius(z) + 0.0075;
+    const band = grid(48, 10, (u, v, out) => {
+      const angle = -u * Math.PI * 2, a = v * Math.PI * 2, reach = r + Math.cos(a) * 0.0028;
+      out.set(Math.cos(angle) * reach, Math.sin(angle) * reach * 0.92, z + Math.sin(a) * 0.0068 + 0.006 * Math.sin(angle));
+    });
+    add(this.hand.root, band, gold);
   }
 
   cast(strength: number): void {
