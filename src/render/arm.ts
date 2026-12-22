@@ -136,7 +136,7 @@ export class CastingArm {
   private dressTusk(add: (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => THREE.Mesh): void {
     const { lerp, smoothstep } = THREE.MathUtils;
     const from = 0.012, to = 0.4, turns = 15;
-    const radius = (z: number) => 0.037 + 0.05 * smoothstep(z, 0.02, 0.3);
+    const radius = (z: number) => 0.0535 + 0.041 * smoothstep(z, 0.02, 0.3);
     const wraps = grid(48, 120, (u, v, out) => {
       const angle = -u * Math.PI * 2, z = lerp(from, to, v);
       const wind = v * turns + 0.32 * Math.sin(angle + 0.8) + 0.08 * Math.sin(angle * 2 + v * 9);

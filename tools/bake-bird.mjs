@@ -241,22 +241,51 @@ horn.push(headed(paint(clay((x, y, z) => Math.min(beak(x * 1.15, y, z), jaw(x, y
   return mix(DARK, c, smoothstep(Math.min(Math.abs(Math.hypot(Math.abs(p.x) - 0.0125, p.y - 0.07, (p.z + 0.428) * 0.8)), 1), 0.002, 0.004));
 })));
 const eyes = headed(join(...[1, -1].map((s) => eye(V(s * (EYE.x - 0.0068), EYE.y - 0.0005, EYE.z + 0.0035), 0.02, V(s * 0.86, 0.04, -0.62), hex(0x2f78d0), hex(0xa8ecff), hex(0x14204e)))));
-for (const s of [1, -1]) {
-  const foot = [];
-  foot.push(cone([V(s * 0.046, -0.085, 0.13), V(s * 0.044, -0.092, 0.17), V(s * 0.042, -0.086, 0.215)], [0.0115, 0.009, 0.0085], BEAK, BEAK));
-  // The toes are gathered under the tail.
-  for (const [x, y, z] of [[0.02, -0.006, 0.05], [0.0, -0.012, 0.058], [-0.02, -0.006, 0.05], [0, -0.03, 0.012]]) {
-    const from = V(s * 0.042, -0.086, 0.212), to = from.clone().add(V(s * x, y, z)), low = to.clone().add(V(s * x * 0.2, -0.016, z * 0.12));
-    foot.push(cone([from, from.clone().lerp(to, 0.5).add(V(0, 0.006, 0)), to], [0.0075, 0.007, 0.0055], BEAK, BEAK), cone([to, to.clone().lerp(low, 0.6).add(V(0, 0, 0.007)), low], [0.0052, 0.0036, 0.0006], DARK, DARK));
-  }
-  for (const v of foot.flatMap((m) => m.verts)) v.w = only('body');
-  horn.push(...foot);
-}
 const gold = [];
+
+// ---- Legs: they hang straight down at rest, with the toes flat. The game folds them back to fly and runs on them ----
+const DRUM = 0.125, SHANK = 0.125;
+for (const s of [1, -1]) {
+  const N = s > 0 ? 'r' : 'l', hip = V(s * 0.051, -0.035, 0.055), heel = hip.clone().add(V(0, -DRUM, 0)), sole = heel.clone().add(V(0, -SHANK, 0));
+  bone(`drum_${N}`, 'body', hip, heel);
+  bone(`shank_${N}`, `drum_${N}`, heel, sole);
+  bone(`foot_${N}`, `shank_${N}`, sole, sole.clone().add(V(0, 0, -0.06)));
+  const joint = (upper, lower, middle) => (p) => { const t = smoothstep(middle - p.y, -0.012, 0.012); return new Map([[number.get(`${upper}_${N}`), 1 - t], [number.get(`${lower}_${N}`), t]]); };
+
+  // A feathered thigh, full at the top and slim at the heel.
+  const limb = path([[hip.x, hip.y, hip.z, 0.034], [hip.x, hip.y - 0.045, hip.z - 0.004, 0.032], [hip.x, hip.y - 0.09, hip.z, 0.019], [hip.x, heel.y + 0.012, hip.z, 0.0105]], 0.02);
+  const thigh = clay(limb, [hip.x - 0.05, heel.y - 0.01, hip.z - 0.05], [hip.x + 0.05, hip.y + 0.045, hip.z + 0.05], 0.0085);
+  for (const v of thigh.verts) { v.w = only(`drum_${N}`); v.uv = [0.3, 0.5]; }
+  paint(thigh, () => mix(SILVER, NAVY, 0.25));
+  plumes.push(thigh);
+  for (const { p, n } of scatter(thigh, 130, (q) => (q.y < hip.y ? 1 : 0), 0.0085)) {
+    plumes.push(feather({
+      at: p, along: V(0, -1, 0.25).addScaledVector(n, 0.12), up: n, length: 0.032 * (0.85 + random() * 0.3), width: 0.011, w: only(`drum_${N}`), point: 2.2, rows: 3,
+      color: (t) => mix(mix(WHITE, SILVER, 0.7 * (1 - t)), HAIR, 0.5 * smoothstep(t, 0.75, 0.95)),
+    }));
+  }
+  const shin = cone([heel.clone().add(V(0, 0.022, 0)), heel, heel.clone().lerp(sole, 0.5), sole.clone().add(V(0, 0.006, 0))], [0.0095, 0.0105, 0.0075, 0.0085], BEAK, BEAK);
+  for (const v of shin.verts) v.w = v.p.y > sole.y + 0.03 ? joint('drum', 'shank', heel.y)(v.p) : joint('shank', 'foot', sole.y + 0.008)(v.p);
+  horn.push(shin);
+  // Three toes ahead and one behind, each arched and ending in a claw.
+  for (const [x, z] of [[0.6, -0.8], [0, -1], [-0.6, -0.8], [0.1, 0.62]]) {
+    const way = V(s * x, 0, z), at = (far, up) => sole.clone().addScaledVector(way, far).add(V(0, up, 0));
+    const toe = [
+      cone([at(0, 0.008), at(0.022, 0.013), at(0.044, 0.007), at(0.058, 0.007)], [0.0085, 0.0075, 0.0072, 0.0058], BEAK, BEAK),
+      cone([at(0.054, 0.008), at(0.068, 0.011), at(0.079, 0.001)], [0.0055, 0.0042, 0.0006], DARK, DARK),
+    ];
+    for (const v of toe.flatMap((m) => m.verts)) v.w = only(`foot_${N}`);
+    horn.push(...toe);
+  }
+  // A gold ring on each leg, as on her wrists.
+  const anklet = goldRing(Array.from({ length: 20 }, (_, i) => { const a = (i / 20) * Math.PI * 2, n = V(Math.cos(a), 0, Math.sin(a)); return { p: heel.clone().lerp(sole, 0.42).addScaledVector(n, 0.0105), n }; }), 0.007, 0.003);
+  for (const v of anklet.verts) v.w = only(`shank_${N}`);
+  gold.push(anklet);
+}
 const collar = ring(solid(skin), V(0, 0.022, -0.19), V(0, -1, -0.5).normalize(), V(1, 0, 0), 72, 30, 0.3).map(({ p, n }) => ({ p: p.addScaledVector(n, 0.0115), n }));
-gold.push(goldRing(collar, 0.0052, 0.004));
-for (const s of [1, -1]) gold.push(goldRing(Array.from({ length: 20 }, (_, i) => { const a = (i / 20) * Math.PI * 2, n = V(Math.cos(a), Math.sin(a), 0); return { p: V(s * 0.0445, -0.0905, 0.165).addScaledVector(n, 0.0115), n }; }), 0.006, 0.003));
-for (const m of gold) for (const v of m.verts) v.w = follow(v.p);
+const chain = goldRing(collar, 0.0052, 0.004);
+for (const v of chain.verts) v.w = follow(v.p);
+gold.push(chain);
 
 // Her pendant hangs from its lowest point, against the breast.
 const hook = collar.map(({ p }) => p).sort((a, b) => a.y - b.y)[0], facing = V(0, -0.86, -0.51).normalize(), breast = V(0, 0, -0.145);
