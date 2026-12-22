@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { Player } from '../sim/game';
+import type { Change } from './change';
 
 /** What a moving figure needs to know to pose itself for a frame. */
 export interface Motion {
@@ -10,6 +11,8 @@ export interface Motion {
   /** Velocity in the figure's own space: -z is forward. */
   drift: THREE.Vector3;
   pitch: number;
+  /** How far they are between hunter and animal. */
+  change: Change;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */

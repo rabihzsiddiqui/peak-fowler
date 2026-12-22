@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Player } from '../sim/game';
+import { carryAnimal, ease, pathOf, Shine } from './change';
 import type { Figure, Motion } from './figure';
 import { clothTexture, pendant } from './outfit';
 import { HERO, shaded, surface } from './palette';
@@ -19,6 +20,7 @@ export class HeroBird implements Figure {
   private bird = new THREE.Group();
   private wings: { inner: THREE.Group; outer: THREE.Group; side: number }[] = [];
   private train: Cloth[] = [];
+  private shine: Shine;
 
   constructor() {
     this.group.add(this.bird);
@@ -75,17 +77,25 @@ export class HeroBird implements Figure {
       this.train.push(ribbon);
       this.bird.add(ribbon.mesh);
     });
+    this.shine = new Shine(this.bird, 0x3f6dff);
   }
 
-  update(p: Player, { time, drift, pitch }: Motion): void {
+  update(p: Player, { time, drift, pitch, change }: Motion): void {
     const rising = !p.grounded;
+    // Out of the change she carries on her last wing beat, then settles into her own rhythm.
+    const settled = ease(change.amount, 0.62, 1);
     const beat = Math.sin(time * (rising ? 17 : 5));
     for (const { inner, outer, side } of this.wings) {
-      inner.rotation.z = side * (0.12 + beat * (rising ? 0.55 : 0.12));
-      outer.rotation.z = side * (-0.1 + Math.sin(time * (rising ? 17 : 5) - 0.9) * (rising ? 0.5 : 0.12));
+      const own = [0.12 + beat * (rising ? 0.55 : 0.12), -0.1 + Math.sin(time * (rising ? 17 : 5) - 0.9) * (rising ? 0.5 : 0.12)];
+      const stroke = -Math.cos((change.amount - 0.5) * Math.PI * 5);
+      inner.rotation.z = side * THREE.MathUtils.lerp(-0.1 + stroke * 0.75, own[0]!, settled);
+      outer.rotation.z = side * THREE.MathUtils.lerp(-0.05 + stroke * 0.55, own[1]!, settled);
     }
-    this.bird.position.y = 0.42 + Math.sin(time * 2.4) * 0.03;
-    this.bird.rotation.x = p.grounded ? pitch * 0.15 : Math.max(-0.4, Math.min(0.5, drift.y * 0.05));
+    const path = pathOf('kestrel', change);
+    const lean = p.grounded ? pitch * 0.15 : Math.max(-0.4, Math.min(0.5, drift.y * 0.05));
+    this.bird.scale.setScalar(THREE.MathUtils.lerp(0.86, 1, settled));
+    carryAnimal(this.bird, path, 0, lean * settled, Math.sin(time * 2.4) * 0.03 * settled);
+    this.shine.set(path.shine);
     const calm = drift.clone().multiplyScalar(0.25);
     for (const ribbon of this.train) ribbon.update(time, calm);
   }

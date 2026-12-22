@@ -8,7 +8,7 @@ const { lerp, smoothstep } = THREE.MathUtils;
 /** Heights around the middle of the head, in metres. */
 const TOP = 0.13, WIDEST = 0.02;
 /** Angles from the middle of the face: where the fringe ends, and where the long sides begin. */
-const TEMPLE = 0.54, SIDE = 0.72;
+const TEMPLE = 0.6, SIDE = 0.8;
 
 const DARK = new THREE.Color(HERO.hair).multiplyScalar(0.42);
 const MAIN = new THREE.Color(HERO.hair).lerp(new THREE.Color(HERO.hairLight), 0.35);
@@ -151,7 +151,7 @@ export function buildHair(): THREE.Mesh {
     const add = (from: number, to: number, tip: number, width: number, lift: number, more: Partial<Lock> = {}) =>
       parts.push(lock({ from: s * from, to: s * to, tip, width, lift, ...more }));
     // Underneath, in shadow.
-    add(1.05, 0.95, -0.108, 0.24, 0.001, { shade: 0.72 });
+    add(1.14, 1.08, -0.108, 0.24, 0.001, { shade: 0.72 });
     add(1.45, 1.4, -0.1, 0.25, 0.001, { shade: 0.7 });
     add(1.85, 1.85, -0.1, 0.25, 0.001, { shade: 0.7 });
     add(2.27, 2.3, -0.092, 0.25, 0.001, { shade: 0.7 });
@@ -160,21 +160,21 @@ export function buildHair(): THREE.Mesh {
     // from there to the nape.
     add(2.72, 2.62, -0.09, 0.44, 0.003, { broad: true, fullest: 0.66, shade: 0.95 });
     add(2.12, 1.9, -0.096, 0.44, 0.0045, { broad: true, fullest: 0.62 });
-    add(1.5, 1.24, -0.11, 0.42, 0.006, { broad: true, fullest: 0.58, shade: 0.97 });
-    add(0.86, 0.62, -0.15, 0.4, 0.0078, { broad: true, fullest: 0.5, shade: 1.03 });
+    add(1.58, 1.34, -0.11, 0.42, 0.006, { broad: true, fullest: 0.58, shade: 0.97 });
+    add(0.98, 0.78, -0.15, 0.37, 0.0078, { broad: true, fullest: 0.5, shade: 1.03 });
     // Loose ends along the hem break up its outline.
-    add(1.2, 0.98, -0.128, 0.09, 0.0075, { fullest: 0.5 });
+    add(1.3, 1.12, -0.128, 0.09, 0.0075, { fullest: 0.5 });
     add(1.8, 1.56, -0.104, 0.1, 0.006, { fullest: 0.5, shade: 0.94 });
     add(2.42, 2.3, -0.094, 0.1, 0.0045, { fullest: 0.5, shade: 0.94 });
     // Two spikes sweep back and out on each side.
     const x = (v: number) => s * v;
     parts.push(
-      spike([[x(0.05), 0.045, 0.03], [x(0.082), 0.036, 0.062], [x(0.122), 0.03, 0.082], [x(0.162), 0.036, 0.1]], 0.034),
-      spike([[x(0.056), 0.02, 0.028], [x(0.086), 0.004, 0.056], [x(0.12), -0.02, 0.07], [x(0.152), -0.046, 0.08]], 0.036, 0.94),
+      spike([[x(0.05), 0.045, 0.03], [x(0.081), 0.034, 0.064], [x(0.117), 0.021, 0.087], [x(0.154), 0.013, 0.109]], 0.034),
+      spike([[x(0.056), 0.02, 0.028], [x(0.084), 0, 0.057], [x(0.112), -0.029, 0.073], [x(0.138), -0.062, 0.085]], 0.036, 0.94),
     );
   }
   parts.push(lock({ from: Math.PI, to: Math.PI, tip: -0.084, width: 0.36, lift: 0.0062, fullest: 0.62, broad: true }));
-  parts.push(lock({ from: 0, to: 0, tip: 0.002, width: TEMPLE + 0.02, lift: 0.0085, fullest: 0.7, crease: true }));
+  parts.push(lock({ from: 0, to: 0, tip: 0.002, width: 0.58, lift: 0.0085, fullest: 0.7, crease: true }));
 
   const [map, relief] = strandTextures();
   const material = surface(0xffffff, { map, roughness: 0.62, rim: 0.2, doubleSided: true });

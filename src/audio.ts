@@ -58,7 +58,16 @@ export class Sound {
         case 'pad': this.tone('sine', 240, 900, 0.35, 0.5); break;
         case 'jump': if (yours) this.tone('sine', 260, 460, 0.1, 0.35); break;
         case 'land': if (yours) this.hiss(0.06, 400, 0.4); break;
-        case 'form': this.tone('sawtooth', 130, 420, 0.14, 0.35); break;
+        case 'form':
+          // A rush of wings for the bird, a grunt and a thud for the boar.
+          if (game.players[e.by]!.hunter === 'kestrel') {
+            this.hiss(0.4, 1500, 0.45);
+            this.tone('triangle', 240, 760, 0.34, 0.3);
+          } else {
+            this.hiss(0.35, 380, 0.8);
+            this.tone('sawtooth', 150, 62, 0.36, 0.35);
+          }
+          break;
         case 'ram': this.hiss(0.3, 1300, 0.9); break;
         case 'mine': this.tone('sine', 520, 340, 0.08, 0.5); break;
         case 'pickup': if (yours) this.tone('triangle', 520, 1040, 0.18, 0.7); break;

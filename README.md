@@ -38,11 +38,12 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 - `src/render` draws the game with Three.js.
     - `hero.ts` moves the main character. Her body and bones are in `body.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
     - `bird.ts` has her bird form, and `palette.ts` the colours they share.
+    - `change.ts` has the move between hunter and animal, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears.
     - `props.ts` has the opponents, which are stand-ins for now, and the pickups.
     - `scenery.ts` has the arena's surfaces, lights and sky.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
-- `tools/bake-body.mjs` builds her body. The top of the file says where to get its source files.
+- `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
 
 ## Credits
 
