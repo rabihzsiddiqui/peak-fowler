@@ -22,7 +22,8 @@ export function body(slices: Slice[], around = 28, along = 6): THREE.BufferGeome
   });
 }
 
-function spline(a: number, b: number, c: number, d: number, t: number): number {
+/** A smooth curve from b to c, shaped by the values on either side. */
+export function spline(a: number, b: number, c: number, d: number, t: number): number {
   return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }
 

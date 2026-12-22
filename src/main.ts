@@ -4,6 +4,7 @@ import { Controls } from './input/controls';
 import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
 import { DebugCamera } from './render/debugCamera';
+import { loadHand } from './render/hand';
 import { View } from './render/view';
 import { CHOICES, loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
@@ -18,6 +19,7 @@ const RESULT_DELAY = 1.5; // seconds to take in the final blow before the result
 const canvas = $<HTMLCanvasElement>('view');
 const settings = loadSettings();
 const controls = new Controls(settings);
+await loadHand();
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera);
 const sound = new Sound();
