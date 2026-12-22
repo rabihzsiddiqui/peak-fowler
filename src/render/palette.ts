@@ -18,6 +18,7 @@ export const HERO = {
   blue: 0x2032b4,
   navy: 0x10174f,
   white: 0xdcd9e6,
+  silver: 0x98a4d2,
   violet: 0x55249f,
   gold: 0xc79a55,
   gem: 0x2f6bff,
@@ -100,6 +101,8 @@ export const isShared = (texture: THREE.Texture | null | undefined) => texture =
 /** A tapered tube along z. `front` is the radius at the end facing forward (-z). */
 export const tube = (back: number, front: number, length: number, z = 0, sides = 8) =>
   new THREE.CylinderGeometry(front, back, length, sides).rotateX(-Math.PI / 2).translate(0, 0, z);
+
+export const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 
 /** A picture painted in code. */
 export function painted(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
