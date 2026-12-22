@@ -342,7 +342,9 @@ export class View {
     const alive = p.health > 0;
     const hidden = p.id === 0 && !this.outside;
     hunter.group.visible = alive && !p.inForm && !hidden;
-    form.group.visible = alive && p.inForm && (!hidden || this.formBlend > 0.4);
+    // With a wall right behind you the camera ends up inside the animal, so leave it out then.
+    const roomToSee = this.camera.position.distanceTo(pos) > 1.2;
+    form.group.visible = alive && p.inForm && (!hidden || (this.formBlend > 0.4 && roomToSee));
     shield.visible = alive && p.shield > 0 && p.id !== 0;
 
     if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
