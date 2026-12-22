@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { HunterId, SpellId } from '../sim/arsenal';
+import { HUNTERS, type HunterId, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { openHand } from './figure';
 import { Hand } from './hand';
@@ -84,10 +84,13 @@ const CHARGED: Gesture = {
   cast: { tilt: 0.12, push: 0.07, open: 0.3 },
 };
 
-/** The same hand serves both hunters. Tusk's is heavier and darker. */
-const HANDS: Record<HunterId, { size: number; tint: number; nail: number }> = {
-  kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6 },
-  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a },
+/**
+ * The same hand serves both hunters. Tusk's is heavier and darker, so each of his gestures is moved right, down and
+ * away from the eye by `place` to keep the view clear.
+ */
+const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place: Record<SpellId, [number, number, number]> }> = {
+  kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0, 0, 0], ember: [0, 0, 0], ray: [0, 0, 0] } },
+  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] } },
 };
 
 export class CastingArm {
@@ -101,16 +104,19 @@ export class CastingArm {
   private light = new THREE.PointLight(0xffffff, 0, 1.2, 1.6);
   private pose = { ...structuredClone(GESTURES.bolt), focus: [0, 0, -0.2] };
   private opened = 0;
+  private place: [number, number, number];
   private kick = 0;
   private recoil = 0;
   private flash = 0;
   private time = 0;
 
-  constructor(hunter: HunterId) {
+  constructor(private hunter: HunterId) {
     const { size, tint, nail } = HANDS[hunter];
     this.hand = new Hand(tint, nail, hunter === 'tusk');
     this.group.add(this.hand.root);
     this.group.scale.setScalar(size);
+    // Each hunter starts with their own spell in hand.
+    this.place = [...HANDS[hunter].place[HUNTERS[hunter].spell]];
 
     const add = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = shaded(new THREE.Mesh(geometry, material));
@@ -172,6 +178,7 @@ export class CastingArm {
     const { pose, recoil } = this;
     blend(pose.wrist, goal.wrist, ease);
     blend(pose.offset, goal.offset, ease);
+    blend(this.place, HANDS[this.hunter].place[p.spell], ease);
     pose.cast = goal.cast;
     pose.glow += (goal.glow - pose.glow) * ease;
     pose.behind += (goal.behind - pose.behind) * ease;
@@ -186,9 +193,9 @@ export class CastingArm {
     const breath = Math.sin(this.time * 1.7) * 0.003;
     const shake = p.charge * 0.002;
     this.group.position.set(
-      0.165 * Math.min(1, aspect) + pose.offset[0] + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake,
-      -0.115 + pose.offset[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake,
-      -0.36 + pose.offset[2] + recoil * cast.push + p.charge * 0.03,
+      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake,
+      -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake,
+      -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03,
     );
     this.group.rotation.set(0.32, 0.28, 0);
     this.hand.root.rotation.z = pose.roll;
