@@ -1,0 +1,125 @@
+import type { Solid } from './room';
+import { clamp, type Vec3 } from './vec';
+
+export const PLAYER_RADIUS = 0.4;
+export const PLAYER_HEIGHT = 1.8;
+
+const STEP_GROUNDED = 0.4;
+const STEP_AIRBORNE = 0.15;
+const EPS = 1e-6;
+
+/** Height of a solid's top surface at a point, clamped to the solid's footprint. */
+export function topAt(s: Solid, x: number, z: number): number {
+  if (!s.rise) return s.max.y;
+  const tx = (clamp(x, s.min.x, s.max.x) - s.min.x) / (s.max.x - s.min.x);
+  const tz = (clamp(z, s.min.z, s.max.z) - s.min.z) / (s.max.z - s.min.z);
+  const t = { '+x': tx, '-x': 1 - tx, '+z': tz, '-z': 1 - tz }[s.rise];
+  return s.min.y + (s.max.y - s.min.y) * t;
+}
+
+function overlapsFootprint(s: Solid, x: number, z: number): boolean {
+  return (
+    x + PLAYER_RADIUS > s.min.x + EPS && x - PLAYER_RADIUS < s.max.x - EPS &&
+    z + PLAYER_RADIUS > s.min.z + EPS && z - PLAYER_RADIUS < s.max.z - EPS
+  );
+}
+
+export interface Body {
+  pos: Vec3; // feet
+  vel: Vec3;
+  grounded: boolean;
+}
+
+/** Moves a player-sized body through the solids for one tick, sliding along walls and following ramps. */
+export function moveBody(body: Body, solids: Solid[], dt: number): void {
+  const { pos, vel } = body;
+  const step = body.grounded ? STEP_GROUNDED : STEP_AIRBORNE;
+
+  for (const axis of ['x', 'z'] as const) {
+    const before = pos[axis];
+    pos[axis] += vel[axis] * dt;
+    for (const s of solids) {
+      if (!overlapsFootprint(s, pos.x, pos.z)) continue;
+      const blocks = topAt(s, pos.x, pos.z) > pos.y + step && s.min.y < pos.y + PLAYER_HEIGHT - EPS;
+      if (!blocks) continue;
+      if (s.rise) pos[axis] = before;
+      else if (vel[axis] > 0) pos[axis] = Math.max(before, s.min[axis] - PLAYER_RADIUS);
+      else if (vel[axis] < 0) pos[axis] = Math.min(before, s.max[axis] + PLAYER_RADIUS);
+      vel[axis] = 0;
+    }
+  }
+
+  const feet = pos.y;
+  let ground = -Infinity;
+  let ceiling = Infinity;
+  for (const s of solids) {
+    if (!overlapsFootprint(s, pos.x, pos.z)) continue;
+    const top = topAt(s, pos.x, pos.z);
+    if (top <= feet + step + EPS) ground = Math.max(ground, top);
+    if (s.min.y >= feet + PLAYER_HEIGHT - EPS) ceiling = Math.min(ceiling, s.min.y);
+  }
+
+  pos.y += vel.y * dt;
+  if (pos.y + PLAYER_HEIGHT > ceiling) {
+    pos.y = ceiling - PLAYER_HEIGHT;
+    vel.y = Math.min(0, vel.y);
+  }
+  // Staying glued to the ground within a step's height keeps walking down ramps smooth.
+  const snap = body.grounded ? STEP_GROUNDED : 0;
+  if ((vel.y <= 0 && pos.y <= ground + snap) || pos.y < ground) {
+    pos.y = ground;
+    vel.y = Math.max(0, vel.y);
+    body.grounded = vel.y === 0;
+  } else {
+    body.grounded = false;
+  }
+}
+
+/** Fraction (0 to 1) along the segment where it first enters the solid, or null when it misses. */
+export function segmentVsSolid(from: Vec3, to: Vec3, s: Solid): number | null {
+  let enter = 0;
+  let exit = 1;
+  // Each plane is given as signed distances of both ends; positive is outside.
+  const clip = (a: number, b: number): boolean => {
+    if (a > 0 && b > 0) return false;
+    if (a > 0) enter = Math.max(enter, a / (a - b));
+    else if (b > 0) exit = Math.min(exit, a / (a - b));
+    return enter <= exit;
+  };
+  for (const axis of ['x', 'y', 'z'] as const) {
+    if (!clip(s.min[axis] - from[axis], s.min[axis] - to[axis])) return null;
+    if (!clip(from[axis] - s.max[axis], to[axis] - s.max[axis])) return null;
+  }
+  if (s.rise) {
+    // topAt clamps to the footprint, so work out the slope plane without clamping.
+    const axis = s.rise[1] as 'x' | 'z';
+    const slope = (s.max.y - s.min.y) / (s.max[axis] - s.min[axis]);
+    const height = (p: Vec3) =>
+      s.min.y + slope * (s.rise![0] === '+' ? p[axis] - s.min[axis] : s.max[axis] - p[axis]);
+    if (!clip(from.y - height(from), to.y - height(to))) return null;
+  }
+  return enter;
+}
+
+/** Fraction (0 to 1) along the segment where it first touches the sphere, or null when it misses. */
+export function segmentVsSphere(from: Vec3, to: Vec3, centre: Vec3, radius: number): number | null {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const ox = from.x - centre.x, oy = from.y - centre.y, oz = from.z - centre.z;
+  const c = ox * ox + oy * oy + oz * oz - radius * radius;
+  if (c <= 0) return 0;
+  const a = dx * dx + dy * dy + dz * dz;
+  const b = ox * dx + oy * dy + oz * dz;
+  const disc = b * b - a * c;
+  if (a === 0 || b >= 0 || disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / a;
+  return t <= 1 ? t : null;
+}
+
+export function firstSolidHit(from: Vec3, to: Vec3, solids: Solid[]): number | null {
+  let best: number | null = null;
+  for (const s of solids) {
+    const t = segmentVsSolid(from, to, s);
+    if (t !== null && (best === null || t < best)) best = t;
+  }
+  return best;
+}

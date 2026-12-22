@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#123a40" />
+    <title>Peak Fowler</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="paused">
+    <canvas id="view"></canvas>
+
+    <div id="hud">
+      <div id="stats"></div>
+      <div id="fps"></div>
+      <div id="crosshair"></div>
+    </div>
+
+    <div id="touch">
+      <div id="stick"><div id="knob"></div></div>
+      <div class="button" id="fire" data-action="fire">Fire</div>
+      <div class="button" id="jump" data-action="jump">Jump</div>
+    </div>
+    <button id="menu-button" type="button">Menu</button>
+
+    <div id="menu">
+      <div class="panel">
+        <div>
+          <h1>Peak Fowler</h1>
+          <p>Test room. Run, jump twice, and shoot the orange targets.</p>
+          <p class="portrait-hint">Turn your phone sideways for more room.</p>
+          <button id="play" type="button">Play</button>
+        </div>
+        <div>
+          <label for="sensitivity">Aim speed <output id="sensitivity-value"></output></label>
+          <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
+          <label class="check"><input id="aim-help" type="checkbox" /> Slow down over targets (touch)</label>
+          <dl class="touch-help">
+            <dt>Move</dt><dd>drag on the left</dd>
+            <dt>Aim</dt><dd>drag on the right, or on a button</dd>
+          </dl>
+          <dl class="mouse-help">
+            <dt>Move</dt><dd>W A S D</dd>
+            <dt>Aim and fire</dt><dd>mouse</dd>
+            <dt>Jump</dt><dd>space, twice to go higher</dd>
+            <dt>Menu</dt><dd>Esc</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
