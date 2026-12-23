@@ -302,7 +302,7 @@ export class CastingArm {
     const shake = p.charge * 0.002 + this.swell * 0.0045;
     this.group.position.set(
       0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + swung(0),
-      -0.115 + pose.offset[1] + this.place[1] + breath + this.pop * 0.012 - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + swung(1),
+      -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + swung(1),
       -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03 + swung(2),
     );
     const strain = this.swell * 0.014;
