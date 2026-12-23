@@ -5,6 +5,7 @@ import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
 import { Hud } from './hud';
+import { Music } from './music';
 import { inProgress, setupChoices, setupPages, showMenu } from './menu';
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
@@ -16,6 +17,7 @@ import { ARENAS, testRoom } from './sim/room';
 import type { Vec3 } from './sim/vec';
 
 const RIVALS = ['Shrike', 'Merlin', 'Rook'];
+const PREVIEW = 4; // seconds of music after moving its slider
 const RESULT_DELAY = 1.5; // seconds to take in the final blow before the results
 
 const canvas = $<HTMLCanvasElement>('view');
@@ -25,6 +27,7 @@ await loadHand();
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera);
 const sound = new Sound();
+const music = new Music();
 const hud = new Hud();
 
 let game: Game;
@@ -68,6 +71,8 @@ async function play(): Promise<void> {
   if (game.match?.over) newGame();
   playing = true;
   sound.start();
+  if (!inProgress(game)) music.rewind();
+  if (game.match) music.play();
   document.body.classList.remove('paused');
   (document.activeElement as HTMLElement | null)?.blur();
   if (!touching) return desktop.lock();
@@ -82,6 +87,7 @@ function pause(): void {
   if (!playing) return;
   playing = false;
   document.body.classList.add('paused');
+  music.pause();
   controls.reset();
   touch.reset();
   desktop.reset();
@@ -118,23 +124,32 @@ setupChoices(settings, (key) => {
 
 const sensitivity = $<HTMLInputElement>('sensitivity');
 const aimHelp = $<HTMLInputElement>('aim-help');
-const soundOn = $<HTMLInputElement>('sound');
+const musicVolume = $<HTMLInputElement>('music');
+const effectsVolume = $<HTMLInputElement>('effects');
 sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
-soundOn.checked = settings.sound;
+musicVolume.value = String(settings.music);
+effectsVolume.value = String(settings.effects);
 function applySettings(): void {
   settings.sensitivity = Number(sensitivity.value);
   settings.aimHelp = aimHelp.checked;
-  settings.sound = sound.on = soundOn.checked;
+  settings.music = Number(musicVolume.value);
+  settings.effects = Number(effectsVolume.value);
+  music.setVolume(settings.music);
+  sound.setVolume(settings.effects);
   $('sensitivity-value').textContent = settings.sensitivity.toFixed(1);
+  for (const key of ['music', 'effects'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, soundOn]) {
+for (const input of [sensitivity, aimHelp, musicVolume, effectsVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
   });
 }
+// Let the new volume be heard. Browsers may only allow it once the slider is let go.
+for (const when of ['input', 'change']) musicVolume.addEventListener(when, () => music.play(PREVIEW));
+effectsVolume.addEventListener('change', () => sound.sample());
 
 function tick(): void {
   previous = game.players.map((p) => ({ ...p.pos }));

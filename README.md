@@ -40,6 +40,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. E
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/audio.ts` plays the sounds: four recordings in `src/assets/sounds`, and the rest made in code.
+- `src/music.ts` loops the match music. `match.m4a` in `src/assets/music` ends with its own opening mixed under its last notes, so the repeat is seamless.
 - `src/glyphs.ts` holds the icons, and `src/style.css` the look of everything outside the 3D scene.
 - `src/render` draws the game with Three.js.
     - `hero.ts` moves the main character. Bodies and bones load in `body.ts` and arms are posed in `limbs.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
@@ -56,6 +57,8 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. E
 - `tools/bake-tusk.mjs` builds Tusk from the same source files. `clay.mjs` is the sculpting kit, `sculpt-boar.mjs` the boar, `tusk-parts.mjs` their fur, horn and metal, and `mesh.mjs` what all the body tools share.
 
 ## Credits
+
+The match music is by Rabih.
 
 The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own.
 
