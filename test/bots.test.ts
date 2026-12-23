@@ -49,6 +49,22 @@ describe('bot matches', () => {
     for (const p of game.players) expect(p.shots).toBeGreaterThan(10);
   });
 
+  it.each([['easy', 0.25], ['medium', 0.35]] as const)('mostly misses someone who keeps dodging on %s', (skill, most) => {
+    let shots = 0, hits = 0;
+    for (const seed of [1, 2, 3]) {
+      const game = createGame(arena, [{ name: 'You', hunter: 'tusk' }, { name: 'Bot', hunter: 'kestrel' }], true);
+      const dodger = new Bot(game, 0, 'medium', seed * 77), bot = new Bot(game, 1, skill, seed * 991);
+      for (let t = 0; t < 60; t += TICK) {
+        stepGame(game, [{ ...dodger.think(game), fire: false }, bot.think(game)]);
+        hits += game.events.filter((e) => e.type === 'hit' && e.victim === 0).length;
+        game.players[0]!.health = 100;
+      }
+      shots += game.players[1]!.shots;
+    }
+    expect(hits / shots).toBeLessThan(most);
+    expect(hits).toBeGreaterThan(5);
+  });
+
   it('is harder to beat on higher settings', () => {
     let easy = 0, hard = 0;
     for (const seed of [10, 20, 30, 40]) {

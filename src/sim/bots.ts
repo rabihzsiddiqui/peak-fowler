@@ -10,6 +10,8 @@ interface SkillNumbers {
   reaction: number; // seconds between seeing someone and shooting
   turn: number; // radians per second
   wobble: number; // radians of aiming error
+  settle: number; // how much worse the aim is, as a share, when someone has only just come into view
+  delay: number; // seconds by which their aim trails what the target does
   lead: number; // 0 to 1, how well they aim ahead of a moving target
   trigger: number; // share of the time they keep shooting
   charge: number; // share of the time they would rather charge a spell than tap it
@@ -18,11 +20,13 @@ interface SkillNumbers {
 const TAP_TIME = 0.15; // seconds between a bot's quick casts
 
 const SKILLS: Record<Skill, SkillNumbers> = {
-  easy: { reaction: 0.9, turn: 2.2, wobble: 0.13, lead: 0.2, trigger: 0.45, charge: 0.1 },
-  medium: { reaction: 0.55, turn: 3.4, wobble: 0.08, lead: 0.65, trigger: 0.7, charge: 0.25 },
-  hard: { reaction: 0.25, turn: 6.5, wobble: 0.035, lead: 1, trigger: 0.95, charge: 0.35 },
+  easy: { reaction: 1.1, turn: 2, wobble: 0.3, settle: 1.5, delay: 0.4, lead: 0.1, trigger: 0.4, charge: 0.06 },
+  medium: { reaction: 0.7, turn: 3, wobble: 0.16, settle: 1, delay: 0.24, lead: 0.5, trigger: 0.6, charge: 0.18 },
+  hard: { reaction: 0.35, turn: 5, wobble: 0.08, settle: 0.6, delay: 0.12, lead: 0.9, trigger: 0.85, charge: 0.3 },
 };
 
+/** Seconds in which the aim settles on someone new, nearly all the way. */
+const SETTLE_TIME = 1.6;
 const FIELD_OF_VIEW = 1.9; // radians to either side
 const MEMORY = 4; // seconds a bot keeps chasing someone it lost sight of
 
@@ -38,6 +42,8 @@ export class Bot {
   private seenFor = 0;
   private lostFor = Infinity;
   private lastSeen: Vec3 | null = null;
+  /** Where the enemy was and how they moved over the last moments, newest last. The aim works from the oldest. */
+  private trail: { pos: Vec3; vel: Vec3 }[] = [];
 
   private path: Step[] = [];
   private goalTimer = 0;
@@ -145,12 +151,16 @@ export class Bot {
 
     if (best) {
       this.seenFor = best === this.enemy ? this.seenFor + TICK : 0;
+      if (best !== this.enemy) this.trail = [];
+      this.trail.push({ pos: centreOf(best), vel: { ...best.vel } });
+      if (this.trail.length > 1 + Math.round(this.skill.delay / TICK)) this.trail.shift();
       if (this.lostFor > 0) this.goalTimer = 0;
       this.enemy = best;
       this.lostFor = 0;
       this.lastSeen = { ...best.pos };
     } else {
       this.lostFor += TICK;
+      this.trail = [];
       this.seenFor = Math.max(0, this.seenFor - TICK);
       if (this.enemy && (this.enemy.health <= 0 || this.lostFor > MEMORY)) {
         this.enemy = null;
@@ -255,7 +265,7 @@ export class Bot {
     const jumping = this.path.slice(0, 6).some((s) => s.move === 'jump');
     if (attack === 'ram') {
       // A short charge at someone close by, then back to shooting.
-      const charge = visible && range < 6 && me.ramCooldown <= 0 && this.random() < 0.4;
+      const charge = visible && range < 6 && me.ramCooldown <= 0 && this.random() < this.skill.trigger * 0.45;
       this.wantsForm = charge;
       if (charge) this.formTimer = 0.9;
     } else {
@@ -267,13 +277,14 @@ export class Bot {
 
   private aimPoint(me: Player, enemy: Player): Vec3 {
     const eye = eyeOf(me);
-    const point = centreOf(enemy);
+    const { pos, vel } = this.trail[0]!;
+    const point = { ...pos };
     const range = Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z);
     if (me.inForm || me.spell === 'ray') return point;
     const speed = me.spell === 'ember' ? EMBER.speed : BOLT.speed;
     const time = range / speed;
-    point.x += enemy.vel.x * time * this.skill.lead;
-    point.z += enemy.vel.z * time * this.skill.lead;
+    point.x += vel.x * time * this.skill.lead;
+    point.z += vel.z * time * this.skill.lead;
     // Embers drop on the way, and work best at the feet.
     if (me.spell === 'ember') point.y += 0.5 * EMBER.gravity * time * time - EMBER.lift * time - enemy.height * 0.3;
     return point;
@@ -281,9 +292,10 @@ export class Bot {
 
   private turnTowards(me: Player, point: Vec3, fighting: boolean): void {
     const eye = eyeOf(me);
-    const error = fighting ? this.wobble : { yaw: 0, pitch: 0 };
-    const yaw = wrap(yawTo(eye, point) + error.yaw - this.yaw);
-    const pitch = Math.atan2(point.y - eye.y, flat(eye, point)) + error.pitch - this.pitch;
+    // A slow spell that falls as it flies is harder to place than a quick, straight one.
+    const shaky = fighting ? (1 + this.skill.settle * Math.exp((-3 * this.seenFor) / SETTLE_TIME)) * (me.spell === 'ember' ? 2.2 : 1) : 0;
+    const yaw = wrap(yawTo(eye, point) + this.wobble.yaw * shaky - this.yaw);
+    const pitch = Math.atan2(point.y - eye.y, flat(eye, point)) + this.wobble.pitch * shaky - this.pitch;
     const most = this.skill.turn * TICK;
     this.yaw += clamp(yaw * 0.25, -most, most);
     this.pitch = clamp(this.pitch + clamp(pitch * 0.25, -most, most), -1.4, 1.4);
