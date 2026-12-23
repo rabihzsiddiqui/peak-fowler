@@ -176,10 +176,10 @@ export class Hand {
  * How a heavy hand differs from the slender one. The first three are its size against the slender hand's. `fat` is how
  * many times as thick the thumb and fingers then grow around their bones, and `wrist` is flesh added there, in metres.
  */
-export const BROAD = { across: 1.5, deep: 1.3, long: 0.88, fat: [1.95, 1.55, 1.5, 1.55, 1.7], wrist: 0.009, relief: 0.6 };
+export const BROAD = { across: 1.22, deep: 1.3, long: 0.97, fat: [1.85, 1.57, 1.53, 1.57, 1.66], wrist: 0.009, relief: 0.6 };
 
 /**
- * The same hand built broad. The palm widens along with the fingers and the bones move with it, so thick fingers
+ * The same hand built heavy. The palm widens along with the fingers and the bones move with it, so thick fingers
  * still have room between them.
  */
 function broaden({ bones, skin }: HandModel): Pick<HandModel, 'bones' | 'skin'> {
