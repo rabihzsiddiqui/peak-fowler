@@ -4,7 +4,8 @@ import type { Room, Solid, SolidStyle, Theme } from '../sim/room';
 import { BLUE_FIRE, braziers, type Fire } from './fires';
 import { mewsOrnaments } from './mews';
 import { scatter } from './scatter';
-import { carved, glowSprite, GOLD, HERO, LEATHER, STONE, surface } from './palette';
+import { crated, laid, weathered, wrapped } from './stonework';
+import { carved, glowSprite, GOLD, HERO, LEATHER, shaded, STONE, surface } from './palette';
 
 const TILE = 2; // metres covered by one texture, unless its style says otherwise
 const SIZE = 512;
@@ -13,25 +14,41 @@ const MOTES = 260;
 /** Night colours. The air fades to `mist`, and the sky meets the ground in the same colour. */
 export const NIGHT = { mist: 0x12142b, high: 0x04050c, moon: 0xccd6f5 };
 
-type Styles = Record<SolidStyle, { color: number; draw: (c: CanvasRenderingContext2D) => void; roughness: number; tile?: number }>;
+interface Style {
+  material: () => THREE.MeshStandardMaterial;
+  shape: (s: Solid) => THREE.BufferGeometry;
+}
+type Styles = Record<SolidStyle, Style>;
 
+/** Stone, wood and iron with real relief, each with its own shine and damp. */
 const CASTLE: Styles = {
-  floor: { color: 0x6b6a74, draw: drawFlagstones, roughness: 0.62 },
-  wall: { color: 0x5f5e6a, draw: drawBricks, roughness: 0.9 },
-  platform: { color: 0x858390, draw: drawBricks, roughness: 0.85 },
-  crate: { color: 0x7a5a42, draw: drawPlanks, roughness: 0.85 },
+  floor: { material: () => weathered('flagstones', 0xa9a8b6, { damp: 1 }), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
+  wall: { material: () => weathered('ashlar', 0x9a99a9, { damp: 0.7 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
+  platform: { material: () => weathered('ashlar', 0xc6c4d2, { damp: 0.6 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
+  crate: { material: () => weathered('planks', 0xffffff), shape: (s) => crated(solidGeometry(s), s) },
 };
 /** Sun-baked stone under old plaster, warmer than the castle. */
 const MEWS: Styles = {
-  floor: { color: 0x7d6753, draw: drawFlagstones, roughness: 0.75 },
-  wall: { color: 0xa08c70, draw: drawPlaster, roughness: 0.95, tile: 6 },
-  platform: { color: 0xa3876a, draw: drawBricks, roughness: 0.85 },
-  crate: { color: 0x6d4630, draw: drawPlanks, roughness: 0.85 },
+  floor: painted(0x7d6753, drawFlagstones, 0.75),
+  wall: painted(0xa08c70, drawPlaster, 0.95, 6),
+  platform: painted(0xa3876a, drawBricks, 0.85),
+  crate: painted(0x6d4630, drawPlanks, 0.85),
 };
 const LOOKS: Record<Theme, { styles: Styles; edges: number; motes: [number, number]; mist: [number, number] }> = {
   castle: { styles: CASTLE, edges: 0x8ea2ff, motes: [0x6f9bff, 0xa06bff], mist: [0x4a5bb8, 0x6a48b0] },
   mews: { styles: MEWS, edges: 0xffc98a, motes: [0xffb05e, 0x6f9bff], mist: [0x6d5a6e, 0x4a4f8c] },
 };
+
+/** A surface drawn as one picture, which also stands in for its relief. */
+function painted(color: number, draw: (c: CanvasRenderingContext2D) => void, roughness: number, tile = TILE): Style {
+  return {
+    material() {
+      const map = texture(draw);
+      return new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale: 2.2, roughness });
+    },
+    shape: (s) => laid(solidGeometry(s), tile),
+  };
+}
 
 const grey = (light: number, alpha = 1) => `hsl(232 6% ${light}% / ${alpha})`;
 
@@ -182,7 +199,7 @@ function texture(draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
 }
 
 /** Box geometry for a solid, with its top corners lowered to form the slope of a ramp. */
-function solidGeometry(s: Solid, tile = TILE): THREE.BufferGeometry {
+function solidGeometry(s: Solid): THREE.BufferGeometry {
   const size = new THREE.Vector3(s.max.x - s.min.x, s.max.y - s.min.y, s.max.z - s.min.z);
   const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
   geometry.translate(s.min.x + size.x / 2, s.min.y + size.y / 2, s.min.z + size.z / 2);
@@ -195,14 +212,6 @@ function solidGeometry(s: Solid, tile = TILE): THREE.BufferGeometry {
       if (Math.abs(along - lowSide) < 1e-4) pos.setY(i, s.min.y);
     }
     geometry.computeVertexNormals();
-  }
-  // Textures follow world positions, so bricks are the same size everywhere.
-  const normal = geometry.getAttribute('normal');
-  const uv = geometry.getAttribute('uv');
-  for (let i = 0; i < pos.count; i++) {
-    const flat = Math.abs(normal.getY(i)) > 0.5;
-    const u = !flat && Math.abs(normal.getX(i)) > 0.5 ? pos.getZ(i) : pos.getX(i);
-    uv.setXY(i, u / tile, (flat ? pos.getZ(i) : pos.getY(i)) / tile);
   }
   return geometry;
 }
@@ -218,12 +227,10 @@ export function buildScenery(room: Room): Scenery {
   const group = new THREE.Group();
   const look = LOOKS[room.theme];
   for (const style of Object.keys(look.styles) as SolidStyle[]) {
-    const { color, draw, roughness, tile } = look.styles[style];
-    const parts = room.solids.filter((s) => s.style === style).map((s) => solidGeometry(s, tile));
+    const { material, shape } = look.styles[style];
+    const parts = room.solids.filter((s) => s.style === style).map(shape);
     if (!parts.length) continue;
-    const map = texture(draw);
-    const material = new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale: 2.2, roughness });
-    const mesh = new THREE.Mesh(mergeGeometries(parts), material);
+    const mesh = new THREE.Mesh(mergeGeometries(parts), material());
     mesh.receiveShadow = true;
     mesh.castShadow = style !== 'floor';
     group.add(mesh);
@@ -238,7 +245,7 @@ export function buildScenery(room: Room): Scenery {
   const ornaments = room.theme === 'mews' ? mewsOrnaments(top) : castleOrnaments(floor, top);
   const mist = lowMist(floor, look.mist);
   const motes = driftingLights(floor, look.motes);
-  group.add(battlements(floor, top), ornaments.group, ...landscape(floor), sky(), mist.group, motes.points);
+  group.add(battlements(floor, top, room.theme), ornaments.group, ...landscape(floor), sky(), mist.group, motes.points);
   return {
     group,
     update(time, eye) {
@@ -256,7 +263,7 @@ function castleOrnaments(floor: Solid, top: number) {
 }
 
 /** Broken, pointed stonework along the top of the walls. */
-function battlements(floor: Solid, top: number): THREE.Mesh {
+function battlements(floor: Solid, top: number, theme: Theme): THREE.Mesh {
   const random = scatter(91);
   const parts: THREE.BufferGeometry[] = [];
   const add = (x: number, z: number) => {
@@ -272,7 +279,11 @@ function battlements(floor: Solid, top: number): THREE.Mesh {
     add(floor.min.x + 0.5, z);
     add(floor.max.x - 0.5, z);
   }
-  return carved(mergeGeometries(parts), 0x34374a);
+  const merged = mergeGeometries(parts);
+  if (theme === 'mews') return carved(merged, 0x34374a);
+  const facets = merged.toNonIndexed();
+  facets.computeVertexNormals();
+  return shaded(new THREE.Mesh(wrapped(facets, 'ashlar'), weathered('ashlar', 0x8b8a9c)));
 }
 
 /** The inside face of each wall: its middle, and the turn that faces the arena. */
