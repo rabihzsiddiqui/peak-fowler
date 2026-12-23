@@ -12,13 +12,17 @@
 
     <div id="hud">
       <div id="hurt"></div>
-      <div id="hurt-from"></div>
-      <div id="health"><div id="health-bar"></div><span id="health-value"></span></div>
+      <div id="hurt-from"><svg viewBox="-110 -110 220 220"><path d="M-74-62Q0-134 74-62Q0-104-74-62Z" /><path d="M0-112L7-100 0-88-7-100Z" /></svg></div>
+      <div id="health"></div>
+      <div id="score">
+        <span><span id="score-you"></span><b id="score-yours"></b></span>
+        <b id="clock"></b>
+        <span><b id="score-theirs"></b><span id="score-rival"></span></span>
+      </div>
       <div id="fps"></div>
-      <div id="score"></div>
       <div id="feed"></div>
       <div id="crosshair"></div>
-      <div id="message"></div>
+      <div id="message" hidden><strong id="defeated-by"></strong><span id="back-in"></span></div>
       <div id="spells"></div>
     </div>
 
@@ -33,42 +37,56 @@
 
     <div id="menu">
       <div class="panel">
-        <div>
+        <header>
           <h1 id="title">Peak Fowler</h1>
+          <svg class="flourish" viewBox="0 0 320 16" aria-hidden="true"><path d="M0 8L128 6.4V9.6ZM320 8L192 6.4V9.6ZM160 0L172 8 160 16 148 8ZM138 4L144 8 138 12 132 8ZM182 4L188 8 182 12 176 8Z" /></svg>
           <p id="intro"></p>
           <table id="ranking"></table>
-          <button id="play" type="button">Play</button>
-          <button id="restart" type="button">Start over</button>
+          <div class="actions">
+            <button id="play" type="button">Play</button>
+            <button id="restart" type="button">Start over</button>
+          </div>
           <p class="portrait-hint">Turn your phone sideways for more room.</p>
-        </div>
-        <div>
-          <div class="choices" id="hunter" role="radiogroup" aria-label="Hunter"></div>
-          <div class="choices row" id="opponents" role="radiogroup" aria-label="Opponents"></div>
-          <div class="choices row" id="skill" role="radiogroup" aria-label="Difficulty"></div>
-          <p id="change-note">Changing any of these starts a new match.</p>
-        </div>
-        <div>
-          <label for="sensitivity">Aim speed <output id="sensitivity-value"></output></label>
-          <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
-          <label class="check touch-help"><input id="aim-help" type="checkbox" /> Slow down over opponents</label>
-          <label class="check"><input id="sound" type="checkbox" /> Sound</label>
-        </div>
-        <div>
-          <dl class="touch-help">
-            <dt>Move</dt><dd>drag on the left</dd>
-            <dt>Aim</dt><dd>drag on the right, or on a button</dd>
-          </dl>
-          <dl class="mouse-help">
-            <dt>Move</dt><dd>W A S D</dd>
-            <dt>Jump</dt><dd>space, twice to go higher, three times as the bird</dd>
-            <dt>Aim</dt><dd>mouse</dd>
-            <dt>Bolt</dt><dd>tap left button, or hold to charge</dd>
-            <dt>Other spells</dt><dd>left button</dd>
-            <dt>Animal form</dt><dd>Shift or F, left button attacks</dd>
-            <dt>Switch spell</dt><dd>1, 2, 3 or wheel</dd>
-            <dt>See yourself</dt><dd>V, hold C to look around</dd>
-            <dt>Menu</dt><dd>Esc</dd>
-          </dl>
+        </header>
+        <div class="pages">
+          <div id="tabs" role="tablist" aria-label="Menu">
+            <button type="button" role="tab" id="match-tab" aria-controls="match-page">Match</button>
+            <button type="button" role="tab" id="controls-tab" aria-controls="controls-page">Controls</button>
+            <button type="button" role="tab" id="settings-tab" aria-controls="settings-page">Settings</button>
+          </div>
+          <section role="tabpanel" id="match-page" aria-labelledby="match-tab">
+            <h2 id="hunter-label">Hunter</h2>
+            <div class="choices" id="hunter" role="radiogroup" aria-labelledby="hunter-label"></div>
+            <p id="hunter-summary"></p>
+            <h2 id="opponents-label">Opponents</h2>
+            <div class="choices row" id="opponents" role="radiogroup" aria-labelledby="opponents-label"></div>
+            <div id="skill-group">
+              <h2 id="skill-label">Difficulty</h2>
+              <div class="choices row" id="skill" role="radiogroup" aria-labelledby="skill-label"></div>
+            </div>
+            <p id="change-note">Changing any of these starts a new match.</p>
+          </section>
+          <section role="tabpanel" id="controls-page" aria-labelledby="controls-tab" hidden>
+            <dl class="touch-help">
+              <dt>Move</dt><dd>Drag on the left</dd>
+              <dt>Aim</dt><dd>Drag on the right, or on a button</dd>
+            </dl>
+            <dl class="mouse-help">
+              <dt>Move</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd>
+              <dt>Jump</dt><dd><kbd>Space</kbd> twice, or three times as the bird</dd>
+              <dt>Cast</dt><dd><kbd>Left mouse</kbd> hold to charge Bolt</dd>
+              <dt>Switch spell</dt><dd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> or the wheel</dd>
+              <dt>Animal form</dt><dd><kbd>Shift</kbd> or <kbd>F</kbd></dd>
+              <dt>See yourself</dt><dd><kbd>V</kbd> then hold <kbd>C</kbd> to look around</dd>
+              <dt>Menu</dt><dd><kbd>Esc</kbd></dd>
+            </dl>
+          </section>
+          <section role="tabpanel" id="settings-page" aria-labelledby="settings-tab" hidden>
+            <label for="sensitivity">Aim speed <output id="sensitivity-value"></output></label>
+            <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
+            <label class="check">Sound <input id="sound" type="checkbox" /></label>
+            <label class="check touch-help">Slow down over opponents <input id="aim-help" type="checkbox" /></label>
+          </section>
         </div>
       </div>
     </div>

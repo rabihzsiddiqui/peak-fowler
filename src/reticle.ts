@@ -1,6 +1,7 @@
 import { EMBER, type SpellId } from './sim/arsenal';
 import { TICK } from './sim/game';
-import { SPELL_COLOURS } from './render/palette';
+import { css, SPELL_COLOURS } from './render/palette';
+import { n, svg } from './svg';
 
 /** One of the three floating lines, placed around the middle of the screen. Sizes are in pixels. */
 interface Line {
@@ -57,8 +58,6 @@ function approach<T extends object>(from: T, to: T, amount: number): void {
   }
 }
 
-const n = (value: number) => value.toFixed(2);
-
 function ringPath({ ring, triangle }: Shape): string {
   const points = Array.from({ length: POINTS }, (_, i) => {
     const angle = (i / POINTS) * Math.PI * 2 - Math.PI / 2;
@@ -77,13 +76,6 @@ function linePath({ length, width }: Line): string {
   const half = length / 2;
   const bow = length * 0.14;
   return `M${n(-half)} 0Q0 ${n(bow + width)} ${n(half)} 0Q0 ${n(bow - width)} ${n(-half)} 0Z`;
-}
-
-function svg<K extends keyof SVGElementTagNameMap>(tag: K, className: string, parent: Element): SVGElementTagNameMap[K] {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  el.setAttribute('class', className);
-  parent.append(el);
-  return el;
 }
 
 export class Reticle {
@@ -111,7 +103,7 @@ export class Reticle {
     approach(shape, goal, 1 - Math.exp(-dt * 13));
 
     this.root.classList.toggle('hit', hit);
-    this.root.style.setProperty('--spell', `#${SPELL_COLOURS[spell].toString(16).padStart(6, '0')}`);
+    this.root.style.setProperty('--spell', css(SPELL_COLOURS[spell]));
     for (const ring of this.rings) ring.setAttribute('d', ringPath(shape));
     this.gems.setAttribute('d', gemsPath(shape));
     this.dot.setAttribute('r', n(shape.dot));

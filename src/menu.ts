@@ -1,0 +1,102 @@
+import { $, element } from './dom';
+import { glyphIcon } from './glyphs';
+import { HUNTERS, SPELLS, type HunterId } from './sim/arsenal';
+import { KILLS_TO_WIN, MATCH_SECONDS, ranking, type Game } from './sim/game';
+import { CHOICES, type Settings } from './settings';
+
+const LABELS: Record<string, string> = {
+  '1': '1 bot', '2': '2 bots', '3': '3 bots', none: 'Practice', easy: 'Easy', medium: 'Medium', hard: 'Hard',
+};
+const PAGES = ['match', 'controls', 'settings'];
+
+/** Fills the menu's option groups and reports each change. */
+export function setupChoices(settings: Settings, changed: (key: keyof typeof CHOICES) => void): void {
+  for (const key of ['hunter', 'opponents', 'skill'] as const) {
+    const buttons = CHOICES[key].map((value) => {
+      const button = element('button') as HTMLButtonElement;
+      button.type = 'button';
+      button.setAttribute('role', 'radio');
+      if (key === 'hunter') {
+        const { name, spell, form } = HUNTERS[value as HunterId];
+        const casts = element('span');
+        casts.append(glyphIcon(spell), `${SPELLS[spell].name}, ${form.name.toLowerCase()}`);
+        button.append(glyphIcon(value as HunterId), element('strong', name), casts);
+      } else {
+        button.textContent = LABELS[value]!;
+      }
+      button.addEventListener('click', () => {
+        if (settings[key] === value) return;
+        Object.assign(settings, { [key]: value });
+        show();
+        changed(key);
+      });
+      $(key).append(button);
+      return { value, button };
+    });
+    const show = () => {
+      for (const { value, button } of buttons) button.setAttribute('aria-checked', String(settings[key] === value));
+      if (key === 'hunter') $('hunter-summary').textContent = HUNTERS[settings.hunter].summary;
+      if (key === 'opponents') $('skill-group').hidden = settings.opponents === 'none';
+    };
+    show();
+  }
+}
+
+/** The tabs that switch between the menu's pages. The arrow keys move between them. */
+export function setupPages(): void {
+  const open = (page: string) => {
+    for (const id of PAGES) {
+      const chosen = id === page;
+      $(`${id}-page`).hidden = !chosen;
+      $(`${id}-tab`).setAttribute('aria-selected', String(chosen));
+      $(`${id}-tab`).tabIndex = chosen ? 0 : -1;
+    }
+  };
+  PAGES.forEach((id, i) => {
+    $(`${id}-tab`).addEventListener('click', () => open(id));
+    $(`${id}-tab`).addEventListener('keydown', (e) => {
+      const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) return;
+      const next = PAGES[(i + step + PAGES.length) % PAGES.length]!;
+      open(next);
+      $(`${next}-tab`).focus();
+    });
+  });
+  open('match');
+}
+
+/** Whether a game is under way, so that leaving it would lose something. */
+export function inProgress({ match, players }: Game): boolean {
+  return match ? !match.over && match.timeLeft < MATCH_SECONDS : players[0]!.shots > 0;
+}
+
+export function showMenu(game: Game): void {
+  const { match } = game;
+  const order = ranking(game);
+  const started = inProgress(game);
+  const best = order[0]!, second = order[1];
+  const draw = second !== undefined && second.kills === best.kills && second.deaths === best.deaths;
+  $('title').textContent = started ? 'Paused' : !match?.over ? 'Peak Fowler' : draw ? 'A draw' : best.id === 0 ? 'You win!' : `${best.name} wins`;
+  $('intro').textContent = match
+    ? `First to ${KILLS_TO_WIN} takedowns wins, or the most after ${MATCH_SECONDS / 60} minutes.`
+    : 'Practice on still targets, with every spell to try.';
+  $('play').textContent = match?.over ? 'Play again' : started ? 'Resume' : 'Play';
+  $('restart').hidden = $('change-note').hidden = !started;
+
+  const table = $('ranking');
+  table.replaceChildren();
+  // The standings take the place of the introductions.
+  table.hidden = !match || !(started || match.over);
+  $('intro').hidden = $('hunter-summary').hidden = !table.hidden;
+  if (table.hidden) return;
+  const row = (tag: string, cells: (string | number)[], className = '') => {
+    const tr = element('tr', '', className);
+    tr.append(...cells.map((c) => element(tag, String(c))));
+    table.append(tr);
+  };
+  row('th', ['', 'Takedowns', 'Defeated', 'Accuracy']);
+  for (const p of order) {
+    const accuracy = p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%';
+    row('td', [p.name, p.kills, p.deaths, accuracy], p.id === 0 ? 'you' : '');
+  }
+}

@@ -1,14 +1,37 @@
+@font-face {
+  font-family: 'Grenze Gotisch';
+  font-weight: 600;
+  src: url('./assets/fonts/grenze-gotisch-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Grenze;
+  font-weight: 500;
+  src: url('./assets/fonts/grenze-500.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Grenze;
+  font-weight: 700;
+  src: url('./assets/fonts/grenze-700.woff2') format('woff2');
+}
+
 :root {
+  color-scheme: dark;
   --ink: #0b0d1c;
   --deep: #070812;
-  --pale: #e4e2f0;
+  --pale: #ece6da;
   --hot: #6f9bff;
-  --gold: #cda45f;
-  --display: 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --gold: #d3a75f;
+  --bronze: #7d5a2e;
+  --blood: #c22f45;
+  --display: 'Grenze Gotisch', 'Palatino Linotype', Palatino, Georgia, serif;
   --left: env(safe-area-inset-left, 0px);
   --right: env(safe-area-inset-right, 0px);
   --top: env(safe-area-inset-top, 0px);
   --bottom: env(safe-area-inset-bottom, 0px);
+  /* The life bar's width. The score hangs below it. */
+  --arch: clamp(230px, 42vw, 580px);
 }
 
 * {
@@ -23,7 +46,8 @@ body {
   overscroll-behavior: none;
   background: var(--deep);
   color: var(--pale);
-  font: 600 16px/1.4 system-ui, sans-serif;
+  font: 500 18px/1.35 Grenze, Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -44,81 +68,167 @@ body {
   touch-action: none;
 }
 
+.glyph {
+  fill: currentColor;
+}
+
+/* While playing */
+
 #hud {
   pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-
-#score,
-#health,
-#fps,
-#feed div {
-  padding: 4px 14px;
-  border-radius: 999px;
-  background: rgb(11 13 28 / 0.7);
-}
-
-#score {
-  position: absolute;
-  top: calc(12px + var(--top));
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
+  text-shadow: 0 1px 3px var(--ink), 0 0 8px var(--ink);
 }
 
 #health {
   position: absolute;
-  top: calc(12px + var(--top));
-  left: calc(16px + var(--left));
-  width: 170px;
-  overflow: hidden;
+  top: calc(6px + var(--top));
+  left: 50%;
+  width: var(--arch);
+  margin-left: calc(var(--arch) / -2);
+  filter: drop-shadow(0 2px 5px rgb(4 5 14 / 0.8));
 }
 
-#health-bar {
+#health svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+#health .frame,
+#health .setting,
+#health .crest {
+  fill: url(#gilding);
+  stroke: #2b1b0c;
+  stroke-width: 1;
+}
+
+#health .trough {
+  fill: #12080f;
+}
+
+#health .fill {
+  fill: var(--blood);
+}
+
+#health .shine {
+  fill: #ff8d8d;
+  opacity: 0.45;
+}
+
+#health .lost {
+  fill: #f3dcc0;
+  opacity: 0.8;
+}
+
+#health .notch {
+  stroke: #3a2412;
+  stroke-width: 2.5;
+}
+
+#health .gem {
+  fill: #2447d8;
+}
+
+#health .facet {
+  fill: #a9c4ff;
+  opacity: 0.35;
+}
+
+#health.low .fill {
+  animation: throb 0.7s ease-in-out infinite alternate;
+}
+
+#health.low .gem {
+  fill: #e0364c;
+}
+
+@keyframes throb {
+  to {
+    fill: #ff6673;
+  }
+}
+
+#score {
   position: absolute;
-  inset: 0;
-  background: #c23b45;
-  transform-origin: left;
+  top: calc(6px + var(--top) + var(--arch) * 0.155);
+  left: 50%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: 16px;
+  width: calc(var(--arch) * 0.8);
+  margin-left: calc(var(--arch) * -0.4);
+  white-space: nowrap;
 }
 
-#health-value {
-  position: relative;
+#score > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
-#health.low {
-  outline: 2px solid var(--hot);
+#score > :first-child {
+  justify-content: flex-end;
+}
+
+#score b {
+  font: 600 26px/1 var(--display);
+}
+
+#score #clock {
+  min-width: 2.4em;
+  color: #f0d59c;
+  text-align: center;
+}
+
+#clock:empty {
+  display: none;
+}
+
+#score:has(#clock:empty) {
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
 }
 
 #fps {
   position: absolute;
-  top: calc(48px + var(--top));
+  top: calc(10px + var(--top));
   left: calc(16px + var(--left));
-  background: none;
-  font-size: 13px;
-  text-shadow: 0 0 4px var(--ink);
+  font-size: 14px;
+  opacity: 0.65;
 }
 
 #feed {
   position: absolute;
-  top: calc(60px + var(--top));
-  right: calc(16px + var(--right));
+  top: calc(66px + var(--top));
+  right: 0;
   display: grid;
   gap: 4px;
   justify-items: end;
-  font-size: 14px;
+  font-size: 16px;
+}
+
+#feed div {
+  padding: 3px calc(18px + var(--right)) 3px 44px;
+  background: linear-gradient(90deg, transparent, rgb(8 9 22 / 0.8) 40%);
 }
 
 #feed .mine {
-  background: var(--pale);
-  color: var(--ink);
+  color: #ffdf9e;
+  font-weight: 700;
 }
 
 #message {
   position: absolute;
-  inset: 58% 0 auto;
-  font: 600 26px/1.2 var(--display);
+  inset: 56% 0 auto;
+  padding: 14px 0 16px;
+  background: linear-gradient(90deg, transparent 15%, rgb(8 5 14 / 0.8) 40% 60%, transparent 85%);
   text-align: center;
-  text-shadow: 0 0 8px var(--ink), 0 0 2px var(--ink);
+}
+
+#message strong {
+  display: block;
+  font: 600 40px/1.1 var(--display);
 }
 
 /* Red edges when hurt, and a mark on the side the hit came from. */
@@ -133,13 +243,15 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 180px;
-  height: 180px;
-  margin: -90px;
-  border: 7px solid transparent;
-  border-top-color: #ff4d4d;
-  border-radius: 50%;
+  width: 220px;
+  height: 220px;
+  margin: -110px;
   opacity: 0;
+}
+
+#hurt-from path {
+  fill: #ff4a55;
+  stroke: rgb(30 4 10 / 0.7);
 }
 
 #crosshair {
@@ -194,35 +306,142 @@ body {
   stroke: var(--hot);
 }
 
+/* The three spells, set on the corners of a triangle that turns. */
 #spells {
+  --size: 208px;
   position: absolute;
-  left: 50%;
-  bottom: calc(14px + var(--bottom));
+  left: calc(14px + var(--left));
+  bottom: calc(16px + var(--bottom));
   display: flex;
-  gap: 6px;
-  transform: translateX(-50%);
-  white-space: nowrap;
+  align-items: center;
+  transform: perspective(700px) rotateY(16deg);
+  transform-origin: left;
 }
 
-#spells div {
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: rgb(11 13 28 / 0.7);
+#spells svg {
+  width: var(--size);
+  height: var(--size);
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgb(4 5 14 / 0.75));
 }
 
-#spells .missing {
-  opacity: 0.45;
+#spells .wheel,
+#spells .upright {
+  transition: transform 0.42s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+#spells .edges,
+#spells .pointer {
+  fill: var(--gold);
+  stroke: #2b1b0c;
+}
+
+#spells .socket {
+  transition: transform 0.3s, opacity 0.3s;
+  transform: scale(0.82);
+}
+
+#spells .plate {
+  fill: var(--bronze);
+  stroke: #1c1108;
+}
+
+#spells .well {
+  fill: rgb(10 11 28 / 0.92);
+}
+
+#spells .ring {
+  fill: none;
+  stroke: var(--spell);
+  stroke-width: 3;
+}
+
+#spells .socket .glyph {
+  fill: color-mix(in srgb, var(--spell) 70%, white);
+  transform: scale(1.12);
+}
+
+#spells .tab {
+  fill: #17142b;
+  stroke: var(--bronze);
+}
+
+#spells .key {
+  fill: var(--pale);
+  font: 700 13px/1 Grenze, Georgia, serif;
+  text-anchor: middle;
 }
 
 #spells .current {
-  background: var(--pale);
-  color: var(--ink);
+  transform: scale(1.24);
 }
 
-/* Phones have less room, so they show only what is in use. */
-.touch #spells div:not(.current) {
-  display: none;
+#spells .current .plate {
+  fill: #edc987;
 }
+
+#spells .current .well {
+  fill: color-mix(in srgb, var(--spell) 32%, #0a0b1c);
+}
+
+#spells .current .glyph {
+  fill: white;
+}
+
+#spells .missing {
+  opacity: 0.55;
+}
+
+#spells .missing :is(.ring, .glyph) {
+  opacity: 0.35;
+}
+
+/* In animal form the spells rest and the emblem in the middle takes over. */
+#spells .beast {
+  color: #a08a64;
+  transition: transform 0.3s, color 0.3s;
+}
+
+#spells .beast .plate {
+  fill: #12132a;
+  stroke: var(--bronze);
+  stroke-width: 1.5;
+}
+
+#spells.in-form .beast {
+  color: white;
+  transform: scale(1.5);
+}
+
+#spells.in-form .beast .plate {
+  fill: #2238a8;
+  stroke: #edc987;
+}
+
+#spells.in-form .socket {
+  opacity: 0.4;
+  transform: scale(0.7);
+}
+
+#spells.in-form .pointer {
+  opacity: 0;
+}
+
+#spells div {
+  margin-left: 8px;
+}
+
+#spells strong {
+  display: block;
+  font: 600 32px/1 var(--display);
+  color: color-mix(in srgb, var(--spell) 35%, white);
+}
+
+#spells.in-form strong {
+  color: var(--pale);
+}
+
+/* Touch controls */
 
 #touch {
   display: none;
@@ -236,9 +455,10 @@ body {
 .button,
 #stick {
   position: absolute;
-  border: 2px solid rgb(228 226 240 / 0.75);
+  border: 2px solid var(--gold);
   border-radius: 50%;
-  background: rgb(11 13 28 / 0.35);
+  background: radial-gradient(rgb(26 28 66 / 0.35), rgb(8 9 22 / 0.6));
+  box-shadow: 0 0 0 3px rgb(20 12 6 / 0.55), inset 0 0 0 4px rgb(20 12 6 / 0.35);
 }
 
 .button {
@@ -247,8 +467,8 @@ body {
 }
 
 .button.down {
-  background: rgb(111 155 255 / 0.75);
-  color: var(--ink);
+  background: rgb(66 98 226 / 0.8);
+  color: white;
 }
 
 #fire {
@@ -256,7 +476,7 @@ body {
   bottom: calc(56px + var(--bottom));
   width: 88px;
   height: 88px;
-  border-color: var(--hot);
+  font: 600 24px/1 var(--display);
 }
 
 #jump {
@@ -278,13 +498,12 @@ body {
   bottom: calc(158px + var(--bottom));
   width: 68px;
   height: 68px;
-  font-size: 14px;
 }
 
 /* The stick rests here as a hint, then jumps to wherever the thumb lands. */
 #stick {
   left: calc(104px + var(--left));
-  top: calc(100% - 104px - var(--bottom));
+  top: calc(100% - 92px - var(--bottom));
   width: 112px;
   height: 112px;
   margin: -56px;
@@ -299,19 +518,45 @@ body {
   position: absolute;
   inset: 32px;
   border-radius: 50%;
-  background: rgb(228 226 240 / 0.8);
+  background: radial-gradient(circle at 40% 30%, #f3d79c, #9a6c33);
 }
+
+/* The left thumb needs the lower corner, so the spells sit above it. */
+.touch #spells {
+  --size: 118px;
+  bottom: auto;
+  top: calc(44px + var(--top));
+}
+
+.touch #spells :is(.tab, .key) {
+  display: none;
+}
+
+.touch #spells strong {
+  font-size: 24px;
+}
+
+.touch #score {
+  gap: 10px;
+  font-size: 15px;
+}
+
+.touch #score b {
+  font-size: 20px;
+}
+
+/* Buttons */
 
 button {
   border: 0;
-  border-radius: 999px;
+  background: none;
+  color: var(--pale);
   font: inherit;
   cursor: pointer;
 }
 
-button:focus-visible,
-input:focus-visible {
-  outline: 3px solid var(--pale);
+:is(button, input):focus-visible {
+  outline: 2px solid #fff;
   outline-offset: 3px;
 }
 
@@ -321,19 +566,21 @@ input:focus-visible {
   right: calc(16px + var(--right));
   height: 44px;
   padding: 0 18px;
-  background: rgb(11 13 28 / 0.7);
-  color: var(--pale);
+  border: 1px solid var(--bronze);
+  background: rgb(8 9 22 / 0.7);
 }
 
 .paused :is(#menu-button, #touch, #hud) {
   display: none;
 }
 
+/* Menu. The hunter stands to the right of it. */
+
 #menu {
   display: none;
   overflow: auto;
-  padding: calc(20px + var(--top)) calc(20px + var(--right)) calc(20px + var(--bottom)) calc(20px + var(--left));
-  background: radial-gradient(circle at 50% 30%, rgb(20 20 58 / 0.72), rgb(5 6 14 / 0.93));
+  padding: calc(24px + var(--top)) calc(24px + var(--right)) calc(24px + var(--bottom)) calc(max(24px, 6vw) + var(--left));
+  background: linear-gradient(90deg, rgb(6 7 18 / 0.96), rgb(6 7 18 / 0.86) 36%, rgb(6 7 18 / 0) 66%);
 }
 
 .paused #menu {
@@ -342,101 +589,212 @@ input:focus-visible {
 
 .panel {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 22px 48px;
-  width: min(100%, 860px);
-  margin: auto;
+  gap: 26px;
+  width: min(100%, 460px);
+  margin: auto 0;
 }
 
 h1 {
-  font-family: var(--display);
   margin: 0;
-  font-size: clamp(32px, 7vw, 52px);
-  line-height: 1.05;
-  letter-spacing: 0.02em;
-  color: var(--gold);
-  text-shadow: 0 0 28px rgb(70 100 255 / 0.55);
+  font: 600 clamp(48px, 7vw, 84px) / 0.95 var(--display);
+  color: #f3dcae;
+  text-shadow: 0 3px 0 #3a2310, 0 0 34px rgb(70 100 255 / 0.55);
+}
+
+h2 {
+  margin: 16px 0 6px;
+  font: 500 17px/1.2 Grenze, Georgia, serif;
+  color: #cbb284;
 }
 
 p {
-  margin: 10px 0;
-  font-weight: 400;
+  margin: 8px 0;
+}
+
+.pages {
+  min-height: 338px; /* the tallest page, so the title stays put between them */
+}
+
+.flourish {
+  display: block;
+  width: min(100%, 320px);
+  margin: 14px 0 12px;
+  fill: var(--gold);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+/* A plate with pointed ends. The gold is the button itself, and the darker face lies on top of it. */
+.actions button {
+  --point: 18px;
+  --face: #14162f;
+  position: relative;
+  z-index: 0;
+  min-width: 150px;
+  height: 56px;
+  padding: 0 34px;
+  clip-path: polygon(var(--point) 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, var(--point) 100%, 0 50%);
+  background: linear-gradient(#f0d397, #8a6030);
+  font: 600 24px/1 var(--display);
+}
+
+.actions button::before {
+  content: '';
+  position: absolute;
+  inset: 2px 3px;
+  z-index: -1;
+  clip-path: inherit;
+  background: var(--face);
+}
+
+.actions #play {
+  --face: linear-gradient(#3f5cf0, #1b2288);
+  min-width: 210px;
+  color: #fff;
+  font-size: 30px;
+}
+
+.actions button:hover {
+  filter: brightness(1.2);
+}
+
+/* The clipped shape would cut off an outline, so focus turns the edge white and thick. */
+.actions button:focus-visible {
+  outline: none;
+  background: #fff;
+}
+
+.actions button:focus-visible::before {
+  inset: 4px 6px;
 }
 
 .portrait-hint {
   display: none;
 }
 
-@media (orientation: portrait) {
-  .touch #score {
-    top: calc(60px + var(--top));
-  }
+#tabs {
+  display: flex;
+  gap: 28px;
+  border-bottom: 1px solid rgb(211 167 95 / 0.4);
+}
 
-  .touch #feed {
-    top: calc(100px + var(--top));
-  }
+#tabs button {
+  position: relative;
+  height: 44px;
+  padding: 0;
+  font: 600 23px/1 var(--display);
+  color: #b3aa9c;
+}
 
-  .touch .portrait-hint {
-    display: block;
-    font-weight: 600;
-  }
+#tabs button:is(:hover, [aria-selected='true']) {
+  color: #f7e4bd;
+}
+
+#tabs [aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  rotate: 45deg;
+  background: var(--gold);
 }
 
 .choices {
   display: grid;
-  gap: 8px;
-  margin: 0 0 12px;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 10px;
 }
 
 .choices button {
-  padding: 10px 16px;
-  border: 1px solid rgb(205 164 95 / 0.35);
-  border-radius: 4px;
-  background: rgb(11 13 28 / 0.7);
-  color: var(--pale);
-  font-weight: 400;
-  text-align: left;
+  min-height: 44px;
+  border: 1px solid rgb(211 167 95 / 0.38);
+  background: rgb(14 15 36 / 0.85);
 }
 
-#hunter strong {
-  font-family: var(--display);
-  display: block;
-  font-size: 18px;
+.choices button:hover {
+  border-color: var(--gold);
 }
 
 .choices [aria-checked='true'] {
-  border-color: var(--gold);
-  background: linear-gradient(#2836a8, #1a1f6e);
+  border-color: #f0d397;
+  background: linear-gradient(#2c40bd, #171c66);
+  box-shadow: inset 0 0 0 3px rgb(8 9 26 / 0.55);
   color: #fff;
 }
 
 .row {
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
+  gap: 0;
 }
 
-.choices.row button {
-  padding: 10px 6px;
-  text-align: center;
+.row button + button {
+  border-left: 0;
+}
+
+#hunter button {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  align-items: center;
+  column-gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+}
+
+#hunter button > .glyph {
+  grid-row: span 2;
+  width: 46px;
+  color: var(--gold);
+}
+
+#hunter [aria-checked='true'] > .glyph {
+  color: #ffe3a8;
+}
+
+#hunter strong {
+  font: 600 25px/1 var(--display);
+}
+
+#hunter span {
+  font-size: 16px;
+}
+
+#hunter span .glyph {
+  width: 15px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+#hunter-summary {
+  min-height: 2.7em;
 }
 
 #change-note {
-  font-size: 14px;
-  opacity: 0.8;
+  color: #cbb284;
 }
 
 #ranking {
   width: 100%;
   margin: 12px 0;
   border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
 }
 
 #ranking :is(th, td) {
-  padding: 4px 8px 4px 0;
-  border-bottom: 1px solid rgb(228 226 240 / 0.25);
-  font-weight: 400;
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid rgb(211 167 95 / 0.28);
+  font-weight: 500;
   text-align: right;
+}
+
+#ranking th {
+  color: #cbb284;
 }
 
 #ranking :is(th, td):first-child {
@@ -444,47 +802,26 @@ p {
 }
 
 #ranking .you td {
-  color: var(--gold);
+  color: #ffdf9e;
   font-weight: 700;
-}
-
-#restart {
-  border-radius: 4px;
-  height: 56px;
-  padding: 0 22px;
-  background: rgb(228 226 240 / 0.18);
-  color: var(--pale);
 }
 
 [hidden] {
   display: none !important;
 }
 
-#play {
-  min-width: 160px;
-  height: 56px;
-  margin-top: 6px;
-  border: 1px solid var(--gold);
-  border-radius: 4px;
-  background: linear-gradient(#3549d6, #4a22a0);
-  color: #fff;
-  font: 600 22px/1 var(--display);
-}
-
-label {
+section label {
   display: flex;
-  justify-content: space-between;
-}
-
-.check {
-  justify-content: flex-start;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
+  justify-content: space-between;
+  min-height: 48px;
 }
 
 input {
-  accent-color: var(--hot);
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
 }
 
 input[type='range'] {
@@ -492,24 +829,226 @@ input[type='range'] {
   height: 36px;
 }
 
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  background: linear-gradient(90deg, var(--bronze), var(--gold));
+}
+
+input[type='range']::-moz-range-track {
+  height: 4px;
+  background: linear-gradient(90deg, var(--bronze), var(--gold));
+}
+
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  rotate: 45deg;
+  border: 2px solid #f0d397;
+  background: #2f49d8;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  rotate: 45deg;
+  border: 2px solid #f0d397;
+  border-radius: 0;
+  background: #2f49d8;
+}
+
+/* An empty setting that a gem drops into when it is on. */
 input[type='checkbox'] {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  margin-right: 5px;
+  rotate: 45deg;
+  border: 2px solid var(--gold);
+  background: #0d0e22;
+}
+
+input[type='checkbox']:checked {
+  background: linear-gradient(135deg, #86a5ff, #2440cf 55%);
+  box-shadow: inset 0 0 0 3px #0d0e22;
 }
 
 dl {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 2px 14px;
-  margin: 8px 0 0;
+  align-items: baseline;
+  gap: 10px 22px;
+  margin: 18px 0 0;
+}
+
+dt {
+  color: #cbb284;
 }
 
 dd {
   margin: 0;
-  font-weight: 400;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 28px;
+  margin-right: 5px;
+  padding: 1px 8px 2px;
+  border: 1px solid var(--bronze);
+  border-bottom-width: 3px;
+  background: #14162f;
+  font: inherit;
+  text-align: center;
 }
 
 .touch .mouse-help,
 body:not(.touch) .touch-help {
   display: none;
+}
+
+/* Short and wide, like a phone on its side: the title stands next to the choices. */
+@media (max-height: 560px) and (min-width: 600px) {
+  .panel {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+    gap: 36px;
+    width: 100%;
+  }
+
+  #menu {
+    background: rgb(6 7 18 / 0.82);
+  }
+
+  h1 {
+    font-size: 48px;
+  }
+
+  h2 {
+    margin-top: 10px;
+  }
+
+  .pages {
+    min-height: 0;
+  }
+
+  #hunter-summary {
+    display: none;
+  }
+
+  /* Playing on should never need a scroll. */
+  header {
+    display: grid;
+    justify-items: start;
+    align-content: start;
+  }
+
+  .actions {
+    order: -1;
+    gap: 8px;
+    margin: 0 0 6px;
+  }
+
+  .actions button {
+    min-width: 0;
+    height: 48px;
+    padding: 0 26px;
+    font-size: 20px;
+  }
+
+  .actions #play {
+    min-width: 150px;
+    font-size: 25px;
+  }
+
+  header :is(h1, .flourish) {
+    order: -2;
+  }
+
+  #ranking {
+    margin: 0;
+  }
+}
+
+/* With the standings in it, the menu needs to be tighter to fit a laptop screen. */
+@media (max-height: 800px) and (min-width: 600px) {
+  .panel:has(#ranking:not([hidden])) {
+    gap: 14px;
+
+    h1 {
+      font-size: 52px;
+    }
+
+    .flourish {
+      margin: 8px 0;
+    }
+
+    h2 {
+      margin-top: 10px;
+    }
+
+    #ranking {
+      margin: 0;
+    }
+
+    #ranking :is(th, td) {
+      padding-block: 3px;
+    }
+
+    #change-note {
+      margin-bottom: 0;
+    }
+  }
+}
+
+@media (orientation: portrait) {
+  #menu {
+    background: linear-gradient(rgb(6 7 18 / 0.35), rgb(6 7 18 / 0.9) 45%);
+  }
+
+  .panel {
+    margin: auto;
+  }
+
+  .touch .portrait-hint {
+    display: block;
+  }
+
+  #hunter button {
+    grid-template-columns: 34px 1fr;
+    column-gap: 10px;
+    padding: 10px;
+  }
+
+  #hunter button > .glyph {
+    width: 34px;
+  }
+
+  /* Below the menu button, so nothing is squeezed. */
+  .touch #health {
+    top: calc(58px + var(--top));
+  }
+
+  .touch #score {
+    top: calc(58px + var(--top) + var(--arch) * 0.155);
+    width: var(--arch);
+    margin-left: calc(var(--arch) / -2);
+  }
+
+  .touch {
+    --arch: min(84vw, 420px);
+  }
+
+  .touch #spells {
+    top: calc(170px + var(--top));
+  }
+
+  .touch #feed {
+    top: calc(170px + var(--top));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

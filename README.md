@@ -34,7 +34,9 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
     - `room.ts` has the arena layouts. Bots work out their own routes from them.
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
-- `src/reticle.ts` has the crosshairs. Each spell has its own, and one morphs into the next.
+- `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next.
+- `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
+- `src/glyphs.ts` holds the icons, and `src/style.css` the look of everything outside the 3D scene.
 - `src/render` draws the game with Three.js.
     - `hero.ts` moves the main character. Bodies and bones load in `body.ts` and arms are posed in `limbs.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
     - `bird.ts` has her bird form, which flies in the open and runs with its wings tucked in where space is tight, and `palette.ts` the colours they share. Opposing birds wear their player colour.
@@ -53,3 +55,5 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own.
 
 The bodies of the main character and Tusk start from the [MakeHuman](http://www.makehumancommunity.org/) base body, which is public domain (CC0). Their proportions, clothes and hair, her face, and his head, feet and boar are our own.
+
+The lettering is [Grenze](https://github.com/Omnibus-Type/Grenze) and [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch), under the SIL Open Font License in `public/font-license.txt`.
