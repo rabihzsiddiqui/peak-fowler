@@ -36,7 +36,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. E
 - `src/sim` holds the rules, the arena and the bots. It never touches the browser or Three.js, so it can later run on a server.
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
     - `room.ts` has the arena layouts: the Castle, the Mews and the practice room. Bots work out their own routes from them. A pickup marked `crowd` only appears with that many players or more.
-- `src/input` turns touch, mouse and keyboard into the same set of actions.
+- `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch.
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, and the rest built by `tools/bake-sounds.mjs`.
@@ -48,6 +48,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. E
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. Opponents wear his design in their own colours.
     - `change.ts` has the move between hunter and animal, which tumbles the way they are going, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears.
+    - `flame.ts` is the fire in Tusk's hand, which grows as he charges Ember.
     - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.
     - `props.ts` has the pickups and the jump pads.
     - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers.

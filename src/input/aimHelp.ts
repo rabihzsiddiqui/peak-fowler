@@ -1,28 +1,94 @@
+import type { SpellId } from '../sim/arsenal';
 import { firstSolidHit } from '../sim/collision';
-import { bodySpheres, eyeOf, TARGET_RADIUS, type Game } from '../sim/game';
+import { bodySpheres, eyeOf, TARGET_RADIUS, TICK, type Game } from '../sim/game';
 import { lookDirection } from '../sim/vec';
 
-const SLOWEST = 0.5;
+// Help for thumbs, which are far less exact than a mouse. It never aims for you: it only acts on something in plain
+// sight that you are already almost aiming at, and only while a thumb is busy.
 
-/** How much to slow touch aiming: 0.5 on a visible target or opponent, easing back to 1 a little outside its edge. */
-export function aimSlowdown(game: Game, yaw: number, pitch: number): number {
-  const eye = eyeOf(game.players[0]!);
-  const dir = lookDirection(yaw, pitch);
-  let slowdown = 1;
+/** How much slower aiming gets on a target. */
+const SLOWEST = 0.5;
+/** The share of a target's movement across the view that the aim follows. */
+const FOLLOW = 0.4;
+/** How quickly the aim settles towards a target, per second. */
+const PULL = 2.6;
+/** The part of a target around its middle where nothing pulls. */
+const FREE = 0.4;
+/** How far outside a target's edge the help reaches, in radians: about its own size, within these limits. */
+const REACH = [0.026, 0.07] as const;
+
+interface Mark {
+  /** Tells one part of one target or opponent from another. */
+  name: string;
+  /** 1 on the target, falling to 0 where the help ends. */
+  hold: number;
+  /** How large it looks, as an angle from its middle to its edge. */
+  size: number;
+  yaw: number;
+  pitch: number;
+}
+
+const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+/** The target or opponent in plain sight that is closest to the aim. */
+function markAt(game: Game, yaw: number, pitch: number): Mark | undefined {
+  const eye = eyeOf(game.players[0]!), dir = lookDirection(yaw, pitch);
   const spheres = [
-    ...game.targets.filter((t) => t.health > 0).map((t) => ({ pos: t.pos, radius: TARGET_RADIUS })),
-    ...game.players.slice(1).filter((p) => p.health > 0).flatMap(bodySpheres),
+    ...game.targets.filter((t) => t.health > 0).map((t) => ({ name: `target ${t.pos.x} ${t.pos.y} ${t.pos.z}`, pos: t.pos, radius: TARGET_RADIUS })),
+    ...game.players.slice(1).filter((p) => p.health > 0).flatMap((p) => bodySpheres(p).map((sphere, i) => ({ name: `player ${p.id} ${p.inForm} ${i}`, ...sphere }))),
   ];
-  for (const { pos, radius } of spheres) {
+  let best: Mark | undefined;
+  for (const { name, pos, radius } of spheres) {
     const dx = pos.x - eye.x, dy = pos.y - eye.y, dz = pos.z - eye.z;
     const distance = Math.hypot(dx, dy, dz);
     if (distance <= radius) continue;
     const off = Math.acos(Math.min(1, (dx * dir.x + dy * dir.y + dz * dir.z) / distance));
     const size = Math.asin(radius / distance);
-    // 0 inside the target, 1 at twice its size.
-    const outside = Math.max(0, off / size - 1);
-    if (outside >= 1 || firstSolidHit(eye, pos, game.room.solids) !== null) continue;
-    slowdown = Math.min(slowdown, SLOWEST + (1 - SLOWEST) * outside);
+    const hold = 1 - Math.max(0, off - size) / Math.min(REACH[1], Math.max(REACH[0], size));
+    if (hold <= (best?.hold ?? 0) || firstSolidHit(eye, pos, game.room.solids) !== null) continue;
+    best = { name, hold, size, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
   }
-  return slowdown;
+  return best;
+}
+
+/** What the thumbs are doing. */
+export interface Thumbs {
+  aiming: boolean;
+  firing: boolean;
+  moving: boolean;
+}
+
+export class AimHelp {
+  /** Multiplier for touch aiming: lower on a target. */
+  slowdown = 1;
+  private last?: Mark;
+
+  /** Nudges the aim for one tick. Call it with the aim the next command will carry. */
+  guide(game: Game, aim: { yaw: number; pitch: number }, { aiming, firing, moving }: Thumbs, spell: SpellId): void {
+    const mark = markAt(game, aim.yaw, aim.pitch);
+    const { last } = this;
+    this.last = mark;
+    this.slowdown = mark ? 1 - (1 - SLOWEST) * mark.hold : 1;
+    if (!mark || !(aiming || firing || moving)) return;
+
+    // Keep part of the pace when either of you moves.
+    if (last?.name === mark.name) {
+      aim.yaw += turnTo(last.yaw, mark.yaw) * FOLLOW * mark.hold;
+      aim.pitch += (mark.pitch - last.pitch) * FOLLOW * mark.hold;
+    }
+    // Ember flies in an arc and has to be aimed high, so nothing pulls it down.
+    if (!(aiming || firing) || spell === 'ember') return;
+    const across = turnTo(aim.yaw, mark.yaw), up = mark.pitch - aim.pitch;
+    const off = Math.hypot(across * Math.cos(aim.pitch), up), free = mark.size * FREE;
+    if (off <= free) return;
+    const pull = (1 - Math.exp(-PULL * TICK)) * mark.hold * (1 - free / off);
+    aim.yaw += across * pull;
+    aim.pitch += up * pull;
+  }
+
+  /** Forgets the target, when the player turns up somewhere else or takes over with a mouse. */
+  reset(): void {
+    this.slowdown = 1;
+    this.last = undefined;
+  }
 }

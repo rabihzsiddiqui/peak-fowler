@@ -5,9 +5,10 @@ import type { Player } from '../sim/game';
 import { Body } from './body';
 import { carryHunter, ease, pathOf, Shine, swell } from './change';
 import { Fighter, type Style } from './fighter';
+import { Flame } from './flame';
 import { openHand, type Figure, type Motion } from './figure';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
-import { BRUTE, css, glowSprite, magicColour, painted, shaded, SPELL_COLOURS, surface } from './palette';
+import { atPeak, BRUTE, css, glowSprite, magicColour, painted, shaded, SPELL_COLOURS, surface } from './palette';
 import { Cloth, type Limb } from './shape';
 
 const { lerp, smoothstep } = THREE.MathUtils;
@@ -116,10 +117,12 @@ export class Ember {
     this.group.scale.setScalar(size);
   }
 
-  update(time: number): void {
+  /** `heat` runs from 0 to 1 as he charges his fire. */
+  update(time: number, heat = 0): void {
     const beat = 0.9 + 0.12 * Math.sin(time * 3.1) + 0.05 * Math.sin(time * 11);
-    this.core.material.color.setScalar(beat);
-    this.glow.material.opacity = 0.42 * beat;
+    this.core.material.color.setScalar(beat * (1 + heat * 1.5));
+    this.glow.material.opacity = (0.42 + heat * 0.5) * beat;
+    this.glow.scale.setScalar(0.24 * (1 + heat * 1.6));
   }
 }
 
@@ -175,6 +178,9 @@ export class Tusk implements Figure {
   private pose = { ...HAND_POSES.ember };
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.ember, 0.3);
+  private flame = new Flame();
+  private blaze = 0;
+  private flash = 0;
   private fighter = new Fighter(this.body, STYLE);
   private shine: Shine;
 
@@ -186,7 +192,7 @@ export class Tusk implements Figure {
     this.body.anchor('spine_03').add(this.ember.group);
     this.addSkirt(cloth, hips);
     this.body.bones.get('hand_r')!.add(this.focus);
-    this.focus.add(this.magic);
+    this.focus.add(this.magic, this.flame.mesh);
     this.shine = new Shine(this.figure, BRUTE.ember);
   }
 
@@ -269,12 +275,19 @@ export class Tusk implements Figure {
     const path = pathOf('tusk', change);
     carryHunter(this.figure, 'tusk', path);
     this.shine.set(path.shine);
-    this.ember.update(time);
+    // His fire: it grows with the charge, flares up when it is ready and then blazes on.
+    const fed = p.spell === 'ember' && !taken ? p.charge : 0, peak = atPeak(p);
+    if (peak && this.blaze === 0) this.flash = 1;
+    this.flash *= Math.exp(-dt * 6);
+    this.blaze = peak ? this.blaze + (1 - this.blaze) * (1 - Math.exp(-dt * 14)) : 0;
+    const { blaze, flash } = this;
+    this.flame.update(time, fed ? 0.2 + fed * 0.3 + blaze * 0.15 + flash * 0.3 : 0, fed ? 0.3 + fed * 0.6 + blaze * 0.3 + flash * 0.4 : 0, Math.max(fed * 0.6, blaze));
+    this.ember.update(time, fed * 0.6 + blaze * 0.4 + flash);
     magicColour(p, this.magic.material.color);
     // A little magic smoulders in his hand between casts.
     const lit = Math.max(raised, 0.45 * (1 - taken));
     this.magic.material.opacity = lit;
-    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35);
+    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35 + blaze * 0.25 + flash * 0.9);
     const limbs = this.legs();
     if (billow) for (const cloth of this.skirt) cloth.update(time, drift, limbs);
   }

@@ -10,8 +10,10 @@ export const SPELL_COLOURS: Record<SpellId, number> = { bolt: 0x5fa8ff, ember: 0
 /** What Kestrel's Bolt turns to when it overcharges. */
 export const OVERCHARGED = 0xffb01c;
 const yellow = new THREE.Color(OVERCHARGED);
+/** Whether a hunter holds their own spell at its very strongest: Kestrel's overcharged Bolt, or Tusk's full Ember. */
+export const atPeak = (p: Player) => p.over >= 1 || (p.hunter === 'tusk' && p.spell === 'ember' && p.charge >= 1);
 /** The colour of the magic in a player's hand. It warms as an overcharge nears, then turns all at once. */
-export const magicColour = (p: Player, out: THREE.Color) => out.set(SPELL_COLOURS[p.spell]).lerp(yellow, p.over < 1 ? p.over * 0.4 : 1);
+export const magicColour = (p: Player, out: THREE.Color) => out.set(SPELL_COLOURS[p.spell]).lerp(yellow, p.spell === 'ember' ? (atPeak(p) ? 0.5 : 0) : p.over < 1 ? p.over * 0.4 : 1);
 /** You, then each opponent. */
 export const PLAYER_COLOURS = [0x2a3fc4, 0x8f2f33, 0x4d6b3a, 0x8a6a2f];
 

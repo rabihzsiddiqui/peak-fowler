@@ -73,6 +73,7 @@ export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): v
       return;
     }
     controls.look(e.clientX - finger.x, e.clientY - finger.y, LOOK_SPEED * controls.touchSlowdown);
+    controls.aimedByTouch();
     finger.x = e.clientX;
     finger.y = e.clientY;
   });

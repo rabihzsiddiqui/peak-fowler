@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { HUNTERS, type HunterId, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { openHand } from './figure';
+import { Flame } from './flame';
 import { Hand } from './hand';
 import { HandChain } from './jewellery';
-import { BRUTE, flareSprite, glowSprite, LEATHER, magicColour, shaded, SKIN, surface } from './palette';
+import { atPeak, BRUTE, flareSprite, glowSprite, LEATHER, magicColour, shaded, SKIN, surface } from './palette';
 import { grid } from './shape';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
@@ -121,6 +122,7 @@ const HEAVY_CHARGED: Gesture = {
 const HEAVY_CUP: Gesture = {
   ...GESTURES.ember,
   digits: [finger(0.1, 0.4, 0.7, -0.1), ...GESTURES.ember.digits.slice(1)] as Gesture['digits'],
+  glow: 0.05,
 };
 
 /** Tusk's Ray: turned back up, with the thick thumb held low so that the pointing finger stands clear. */
@@ -141,7 +143,7 @@ const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place:
   tusk: { size: 1.14, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
-/** Sparks that circle the magic. An overcharge doubles them. */
+/** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
 
 export class CastingArm {
@@ -153,6 +155,8 @@ export class CastingArm {
   private core = glowSprite(0xffffff, 1);
   private flare = flareSprite(0xffffff, 1);
   private motes = Array.from({ length: MOTES * 2 }, () => glowSprite(0xffffff, 0.012));
+  /** Only Tusk can feed Ember, so only his burns with real flames. */
+  private flame?: Flame;
   private light = new THREE.PointLight(0xffffff, 0, 1.2, 1.6);
   private pose = { ...structuredClone(GESTURES.bolt), focus: [0, 0, -0.2] };
   private opened = 0;
@@ -161,11 +165,12 @@ export class CastingArm {
   private recoil = 0;
   private flash = 0;
   private color = new THREE.Color();
-  /** How far the magic has swelled into its overcharged state, and the burst of light as it does. */
+  /** How far the magic has swelled into its strongest state, and the burst of light as it does. */
   private swell = 0;
   /** How far Kestrel's fingertips have curled in to hold a full charge. An overcharge forces them straight. */
   private clench = 0;
   private pop = 0;
+  private wasFull = false;
   private time = 0;
 
   constructor(private hunter: HunterId) {
@@ -187,6 +192,7 @@ export class CastingArm {
     else this.dressTusk(add);
 
     this.magic.add(this.halo, this.core, this.flare, this.light, ...this.motes);
+    if (hunter === 'tusk') this.magic.add((this.flame = new Flame()).mesh);
     this.hand.palm.add(this.magic);
   }
 
@@ -230,9 +236,13 @@ export class CastingArm {
     this.recoil += (this.kick - this.recoil) * (1 - Math.exp(-dt * 30));
     this.flash *= Math.exp(-dt * 16);
     const over = p.over >= 1;
-    if (over && this.swell === 0) this.pop = 1;
+    const peak = atPeak(p), full = p.charge >= 1;
+    if (peak && this.swell === 0) this.pop = 1;
+    // Tusk's Bolt goes no further than full, so a smaller flash marks that.
+    else if (full && !this.wasFull && this.hunter === 'tusk') this.pop = 0.6;
+    this.wasFull = full;
     this.pop *= Math.exp(-dt * 7);
-    this.swell = over ? this.swell + (1 - this.swell) * (1 - Math.exp(-dt * 14)) : 0;
+    this.swell = peak ? this.swell + (1 - this.swell) * (1 - Math.exp(-dt * 14)) : 0;
     // The hand opens as Bolt charges, and closes again a moment after the charge is let go.
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * 6));
     const holding = this.hunter === 'kestrel' && p.spell === 'bolt' && p.charge > 0 && !over;
@@ -260,7 +270,7 @@ export class CastingArm {
     const shake = p.charge * 0.002 + this.swell * 0.0045;
     this.group.position.set(
       0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake,
-      -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake,
+      -0.115 + pose.offset[1] + this.place[1] + breath + this.pop * 0.012 - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake,
       -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03,
     );
     const strain = this.swell * 0.014;
@@ -288,12 +298,15 @@ export class CastingArm {
     const color = magicColour(p, this.color);
     const flicker = 1 + Math.sin(this.time * 23) * 0.06 + Math.sin(this.time * 37) * 0.05;
     // The magic flares as it leaves, then gathers again.
-    const size = (pose.glow * (1 - recoil * 0.7) + p.charge * (p.spell === 'ember' ? 0.1 : 0.06) + this.swell * 0.045 + this.pop * 0.07) * flicker + this.flash * (p.spell === 'bolt' ? 0.045 : 0.09);
+    const fed = this.flame && p.spell === 'ember' ? p.charge : 0;
+    const size = (pose.glow * (1 - recoil * 0.7) + p.charge * (p.spell === 'ember' && !fed ? 0.1 : 0.06) + this.swell * 0.045 + this.pop * (fed ? 0.2 : 0.07)) * flicker + this.flash * (p.spell === 'bolt' ? 0.045 : 0.09);
     this.halo.material.color.copy(color);
     // A white heart would wash out the yellow.
     this.core.material.color.copy(WHITE).lerp(color, this.swell);
-    this.halo.material.opacity = 0.85;
-    this.core.material.opacity = 1 - this.swell * 0.55;
+    this.halo.material.opacity = this.flame && p.spell === 'ember' ? 0.45 + this.pop * 0.5 : 0.85;
+    // Real flames need no white heart either, only a glow around their foot.
+    const flames = this.flame && p.spell === 'ember' ? 1 : 0;
+    this.core.material.opacity = (1 - this.swell * 0.55) * (1 - flames * 0.65);
     const spot = this.focus(new THREE.Vector3());
     const further = 1 + pose.behind / spot.length(); // the eye is at the origin
     this.halo.position.copy(this.magic.worldToLocal(spot.multiplyScalar(further)));
@@ -305,6 +318,9 @@ export class CastingArm {
     this.flare.material.rotation = this.time * 1.8;
     this.flare.position.copy(this.halo.position);
     this.flare.scale.setScalar(size * (2 + Math.sin(this.time * 31) * 0.2 + this.pop) * this.swell * further);
+    // The flames climb out of his palm as he feeds them, leap up when they are ready, and stay high.
+    const burning = this.flame && p.spell === 'ember' ? 1 - recoil * 0.8 : 0;
+    this.flame?.update(this.time, burning * (0.07 + fed * 0.1 + this.swell * 0.06 + this.pop * 0.08), burning * (0.08 + fed * 0.16 + this.swell * 0.04 + this.pop * 0.13), Math.max(fed * 0.6, this.swell));
     this.light.color.copy(color);
     // Held off the palm a little, so it lights the hand softly.
     this.light.position.set(0, goal.focus ? -0.06 : 0, goal.focus ? -0.03 : 0);
