@@ -295,13 +295,6 @@ export function dress(body: Body, dyes: Dyes): Outfit {
       const r = 0.165 + 0.3 * v ** 1.1 + Math.sin(u * Math.PI * 3) * 0.018 * v;
       out.set(Math.sin(a) * r, level - 0.045 - 1.13 * v, -Math.cos(a) * (0.09 + (r - 0.165) * 1.1 + 0.03 * v));
     }, 1.25, s * 1.3 + 2);
-    // Each tail can open into a wing, with its front edge along her arm and a hem like flight feathers.
-    tail.addWing((u, v, out) => {
-      const span = s > 0 ? 1 - u : u;
-      const feathers = 1 - 0.2 * Math.abs(Math.sin(span * Math.PI * 4.5)) * v;
-      const chord = (0.82 - 0.42 * span ** 1.6) * feathers;
-      out.set(s * (0.06 + span * 0.98), level + 0.015 + 0.07 * Math.sin(span * Math.PI) - chord * v - 0.1 * span * v, 0.035 + 0.06 * Math.sin(v * Math.PI));
-    });
     chest.add(tail.mesh);
     return tail;
   });

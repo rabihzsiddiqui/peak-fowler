@@ -132,15 +132,13 @@ const MOVED = new THREE.Vector3(), THIGH = new THREE.Vector3(), ON = new THREE.V
 export class Cloth {
   readonly mesh: THREE.Mesh;
   private rest: Float32Array;
-  private wing?: Float32Array;
   /** A stiff strip keeps its width: it moves as one across, and in the middle it hangs between the legs. */
   stiff = false;
   private middle = new THREE.Vector3();
   private pushes = new Float32Array(13 * 21);
   private most = new Float32Array(21);
-  /** How far the cloth has turned into its wing, from 0 to 1, and how far the wing is swept forwards, as an angle. */
-  unfolded = 0;
-  sweep = 0;
+  /** How far the cloth is drawn up to its top edge, from 0 to 1, where it is gone. */
+  gathered = 0;
 
   constructor(
     material: THREE.Material,
@@ -157,13 +155,6 @@ export class Cloth {
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     // Its points move every frame, so its first outline cannot be trusted for hiding it.
     this.mesh.frustumCulled = false;
-  }
-
-  /** Gives the cloth a second shape, a wing, that it can unfold into. */
-  addWing(place: (u: number, v: number, out: THREE.Vector3) => void): void {
-    const shape = grid(12, 20, place);
-    this.wing = Float32Array.from(shape.getAttribute('position').array);
-    shape.dispose();
   }
 
   /** Swings a point with the thighs that push against it from the inside. */
@@ -191,6 +182,8 @@ export class Cloth {
 
   /** `drift` is the wearer's velocity in their own space, in metres per second. The cloth is kept outside the given limbs. */
   update(time: number, drift: THREE.Vector3, limbs: Limb[] = []): void {
+    this.mesh.visible = this.gathered < 1;
+    if (!this.mesh.visible) return;
     const position = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
     const speed = Math.min(1, Math.hypot(drift.x, drift.z) / 8);
     const uv = this.mesh.geometry.getAttribute('uv');
@@ -226,12 +219,7 @@ export class Cloth {
         this.pushes[i] = pushed;
         this.most[row] = i % 13 ? Math.max(this.most[row]!, pushed) : pushed;
       }
-      if (this.wing && this.unfolded > 0) {
-        const wx = this.wing[i * 3]!;
-        offset.set(wx * Math.cos(this.sweep), this.wing[i * 3 + 1]!, this.wing[i * 3 + 2]! - Math.abs(wx) * Math.sin(this.sweep));
-        // The edge along the arm goes first and the rest streams after it.
-        point.lerp(offset, THREE.MathUtils.smoothstep(this.unfolded * 1.5 - v * 0.5, 0, 1));
-      }
+      if (this.gathered) point.lerp(offset.fromArray(this.rest, (i % 13) * 3), this.gathered);
       position.setXYZ(i, point.x, point.y, point.z);
     }
     if (this.stiff) {

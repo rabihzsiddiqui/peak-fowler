@@ -84,7 +84,7 @@ class Eased {
 }
 
 /** Fine barbs on both sides of a pale shaft, with a few gaps along the edges. The tip is at the top. */
-function featherTexture(): THREE.Texture {
+export function featherTexture(): THREE.Texture {
   return painted(128, 256, (c) => {
     c.fillStyle = '#ffffff';
     c.fillRect(0, 0, 128, 256);
