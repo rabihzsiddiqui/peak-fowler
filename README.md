@@ -32,7 +32,7 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 
 - `src/sim` holds the rules, the arena and the bots. It never touches the browser or Three.js, so it can later run on a server.
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
-    - `room.ts` has the arena layouts. Bots work out their own routes from them.
+    - `room.ts` has the arena layouts: the Castle, the Mews and the practice room. Bots work out their own routes from them. A pickup marked `crowd` only appears with that many players or more.
 - `src/input` turns touch, mouse and keyboard into the same set of actions.
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
@@ -44,7 +44,7 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
     - `change.ts` has the move between hunter and animal, which tumbles the way they are going, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears.
     - `props.ts` has the pickups and the stand-in figure for opposing Kestrels.
-    - `scenery.ts` has the arena's surfaces, lights and sky.
+    - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
 - `tools/bake-bird.mjs` builds her bird, feather by feather. It needs no source files.
