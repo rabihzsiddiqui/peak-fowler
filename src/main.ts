@@ -94,6 +94,7 @@ function pause(): void {
   if (!playing) return;
   playing = false;
   document.body.classList.add('paused');
+  sound.pause();
   menuMusic();
   controls.reset();
   touch.reset();
