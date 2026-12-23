@@ -1,5 +1,5 @@
 import {
-  BOLT, BURN, EMBER, HUNTERS, MINE, OVERCHARGE, OWN_SPELL_BONUS, RAM, RAY, SPELL_ORDER, SPELLS, type HunterId, type SpellId,
+  BOLT, BURN, EMBER, HUNTERS, MINE, OVERCHARGE, OWN_SPELL_BONUS, PULL, RAM, RAY, SPELL_ORDER, SPELLS, type HunterId, type SpellId,
 } from './arsenal';
 import { fitsAt, firstSolidHit, moveBody, segmentVsSphere, type Body } from './collision';
 import type { Room } from './room';
@@ -117,6 +117,8 @@ export interface Shot {
   burn: number;
   /** Whether it is an overcharged Bolt. */
   over: boolean;
+  /** Who an overcharged Bolt is drawn to, by the key of the victim. */
+  prey?: string;
 }
 
 export interface Mine {
@@ -393,6 +395,7 @@ function useSpell(game: Game, p: Player, cmd: Command): void {
       'bolt', BOLT.speed, 0, BOLT.life,
       over ? OVERCHARGE.damage : between(damage, BOLT.chargedDamage, charge), over ? OVERCHARGE.size : BOLT.chargedSize * charge,
     );
+    if (over) game.shots.at(-1)!.prey = nearestToAim(game, p.id, eye, dir);
   } else if (spell === 'ember') {
     push(
       'ember', EMBER.speed, EMBER.lift, EMBER.life,
@@ -407,6 +410,51 @@ function useSpell(game: Game, p: Player, cmd: Command): void {
     p.ammo[spell] = (p.ammo[spell] ?? 0) - 1;
     if (!carries(p, spell)) equip(game, p, HUNTERS[p.hunter].spell);
   }
+}
+
+/** The victim closest to the line of aim, if any is near enough to it to draw an overcharged Bolt. */
+function nearestToAim(game: Game, owner: number, eye: Vec3, dir: Vec3): string | undefined {
+  let best = PULL.cone, key: string | undefined;
+  for (const victim of victims(game, owner)) {
+    for (const { pos, radius } of victim.spheres) {
+      const away = distance(eye, pos);
+      const off = angleTo(dir, eye, pos) - Math.asin(Math.min(1, radius / away));
+      if (off >= best || away > BOLT.speed * BOLT.life || !canReach(game, eye, pos)) continue;
+      best = off;
+      key = victim.key;
+    }
+  }
+  return key;
+}
+
+/** The angle between a direction and the way from one place to another. */
+function angleTo(dir: Vec3, from: Vec3, to: Vec3): number {
+  const dot = dir.x * (to.x - from.x) + dir.y * (to.y - from.y) + dir.z * (to.z - from.z);
+  return Math.acos(Math.max(-1, Math.min(1, dot / (distance(from, to) || 1))));
+}
+
+/** Turns an overcharged Bolt a little towards its prey. It gives up once they are well to the side or behind something. */
+function pull(game: Game, shot: Shot): void {
+  const prey = victims(game, shot.owner).find((v) => v.key === shot.prey);
+  if (!prey) return;
+  const speed = Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z);
+  const dir = { x: shot.vel.x / speed, y: shot.vel.y / speed, z: shot.vel.z / speed };
+  // Aimed far enough ahead of someone running, it is already going to hit, and turning towards them now would spoil that.
+  const { x, y, z } = prey.player?.vel ?? { x: 0, y: 0, z: 0 };
+  for (const { pos, radius } of prey.spheres) {
+    const time = distance(shot.pos, pos) / speed, then = { x: pos.x + x * time, y: pos.y + y * time, z: pos.z + z * time };
+    if (Math.sin(Math.min(Math.PI / 2, angleTo(dir, shot.pos, then))) * distance(shot.pos, then) < (radius + shot.size) * 0.9) return;
+  }
+  const [near] = prey.spheres.map((s) => ({ pos: s.pos, off: angleTo(dir, shot.pos, s.pos) })).sort((a, b) => a.off - b.off);
+  if (!near || near.off < 1e-4 || near.off > PULL.giveUp || !canReach(game, shot.pos, near.pos)) return;
+  const away = distance(shot.pos, near.pos), share = Math.min(1, (PULL.turn * TICK) / near.off);
+  const next = {
+    x: between(dir.x, (near.pos.x - shot.pos.x) / away, share),
+    y: between(dir.y, (near.pos.y - shot.pos.y) / away, share),
+    z: between(dir.z, (near.pos.z - shot.pos.z) / away, share),
+  };
+  const scale = speed / Math.hypot(next.x, next.y, next.z);
+  shot.vel = { x: next.x * scale, y: next.y * scale, z: next.z * scale };
 }
 
 const between = (from: number, to: number, amount: number) => from + (to - from) * amount;
@@ -474,6 +522,7 @@ function formAttack(game: Game, p: Player, cmd: Command): void {
 function stepShots(game: Game): void {
   game.shots = game.shots.filter((shot) => {
     if (shot.kind === 'ember') shot.vel.y -= EMBER.gravity * TICK;
+    if (shot.prey) pull(game, shot);
     const from = shot.pos;
     const to = {
       x: from.x + shot.vel.x * TICK,

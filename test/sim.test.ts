@@ -252,6 +252,36 @@ describe('spells', () => {
     expect(charged(tusk, 3)).toMatchObject({ cues: 0, shot: { over: false } });
   });
 
+  /** Overcharges a Bolt at an opponent 15 m ahead who then moves sideways, and tells whether it struck them. */
+  function gold(aside: number, { held = 1.6, speed = 0, solids = [] as Solid[] } = {}): boolean {
+    const spawns = [{ pos: { x: 0, y: 0, z: 0 }, yaw: 0 }, { pos: { x: 0, y: 0, z: -15 }, yaw: 0 }];
+    const game = create({ ...testRoom, solids: [...testRoom.solids.filter((s) => s.style === 'floor'), ...solids], targets: [], spawns }, [{ name: 'a', hunter: 'kestrel' }, { name: 'b', hunter: 'kestrel' }]);
+    const [me, foe] = [game.players[0]!, game.players[1]!];
+    Object.assign(me.pos, { x: 0, y: 0, z: 0 });
+    Object.assign(foe.pos, { x: 0, y: 0, z: -15 });
+    foe.shield = 0;
+    const cmd = { ...idle, ...aimAt(game, { x: aside, y: 1, z: -15 }) };
+    for (let i = 0; i < Math.round(held / TICK); i++) stepGame(game, [{ ...cmd, fire: true }, idle]);
+    for (let i = 0; i < 40; i++) stepGame(game, [cmd, { ...idle, moveX: speed }]);
+    return me.hits > 0;
+  }
+
+  it('draws an overcharged bolt to someone close to the crosshair, and no other bolt', () => {
+    expect(gold(1.6)).toBe(true);
+    expect(gold(-1.6)).toBe(true);
+    expect(gold(1.6, { held: 1.1 })).toBe(false);
+    expect(gold(3)).toBe(false);
+  });
+
+  it('can still be dodged by running, and does not bend around walls', () => {
+    const wall: Solid = { ...testRoom.solids[0]!, min: { x: -1, y: 0, z: -8 }, max: { x: 1, y: 3, z: -7 } };
+    expect(gold(0)).toBe(true);
+    expect(gold(-1, { speed: 1 })).toBe(false);
+    // Aiming ahead of them still works as before.
+    expect(gold(1.8, { speed: 1 })).toBe(true);
+    expect(gold(1.6, { solids: [wall] })).toBe(false);
+  });
+
   it('charges ember for tusk, but not for kestrel', () => {
     expect(charged(createGame(testRoom, 'tusk'), 2)).toMatchObject({ cues: 1, shot: { kind: 'ember', radius: EMBER.chargedRadius, burn: BURN.time } });
 

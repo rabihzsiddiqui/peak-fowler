@@ -29,7 +29,7 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | Jump, twice to go higher, or three times as the bird | Space | Jump |
 | See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | |
 
-Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. Ember hurts whoever casts it if they stand too close.
+Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot that bends slightly towards an opponent near the crosshair. Ember hurts whoever casts it if they stand too close.
 
 ## Layout
 
