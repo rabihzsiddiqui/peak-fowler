@@ -529,6 +529,24 @@ body {
   transition: none;
 }
 
+#crosshair.lit .ring {
+  stroke: color-mix(in srgb, var(--spell) 80%, white);
+}
+
+#crosshair.waiting .ring {
+  opacity: 0.6;
+}
+
+/* Ray is gathering its light: a faint triangle that fills in. */
+#crosshair.waiting .ring-edge {
+  stroke: rgb(11 13 28 / 0.5);
+  stroke-width: 2;
+}
+
+#crosshair.waiting .dot {
+  opacity: 0.45;
+}
+
 /* Out of sight until you defeat someone. */
 #crosshair .takedown path {
   fill: #ffd977;

@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { Space } from '../sim/collision';
-import type { SpellId } from '../sim/arsenal';
+import { SPELLS, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change, Shine } from './change';
 import type { Morph } from './morph';
@@ -37,6 +37,9 @@ export interface Figure {
   /** Called after the two forms have been drawn together, for what has to follow its limbs. */
   settle?(change: Change): void;
 }
+
+/** How far Ray has gathered its light again since the last cast, from 0 to 1. The other spells always count as ready. */
+export const gathered = (p: Player) => (p.spell === 'ray' ? Math.max(0, 1 - p.cooldown / SPELLS.ray.interval) : 1);
 
 /** How far the hand has opened for a charge, from 0 to 1. A quick tap barely moves it. */
 export function openHand(charge: number): number {

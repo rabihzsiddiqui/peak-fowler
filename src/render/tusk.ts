@@ -14,13 +14,15 @@ import { Cloth, type Limb } from './shape';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'fist' | 'paw', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'paw', HandPose> = {
   bolt: { roll: 1.1, wrist: 0.25, thumb: 0.1, index: 0.12, middle: 0.36, ring: 0.5, pinky: 0.6, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
   ray: { roll: 0.6, wrist: 0, thumb: 0.45, index: 0, middle: 1, ring: 1.1, pinky: 1.15, palm: 0 },
   // Between casts: claws half closed, ready to grab.
   guard: { roll: 0.15, wrist: 0, thumb: 0.4, index: 0.6, middle: 0.66, ring: 0.7, pinky: 0.74, palm: 1 },
+  // Running: palms to his sides, claws half closed.
+  run: { roll: 0, wrist: 0, thumb: 0.45, index: 0.7, middle: 0.78, ring: 0.82, pinky: 0.86, palm: 1 },
   fist: { roll: 0.4, wrist: 0, thumb: 0.6, index: 1.15, middle: 1.2, ring: 1.2, pinky: 1.2, palm: 0.5 },
   // Flat on the ground, with the claws dug in.
   paw: { roll: 1.5, wrist: 1.2, thumb: 0, index: 0.25, middle: 0.25, ring: 0.25, pinky: 0.25, palm: 0.5 },
@@ -29,10 +31,10 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'fist' | 'paw', HandPos
 /** Heavy and low: feet planted wide, shoulders hunched, both claws out in front. */
 const STYLE: Style = {
   feet: { wide: 0.33, lead: 0.12, out: 0.4 },
-  run: { cycle: 3.1, contact: 0.36, narrow: 0.13, kick: 0.26, lean: 0.52, bounce: 0.045, roll: 0.11, pump: 0.7 },
+  run: { cycle: 3.7, contact: 0.31, narrow: 0.13, kick: 0.26, lean: 0.52, bounce: 0.045, roll: 0.11, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
   guard: { right: [0.6, 0.75, 0.3, 1.7], left: [0.5, 0.85, 0.25, 1.3], body: [-0.2, -0.1, 0.36, 0.12] },
-  sprint: { right: [0.2, 0.5, 0.45, 1.45], left: [0.2, 0.5, 0.45, 1.45], body: [0, 0, 0.2, 0.06] },
+  sprint: { right: [0.05, 0.38, 0.2, 1.4], left: [0.05, 0.38, 0.2, 1.4], body: [0, 0, 0.2, 0.06] },
   casts: {
     // A heavy shove with the open hand. Charging, he winds it up at his side.
     bolt: {
@@ -190,7 +192,9 @@ export class Tusk implements Figure {
   private arms = [-1, 1].map((side) => new Arm(this.body, side));
   private skirt: Cloth[] = [];
   private ember: Ember;
+  /** The casting hand, and the one that isn't casting. */
   private pose = { ...HAND_POSES.ember };
+  private free = { ...HAND_POSES.guard };
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.ember, 0.3);
   private flame = new Flame();
@@ -279,7 +283,7 @@ export class Tusk implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: up * 2.75 + down * 1.62, splay: lerp(0.3, 0.1, busy), twist: 0, elbow: lerp(0.4, 0.25, busy) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? this.pose : HAND_POSES.guard, 0, base.slerp(STILL, taken));
+      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? this.pose : this.free, 0, base.slerp(STILL, taken));
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
@@ -304,7 +308,7 @@ export class Tusk implements Figure {
     this.ember.update(time, fed * 0.6 + blaze * 0.4 + flash);
     magicColour(p, this.magic.material.color);
     // A little magic smoulders in his hand between casts.
-    const lit = Math.max(raised, 0.45 * (1 - taken));
+    const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
     this.magic.material.opacity = lit;
     this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35 + blaze * 0.25 + flash * 0.9);
     const limbs = this.legs();
@@ -330,7 +334,8 @@ export class Tusk implements Figure {
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      this.pose[part] += (lerp(HAND_POSES.guard[part], casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));
+      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], this.fighter.running);
+      this.pose[part] += (lerp(this.free[part], casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));
     }
   }
 }

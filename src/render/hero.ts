@@ -15,7 +15,7 @@ import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import { grid, type Limb } from './shape';
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'wing', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPose> = {
   bolt: { roll: 1.1, wrist: 0.25, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
   charged: { roll: 1.5, wrist: 1.15, thumb: -0.1, index: -0.05, middle: -0.05, ring: -0.02, pinky: 0, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 },
@@ -24,15 +24,17 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'wing', HandPose> = {
   wing: { roll: 1.5, wrist: 0, thumb: 0.1, index: 0.02, middle: 0.04, ring: 0.06, pinky: 0.08, palm: 0.5 },
   // Between casts: fingers hooked and ready.
   guard: { roll: 1, wrist: 0.35, thumb: 0.1, index: 0.16, middle: 0.34, ring: 0.44, pinky: 0.5, palm: 1 },
+  // Running: palms to her sides, fingers loose.
+  run: { roll: 0, wrist: 0, thumb: 0.2, index: 0.3, middle: 0.42, ring: 0.5, pinky: 0.56, palm: 1 },
 };
 
 /** Light on her feet: side on, weight on her toes, one hand up and the other held out low. */
 const STYLE: Style = {
   feet: { wide: 0.23, lead: 0.2, out: 0.35 },
-  run: { cycle: 3.5, contact: 0.32, narrow: 0.06, kick: 0.4, lean: 0.46, bounce: 0.035, roll: 0.07, pump: 0.75 },
+  run: { cycle: 4.1, contact: 0.28, narrow: 0.06, kick: 0.4, lean: 0.46, bounce: 0.035, roll: 0.07, pump: 0.95 },
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },
   guard: { right: [0.75, 0.3, 0.35, 1.65], left: [0.2, 0.6, 0.1, 0.75], body: [-0.38, -0.2, 0.17, 0.1] },
-  sprint: { right: [0.15, 0.25, 0.25, 1.45], left: [0.1, 0.25, 0.25, 1.35], body: [0, 0, 0.1, 0.05] },
+  sprint: { right: [0.02, 0.16, 0.12, 1.4], left: [0.02, 0.16, 0.12, 1.4], body: [0, 0, 0.1, 0.05] },
   casts: {
     // A quick thrust of the palm. Charging, both hands gather the light by her shoulder.
     bolt: {
@@ -87,7 +89,9 @@ export class Hero implements Figure {
   private outfit: Outfit;
   private plumage: Plumage;
   private arms = [-1, 1].map((side) => new Arm(this.body, side));
+  /** The casting hand, and the one that isn't casting. */
   private pose = { ...HAND_POSES.bolt };
+  private free = { ...HAND_POSES.guard };
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private fighter = new Fighter(this.body, STYLE);
@@ -217,7 +221,7 @@ export class Hero implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: lerp(-0.04 + dip * 0.5 + tuck * 0.9, 0, spread), splay: lerp(0.16 - dip * 0.12, 1.62 + soar * 0.3, spread), twist: 0, elbow: lerp(0.2 + dip * 0.8 + tuck * 1.1, 0.06, spread) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? this.pose : HAND_POSES.guard, beat * spread, base.slerp(STILL, taken));
+      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? this.pose : this.free, beat * spread, base.slerp(STILL, taken));
     });
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
 
@@ -227,7 +231,7 @@ export class Hero implements Figure {
     this.shine.set(path.shine, hunterGone(change));
     magicColour(p, this.magic.material.color);
     // A little magic stays in her hand between casts.
-    const lit = Math.max(raised, 0.45 * (1 - taken));
+    const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
     this.magic.material.opacity = lit;
     this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35 + (p.over >= 1 ? 0.3 + Math.sin(time * 34) * 0.05 : 0));
     // Her cape is drawn up as feathers drop from under it, one after another out to her fingertips.
@@ -263,7 +267,8 @@ export class Hero implements Figure {
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      this.pose[part] += (lerp(HAND_POSES.guard[part], casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));
+      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], this.fighter.running);
+      this.pose[part] += (lerp(this.free[part], casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));
     }
   }
 }
