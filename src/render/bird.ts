@@ -127,6 +127,9 @@ export class Bird implements Figure {
   /** How hard it beats its wings, from 0 when gliding low to 1 when it climbs. */
   private effort = new Eased(16);
   private beat = 0;
+  /** How far it is through the hard flap that goes with a jump in the air, from 0 to 1. */
+  private flap = 1;
+  private jumps = 0;
   private step = 0;
   private pace = new Eased(12);
   /** How far its tail is lifted out of the way of a wall behind it, from 0 to 1. */
@@ -247,11 +250,18 @@ export class Bird implements Figure {
 
     // It glides low on wide wings with slow beats, and beats hard to climb. The outer half follows a little later.
     const effort = this.effort.to(p.grounded ? 0 : 1, dt);
+    if (p.airJumps > this.jumps) this.flap = 0;
+    this.jumps = p.airJumps;
+    this.flap = Math.min(1, this.flap + dt / 0.34);
+    // The wings are thrown up, then beaten down hard.
+    const push = Math.sin(this.flap * Math.PI * 2) * 0.7;
     this.beat += dt * lerp(5, 17, effort);
-    const fold = this.fold.to(this.walking ? 1 : this.foldFor(Math.min(space.left, space.right)), dt);
+    // In a dive the wings sweep back, as a falcon's do.
+    const stoop = change.dive * ease(1 - change.amount, 0, 0.26);
+    const fold = Math.max(this.fold.to(this.walking ? 1 : this.foldFor(Math.min(space.left, space.right)), dt), stoop * 0.68);
     const stroke = -Math.cos((change.amount - 0.5) * Math.PI * 5), swing = lerp(0.12, 0.55, effort) * (1 - fold * 0.75);
-    const raise = lerp(-0.1 + stroke * 0.75, 0.12 + Math.sin(this.beat) * swing, settled);
-    const bend = lerp(-0.05 + stroke * 0.55, -0.1 + Math.sin(this.beat - 0.9) * swing * 0.92, settled);
+    const raise = lerp(-0.1 + stroke * 0.75, 0.12 + Math.sin(this.beat) * swing * (1 - Math.abs(push) * 0.8) + push * (1 - fold * 0.75), settled) * (1 - stoop);
+    const bend = lerp(-0.05 + stroke * 0.55, -0.1 + Math.sin(this.beat - 0.9) * swing * 0.92, settled) * (1 - stoop);
     // On foot they lie against its sides, and shake a little as it runs.
     const jog = Math.sin(this.step * 2) * 0.03 * pace;
     for (const wing of this.wings) this.poseWing(wing, fold, lerp(raise, TUCK_ROLL + jog, foot), bend * (1 - foot));
@@ -259,7 +269,7 @@ export class Bird implements Figure {
     const path = pathOf('kestrel', change);
     this.step += dt * Math.min(speed / STEP.swing, 32);
     // It stands tall, and leans into a run.
-    const lean = lerp(p.grounded ? pitch * 0.15 : clamp(drift.y * 0.05, -0.4, 0.5), lerp(0.5, 0.2, pace), foot) * settled;
+    const lean = (1 - stoop) * lerp(p.grounded ? pitch * 0.15 : clamp(drift.y * 0.05, -0.4, 0.5), lerp(0.5, 0.2, pace), foot) * settled;
     const hop = Math.abs(Math.sin(this.step)) * 0.022 * SIZE * pace;
     this.animal.scale.setScalar(SIZE * lerp(0.86, 1, settled));
     carryAnimal(this.animal, path, 0, lean, lerp(Math.sin(time * 2.4) * 0.03 * settled, STANDING + hop - path.height, foot));

@@ -228,7 +228,7 @@ export class Bot {
     const low = this.path.slice(0, 3).some((s) => nodes[s.node]!.low) || nodes[this.nav.nearest(me.pos)]?.low === true;
     const rise = node.pos.y - me.pos.y;
     // The second press waits until the first jump has nearly run out.
-    const jump = step.move === 'jump' && rise > 0.3 && (me.grounded || (me.vel.y < 1.5 && !me.airJumpUsed)) && !me.jumpHeld;
+    const jump = step.move === 'jump' && rise > 0.3 && (me.grounded || (me.vel.y < 1.5 && !me.airJumps)) && !me.jumpHeld;
     return {
       dir: step.move === 'pad' && !me.grounded ? { x: 0, z: 0 } : direction(me.pos, node.pos),
       jump,
