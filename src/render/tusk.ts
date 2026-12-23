@@ -189,7 +189,7 @@ export class Tusk implements Figure {
     this.raised = 1;
   }
 
-  update(p: Player, { time, dt, stride, drift, pitch, change }: Motion): void {
+  update(p: Player, { time, dt, stride, drift, pitch, change, billow }: Motion): void {
     // Turning into the boar: both fists go up, then he drops onto all fours and his head comes up to look ahead.
     const { amount } = change;
     const up = swell(amount, 0, 0.44), down = ease(amount, 0.24, 0.5), busy = Math.max(up, down);
@@ -250,7 +250,7 @@ export class Tusk implements Figure {
     this.magic.material.opacity = this.raised;
     this.magic.scale.setScalar(this.raised * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35);
     const limbs = this.legs();
-    for (const cloth of this.skirt) cloth.update(time, drift, limbs);
+    if (billow) for (const cloth of this.skirt) cloth.update(time, drift, limbs);
   }
 
   /** Where his thighs are, so that the skirt can lie over them. */

@@ -49,6 +49,31 @@ export function grid(columns: number, rows: number, place: (u: number, v: number
   return geometry;
 }
 
+/** Smooths the shading of a shape after its points have moved. Cloth needs this every frame, so it works on the bare numbers. */
+export function reshade(geometry: THREE.BufferGeometry): void {
+  const at = geometry.getAttribute('position').array, normal = geometry.getAttribute('normal'), index = geometry.getIndex()!.array;
+  const out = normal.array;
+  out.fill(0);
+  for (let i = 0; i < index.length; i += 3) {
+    const a = index[i]! * 3, b = index[i + 1]! * 3, c = index[i + 2]! * 3;
+    const ux = at[c]! - at[b]!, uy = at[c + 1]! - at[b + 1]!, uz = at[c + 2]! - at[b + 2]!;
+    const vx = at[a]! - at[b]!, vy = at[a + 1]! - at[b + 1]!, vz = at[a + 2]! - at[b + 2]!;
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    for (const k of [a, b, c]) {
+      out[k]! += x;
+      out[k + 1]! += y;
+      out[k + 2]! += z;
+    }
+  }
+  for (let i = 0; i < out.length; i += 3) {
+    const length = Math.hypot(out[i]!, out[i + 1]!, out[i + 2]!) || 1;
+    out[i]! /= length;
+    out[i + 1]! /= length;
+    out[i + 2]! /= length;
+  }
+  normal.needsUpdate = true;
+}
+
 /** A finger or limb along -z from the origin, round at both ends. */
 export function limb(back: number, front: number, length: number, flat = 1, around = 12): THREE.BufferGeometry {
   const rows = 14;
@@ -166,6 +191,6 @@ export class Cloth {
       position.setXYZ(i, point.x, point.y, point.z);
     }
     position.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
+    reshade(this.mesh.geometry);
   }
 }

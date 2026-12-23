@@ -1,11 +1,25 @@
+import boltOvercharge from './assets/sounds/bolt-overcharge.wav?inline';
+import boltRelease from './assets/sounds/bolt-release.wav?inline';
+import emberCharged from './assets/sounds/ember-charged.wav?inline';
+import takedown from './assets/sounds/takedown.wav?inline';
 import type { Game } from './sim/game';
 
-/** Small synthesised sounds, so there is nothing to download. */
+const RECORDINGS = { emberCharged, boltOvercharge, boltRelease, takedown };
+
+/** Recordings are stored at half their level, so that loud ones keep their peaks. */
+const RECORDED = 2;
+/** Ember counts as charged from here. Below it, a cast sounds like an ordinary one. */
+const HEAVY_EMBER = 0.5;
+
+/** Four recordings for the big moments, and small synthesised sounds for the rest. */
 export class Sound {
   private context?: AudioContext;
   private out?: GainNode;
   private noise?: AudioBuffer;
   private loudness = 1; // of the event being played
+  private recordings = new Map<string, AudioBuffer>();
+  /** Each player's ready signal while it plays, so that letting go can cut it short. */
+  private signals = new Map<number, { source: AudioBufferSourceNode; gain: GainNode }>();
   on = true;
 
   /** Browsers only allow sound after a click or tap, so call this from one. */
@@ -20,10 +34,18 @@ export class Sound {
         this.noise = this.context.createBuffer(1, sampleRate, sampleRate);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        void this.load(this.context).catch(() => {});
       }
       void this.context.resume().catch(() => {});
     } catch {
       // The game plays fine in silence.
+    }
+  }
+
+  private async load(context: AudioContext): Promise<void> {
+    for (const [name, address] of Object.entries(RECORDINGS)) {
+      const bytes = Uint8Array.from(atob(address.slice(address.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+      this.recordings.set(name, await context.decodeAudioData(bytes.buffer));
     }
   }
 
@@ -40,17 +62,16 @@ export class Sound {
       switch (e.type) {
         case 'fire':
           if (e.over) {
-            this.tone('sawtooth', 900, 110, 0.38, 0.45);
-            this.tone('triangle', 1500, 300, 0.3, 0.7);
+            this.hush(e.by);
+            this.play('boltRelease');
           } else if (e.spell === 'ray') this.tone('triangle', 1700, 420, 0.4, 0.9);
+          else if (e.spell === 'ember' && e.charge >= HEAVY_EMBER) this.play('emberCharged');
           else if (e.spell === 'ember') this.tone('sine', 190 - 60 * e.charge, 60 - 20 * e.charge, 0.22 + 0.2 * e.charge, 1);
           else this.tone('triangle', 1300 - 600 * e.charge, 420, 0.1 + 0.2 * e.charge, 0.3 + 0.3 * e.charge);
           break;
         case 'charged':
-          if (e.spell === 'bolt') {
-            // Three quick rising notes, like a struck glass.
-            [880, 1175, 1760].forEach((note, i) => this.tone('sine', note, note * 1.01, 0.16 + i * 0.12, 0.55, i * 0.055));
-          } else {
+          if (e.spell === 'bolt') this.play('boltOvercharge', e.by);
+          else {
             this.tone('sawtooth', 62, 125, 0.4, 0.4);
             this.hiss(0.45, 900, 0.6);
           }
@@ -68,8 +89,9 @@ export class Sound {
           }
           break;
         case 'destroyed':
-          this.tone('triangle', 620, 1500, 0.16, 0.8);
-          this.hiss(0.25, 2400, 0.5);
+          // Your own defeat is as loud as a takedown, whoever caused it.
+          if (e.victim === 0) this.loudness = 1;
+          this.play('takedown');
           break;
         case 'blast':
           this.hiss(e.burning ? 0.75 : 0.45, 700, 1.4);
@@ -96,22 +118,43 @@ export class Sound {
     }
   }
 
-  private envelope(seconds: number, volume: number, delay = 0): GainNode {
+  /** Plays a recording. `signal` names the player whose ready signal this is. */
+  private play(name: keyof typeof RECORDINGS, signal?: number): void {
+    const buffer = this.recordings.get(name);
+    if (!buffer) return;
+    const source = this.context!.createBufferSource(), gain = this.context!.createGain();
+    source.buffer = buffer;
+    gain.gain.value = RECORDED * this.loudness;
+    source.connect(gain).connect(this.out!);
+    source.start();
+    if (signal !== undefined) this.signals.set(signal, { source, gain });
+  }
+
+  /** Fades a player's ready signal out quickly. */
+  private hush(player: number): void {
+    const signal = this.signals.get(player);
+    if (!signal) return;
+    this.signals.delete(player);
+    signal.gain.gain.setTargetAtTime(0, this.context!.currentTime, 0.02);
+    signal.source.stop(this.context!.currentTime + 0.15);
+  }
+
+  private envelope(seconds: number, volume: number): GainNode {
     const gain = this.context!.createGain();
-    const now = this.context!.currentTime + delay;
+    const now = this.context!.currentTime;
     gain.gain.setValueAtTime(volume * this.loudness, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + seconds);
     gain.connect(this.out!);
     return gain;
   }
 
-  private tone(type: OscillatorType, from: number, to: number, seconds: number, volume: number, delay = 0): void {
-    const now = this.context!.currentTime + delay;
+  private tone(type: OscillatorType, from: number, to: number, seconds: number, volume: number): void {
+    const now = this.context!.currentTime;
     const oscillator = this.context!.createOscillator();
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(from, now);
     oscillator.frequency.exponentialRampToValueAtTime(to, now + seconds);
-    oscillator.connect(this.envelope(seconds, volume, delay));
+    oscillator.connect(this.envelope(seconds, volume));
     oscillator.start(now);
     oscillator.stop(now + seconds);
   }

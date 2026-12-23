@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Body } from './body';
-import { css, glowSprite, HERO, painted, shaded, surface } from './palette';
-import { Cloth, grid } from './shape';
+import { css, glowSprite, HERO, painted, shaded, surface, type Dyes } from './palette';
+import { Cloth, grid, reshade } from './shape';
 
 // Her clothes, fitted around the body: the bodice's picture, the gem, the skirt, the cape and the shoes' heels.
 // Heights are in metres from the ground, and angles run from the front (0) towards her right.
@@ -13,7 +13,7 @@ const metal = () => surface(HERO.gold, { metalness: 0.8, roughness: 0.32 });
 const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material) => shaded(new THREE.Mesh(geometry, material));
 
 /** The bodice, unrolled with its front in the middle. Shapes are given as distances from her middle and heights. */
-function bodiceTexture(body: Body): THREE.Texture {
+function bodiceTexture(body: Body, dyes: Dyes): THREE.Texture {
   const { torsoTop, torsoBottom } = body.size;
   const W = 2048, H = 1024;
   return painted(W, H, (c) => {
@@ -55,11 +55,11 @@ function bodiceTexture(body: Body): THREE.Texture {
     const both = (draw: (side: number) => void) => [-1, 1].forEach(draw);
     const flip = (points: Point[], side: number): Point[] => points.map(([x, y]) => [x * side, y]);
 
-    c.fillStyle = css(HERO.blue);
+    c.fillStyle = css(dyes.blue);
     c.fillRect(0, 0, W, H);
     both((s) => {
       // Dark panels at the sides of the waist.
-      fill(flip([[0.126, 1.29], [0.4, 1.3], [0.4, 0.9], [0.07, 0.9], [0.046, 1.06], [0.058, 1.17], [0.1, 1.245]], s), HERO.navy);
+      fill(flip([[0.126, 1.29], [0.4, 1.3], [0.4, 0.9], [0.07, 0.9], [0.046, 1.06], [0.058, 1.17], [0.1, 1.245]], s), dyes.navy);
       const outer: Point[] = [[0.05, 1.47], [0.053, 1.42], [0.072, 1.392], [0.1, 1.362], [0.12, 1.325], [0.128, 1.29], [0.108, 1.24], [0.07, 1.17], [0.048, 1.12], [0, 1.02]];
       const inner: Point[] = [[0, 1.435], [0.061, 1.345], [0.062, 1.32], [0.04, 1.235], [0.022, 1.165], [0, 1.105]];
       fill(flip([...outer, ...[...inner].reverse()], s), HERO.white);
@@ -73,7 +73,7 @@ function bodiceTexture(body: Body): THREE.Texture {
       const spine: Point[] = [[0.055, 1.47], [0.05, 1.4], [0.032, 1.33], [0.05, 1.24], [0.02, 1.13], [0, 1.08]];
       fill(flip([[0, 1.47], ...spine], s), HERO.white, s);
       line(flip(spine, s), css(HERO.silver), 9, s);
-      fill(flip([[0, 1.34], [0.022, 1.27], [0, 1.16]], s), HERO.blue, s);
+      fill(flip([[0, 1.34], [0.022, 1.27], [0, 1.16]], s), dyes.blue, s);
     });
 
     // The collar is white all the way round, with a blue edge and a slit at the throat.
@@ -82,7 +82,7 @@ function bodiceTexture(body: Body): THREE.Texture {
     c.fillRect(0, 0, W, collar(1.432));
     both((s) => {
       fill([[0, 1.418], [s * 0.004, 1.435], [s * 0.011, 1.52], [0, 1.52]], HERO.skin);
-      line([[0, 1.418], [s * 0.004, 1.435], [s * 0.011, 1.52]], css(HERO.blue), 8);
+      line([[0, 1.418], [s * 0.004, 1.435], [s * 0.011, 1.52]], css(dyes.blue), 8);
     });
   });
 }
@@ -167,7 +167,7 @@ export class Drape {
   private grip: number[] = [];
   private shoulder: THREE.Vector3;
 
-  constructor(body: Body) {
+  constructor(body: Body, color: number) {
     this.shoulder = body.rest.get('upperarm_r')!.start;
     const level = this.shoulder.y;
     const geometry = grid(112, 22, (u, v, out) => {
@@ -191,7 +191,7 @@ export class Drape {
       this.grip.push(smoothstep(Math.abs(out.x), 0.11, 0.18) * smoothstep(level + 0.018 - y, 0.02, 0.1) * 0.9);
     });
     this.rest = Float32Array.from(geometry.getAttribute('position').array);
-    this.mesh = mesh(geometry, surface(0xffffff, { map: clothTexture(HERO.violet, HERO.violet, 0), doubleSided: true, roughness: 0.62, rim: 0.8 }));
+    this.mesh = mesh(geometry, surface(0xffffff, { map: clothTexture(color, color, 0), doubleSided: true, roughness: 0.62, rim: 0.8 }));
     this.mesh.frustumCulled = false;
   }
 
@@ -214,7 +214,7 @@ export class Drape {
       position.setXYZ(i, still.x, still.y, still.z);
     }
     position.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
+    reshade(this.mesh.geometry);
   }
 }
 
@@ -224,10 +224,10 @@ export interface Outfit {
   cape: Cloth[];
 }
 
-export function dress(body: Body): Outfit {
-  const bodice = surface(0xffffff, { map: bodiceTexture(body), roughness: 0.5, rim: 0.6 });
+export function dress(body: Body, dyes: Dyes): Outfit {
+  const bodice = surface(0xffffff, { map: bodiceTexture(body, dyes), roughness: 0.5, rim: 0.6 });
   shaded(body.wear(body.geometry('bodice'), bodice));
-  body.wear(body.geometry('piping'), surface(HERO.blue, { roughness: 0.4 }));
+  body.wear(body.geometry('piping'), surface(dyes.blue, { roughness: 0.4 }));
 
   const chest = body.anchor('spine_03');
   const jewel = pendant();
@@ -237,7 +237,7 @@ export function dress(body: Body): Outfit {
   chest.add(jewel);
 
   // Shoes: closed toes and heel cups with straps across, on a slim heel.
-  const leather = surface(HERO.blue, { roughness: 0.28, doubleSided: true });
+  const leather = surface(dyes.blue, { roughness: 0.28, doubleSided: true });
   shaded(body.wear(body.geometry('shoes'), leather));
   shaded(body.wear(body.geometry('straps'), leather));
   body.size.heels.forEach(([x, y, z], i) => {
@@ -252,7 +252,7 @@ export function dress(body: Body): Outfit {
   // ---- Skirt ----
   const hips = body.anchor('pelvis');
   const cloth = (base: number, tip: number, trim: number) => surface(0xffffff, { map: clothTexture(base, tip, trim), doubleSided: true, roughness: 0.6, rim: 0.7 });
-  const blue = cloth(HERO.blue, HERO.blue, 9), white = cloth(HERO.white, HERO.white, 9), broad = cloth(HERO.blue, HERO.blue, 16), train = cloth(HERO.blue, HERO.violet, 9);
+  const blue = cloth(dyes.blue, dyes.blue, 9), white = cloth(HERO.white, HERO.white, 9), broad = cloth(dyes.blue, dyes.blue, 16), train = cloth(dyes.blue, dyes.violet, 9);
   const skirt: Cloth[] = [];
   const WIDEST = 0.93;
   const panel = ({ material, angle, half, top, length, point, rise, flare, lift, narrow = 0 }: Panel) => {
@@ -282,9 +282,9 @@ export function dress(body: Body): Outfit {
   }
 
   // ---- Cape ----
-  const drape = new Drape(body);
+  const drape = new Drape(body, dyes.violet);
   chest.add(drape.mesh);
-  const violet = cloth(HERO.violet, 0x7a3bd0, 0);
+  const violet = cloth(dyes.violet, dyes.bright, 0);
   const level = body.rest.get('upperarm_r')!.start.y;
   const cape = [-1, 1].map((s) => {
     // Two long tails from under the drape, parting down the back and curving to a point.
