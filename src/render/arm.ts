@@ -37,14 +37,14 @@ interface Gesture {
 const finger = (a: number, b: number, c: number, spread = 0, twist = 0): Finger => ({ curl: [a, b, c], spread, twist });
 
 const GESTURES: Record<SpellId, Gesture> = {
-  // A relaxed hand reaching out: the index finger leads, and each finger below it curls a little more.
-  // The thumb stands out from its base and bends to point forward too. It opens into CHARGED as the spell builds.
+  // A raised hand with hooked fingers, as if holding a ball out in front: the back of the hand faces the eye, the
+  // fingertips curl over out of sight, and the thumb stands apart. It opens into CHARGED as the spell builds.
   bolt: {
-    wrist: [0.2, 0.05],
-    roll: -0.34,
-    offset: [0.005, -0.01, 0],
-    digits: [finger(-0.08, 0.6, 0.48, -0.15, 0.5), finger(0, 0.16, 0.12, 0.03), finger(0.46, 0.64, 0.38, 0.01), finger(0.58, 0.66, 0.38, -0.01), finger(0.76, 0.74, 0.42, -0.04)],
-    focus: [-0.034, -0.03, -0.088],
+    wrist: [0.78, -0.12],
+    roll: 0.08,
+    offset: [-0.02, -0.042, 0],
+    digits: [finger(0.22, 0.42, 0.65, 0.09, -0.45), finger(0.08, 1.25, 0.75, 0.18), finger(-0.02, 1.25, 0.75, 0.01), finger(0.1, 1.3, 0.75, -0.17), finger(0.25, 1.3, 0.75, -0.35)],
+    focus: [-0.031, -0.04, -0.084],
     glow: 0.034,
     behind: 0.1,
     cast: { tilt: 0.2, push: 0.05, open: 0.35 },
