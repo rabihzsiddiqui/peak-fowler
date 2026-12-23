@@ -15,6 +15,7 @@ import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
+import { LOB } from './lob';
 import { growTogether } from './morph';
 import { isKept } from './stonework';
 import { buildPad, buildPickup } from './props';
@@ -60,6 +61,8 @@ interface Avatar {
   form: Figure;
   shield: THREE.Mesh;
   stride: number;
+  /** Seconds since they threw Ember. */
+  lobbed: number;
   change: Change;
   /** Set from the final blow until they come back. */
   fall?: Fall;
@@ -95,10 +98,10 @@ export class View {
   private downfalls!: Downfalls;
   private rays: Beam[] = [];
   private puffs: { mesh: Glow; age: number }[] = [];
-  /** Where each shot in the air left its caster's hand, and where it really started. */
   private flurry!: Flurry;
   private sparks!: Sparks;
-  private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3 }>();
+  /** Where each shot in the air left its caster's hand, where it really was then, and the seconds until it is let go. */
+  private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3; held: number }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
 
   /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
@@ -207,7 +210,7 @@ export class View {
       const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : [new Hero(hers), new Bird(hers)];
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield, stride: 0, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
+      return { hunter, form, shield, stride: 0, lobbed: Infinity, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(carved(new THREE.IcosahedronGeometry(TARGET_RADIUS, 1), 0x7d1f35, { glow: 0.25 }));
@@ -290,7 +293,8 @@ export class View {
   /** Shows what happened in a tick. */
   handle(game: Game): void {
     for (const e of game.events) {
-      if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1);
+      if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell, e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1);
+      if (e.type === 'fire' && e.spell === 'ember') this.avatars[e.by]!.lobbed = 0;
       if (e.type === 'fire') this.avatars[e.by]!.hunter.cast?.(e.spell, e.charge);
       // Drawn once this frame's hands are in place.
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
@@ -327,6 +331,11 @@ export class View {
         if (e.by !== 0 || this.outside) this.puff({ ...p.pos, y: p.pos.y + 0.7 }, 5, 0x7f8dff);
       }
     }
+  }
+
+  /** A player as their hands show them. The last Ember is thrown to the end before the hand turns to the next spell. */
+  private seenAs(p: Player): Player {
+    return p.spell !== 'ember' && this.avatars[p.id]!.lobbed < LOB.through ? { ...p, spell: 'ember', charge: 0, over: 0 } : p;
   }
 
   /** Begins someone's fall, from the place where the final blow landed. */
@@ -411,9 +420,10 @@ export class View {
     for (const pad of this.pads) pad.children[1]!.rotation.y = -this.time * 5;
     this.blooms.update(step, game.mines, MINE.fuse);
     this.downfalls.update(step);
+    for (const avatar of this.avatars) avatar.lobbed += step;
     if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
     this.lastPos = at[0]!;
-    this.arm.update(you, this.stride, this.camera.aspect, step);
+    this.arm.update(this.seenAs(you), this.stride, this.camera.aspect, step);
     // The hand swings out of view as the change begins, and comes back up after it.
     this.arm.group.position.x += this.formBlend * 0.25;
     this.arm.group.position.y -= this.formBlend * 0.35;
@@ -528,7 +538,7 @@ export class View {
       if (!figure.group.visible && !changing) continue;
       figure.group.position.copy(pos);
       figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(alive ? p : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible });
+      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible });
       if (!fall) continue;
       fall.carry(figure.group);
       figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));
@@ -557,13 +567,22 @@ export class View {
       const velocity = new THREE.Vector3().copy(shot.vel);
       const place = new THREE.Vector3().copy(shot.pos).addScaledVector(velocity, -TICK * (1 - alpha));
       let launch = this.launches.get(shot.id);
-      if (!launch) this.launches.set(shot.id, (launch = { hand: this.handOf(game.players[shot.owner]!), start: place.clone() }));
+      if (!launch) this.launches.set(shot.id, (launch = { hand: this.handOf(game.players[shot.owner]!), start: place.clone(), held: shot.kind === 'ember' ? LOB.release : 0 }));
+      if (launch.held > 0) {
+        launch.held -= dt;
+        launch.hand = this.handOf(game.players[shot.owner]!);
+        launch.start = place.clone();
+        core.visible = glow.visible = launch.held <= 0;
+        if (launch.held > 0) return;
+      }
 
       // Leave from the hand, then join the true path further on.
       const joined = Math.min(1, place.distanceTo(launch.start) / JOIN_DISTANCE);
       const flown = velocity.clone().multiplyScalar(-TICK * joined);
       const ahead = velocity.multiplyScalar(0.1).add(place);
-      place.lerpVectors(launch.hand, place, joined);
+      // Ember keeps its own curve all the way, so it leaves along the swing of the arm.
+      if (shot.kind === 'ember') place.addScaledVector(launch.hand.clone().sub(launch.start), 1 - joined);
+      else place.lerpVectors(launch.hand, place, joined);
       core.position.copy(place);
       core.lookAt(ahead);
       glow.position.copy(place);

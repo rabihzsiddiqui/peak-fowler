@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gathered } from './render/figure';
 import { atPeak, magicColour } from './render/palette';
 import { EMBER, type HunterId } from './sim/arsenal';
 import { TICK, type Player } from './sim/game';
@@ -91,6 +92,8 @@ function chipPath({ length, width }: Line): string {
   return `M${n(-half)} ${n(-thick)}L${n(half)} ${n(-thick)} ${n(half - thick * 1.6)} ${n(thick)} ${n(thick * 1.6 - half)} ${n(thick)}Z`;
 }
 
+/** The triangle jumps as Ray becomes ready. */
+const READY: Keyframe[] = [{ transform: 'scale(1.9)', strokeWidth: 4 }, { transform: 'scale(1)', strokeWidth: 2 }];
 const FADE: Keyframe[] = [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }];
 const SPRING: Keyframe[] = [
   { opacity: 0, transform: 'translateY(8px) scale(0.6)' },
@@ -104,6 +107,7 @@ const TAKEDOWN = [45, 135, 225, 315];
 export class Reticle {
   private shape?: Shape;
   private time = 0;
+  private ready = 1;
   private color = new THREE.Color();
   private image: SVGSVGElement;
   private lines: SVGPathElement[];
@@ -116,7 +120,7 @@ export class Reticle {
   constructor(private root: HTMLElement) {
     this.image = svg('svg', '', root);
     this.lines = [0, 1, 2].map(() => svg('path', 'line', this.image));
-    this.rings = ['ring-edge', 'ring'].map((name) => svg('path', name, this.image));
+    this.rings = ['ring-edge', 'ring'].map((name) => svg('path', name, this.image, { pathLength: 1 }));
     this.gems = svg('path', 'gems', this.image);
     this.dot = svg('circle', 'dot', this.image);
     this.blades = TAKEDOWN.map((angle) => svg('path', '', svg('g', 'takedown', this.image, { transform: `rotate(${angle})` })));
@@ -140,6 +144,13 @@ export class Reticle {
 
     this.root.classList.toggle('hit', hit);
     this.root.classList.toggle('over', atPeak(p));
+    // After Ray is cast the triangle is drawn again side by side, and is whole and bright only when Ray is ready.
+    const ready = gathered(p);
+    this.root.classList.toggle('waiting', ready < 1);
+    this.root.classList.toggle('lit', p.spell === 'ray' && ready === 1);
+    this.rings[1]!.style.strokeDasharray = ready < 1 ? `${n(ready)} 1` : '';
+    if (ready === 1 && this.ready < 1 && p.spell === 'ray' && !this.still.matches) this.rings[1]!.animate(READY, { duration: 260, easing: 'ease-out' });
+    this.ready = ready;
     this.root.style.setProperty('--spell', magicColour(p, this.color).getStyle());
     for (const ring of this.rings) ring.setAttribute('d', ringPath(shape, heavy));
     this.gems.setAttribute('d', gemsPath(shape));

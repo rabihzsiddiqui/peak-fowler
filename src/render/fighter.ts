@@ -4,6 +4,7 @@ import type { Player } from '../sim/game';
 import type { Body } from './body';
 import { openHand, type Motion } from './figure';
 import { turn, type ArmPose } from './limbs';
+import { LOB, lobHeld, lobSwing } from './lob';
 
 // How both hunters stand, run, jump and cast. Feet are placed on the ground first and the legs bend to reach them, so
 // the body can crouch, lean and twist above them in any direction of travel.
@@ -50,16 +51,23 @@ const frame = (along: THREE.Vector3, ahead: THREE.Vector3) => {
   return new THREE.Matrix4().makeBasis(a, b, new THREE.Vector3().crossVectors(a, b));
 };
 const AHEAD = new THREE.Vector3(0, 0, -1);
+/** How long before landing a foot is furthest ahead, as a share of two steps. */
+const LEAD = 0.13;
 
 export class Fighter {
   /** How far the casting arm is up, from 0 to 1. */
   raised = 0;
+  /** How far they are into a run on the ground, from 0 to 1. */
+  running = 0;
   /** Where each arm should be, left then right. The first person to change it is the hunter, when turning into an animal. */
   readonly arms: { pose: ArmPose; base: THREE.Quaternion }[] = [-1, 1].map(() => ({ pose: { swing: 0, splay: 0, twist: 0, elbow: 0 }, base: new THREE.Quaternion() }));
   private hold = 0;
   private strike = 0;
   private sinceCast = 9;
   private power = 1;
+  /** Seconds since Ember was thrown, and how far the arm was drawn back at the time. */
+  private thrown = Infinity;
+  private from = 0;
   private drawn = 0;
   private moving = 0;
   private way = new THREE.Vector2(0, -1);
@@ -77,7 +85,16 @@ export class Fighter {
     this.hold = 0.9;
     this.raised = Math.max(this.raised, 0.45);
     this.sinceCast = 0;
+    if (spell === 'ember') {
+      this.thrown = 0;
+      this.from = -this.drawn;
+    }
     this.power = spell === 'bolt' ? lerp(0.6, 1, charge) : 1;
+  }
+
+  /** How much of Ember's flame is in the hand, from 0 to 1. */
+  get held(): number {
+    return lobHeld(this.thrown);
   }
 
   /** Poses everything but the arms, which are left in `arms`. */
@@ -89,6 +106,7 @@ export class Fighter {
 
     // ---- What they are doing ----
     this.sinceCast += dt;
+    this.thrown += dt;
     if (change.amount > 0) this.hold = 0;
     this.hold = p.charge > 0 ? 0.5 : this.hold - dt;
     this.raised += ((this.hold > 0 ? 1 : 0) - this.raised) * near(this.hold > 0 ? 24 : 5);
@@ -118,13 +136,20 @@ export class Fighter {
     this.squash *= Math.exp(-dt * 7);
     this.air += ((p.grounded ? 0 : 1) - this.air) * near(16);
     const { moving, face, air, raised } = this;
-    const running = moving * (1 - air), still = 1 - moving;
+    const running = (this.running = moving * (1 - air)), still = 1 - moving;
 
     // ---- The pose from the hips up ----
     const spell = style.casts[p.spell];
-    const casting = mix(mix(spell.ready, spell.charge, this.drawn), spell.strike, this.strike);
+    let casting = mix(mix(spell.ready, spell.charge, this.drawn), spell.strike, this.strike);
+    if (p.spell === 'ember' && this.thrown < LOB.back) {
+      // One swing of the arm, from drawn back to followed through, that lets go of the fire on the way.
+      const swing = lobSwing(this.thrown, this.from);
+      casting = mix(spell.ready, swing < 0 ? spell.charge : spell.strike, Math.abs(swing));
+    }
     const { right, left, body } = mix(mix(style.guard, style.sprint, moving), casting, raised);
-    const beat = (stride / style.run.cycle) * Math.PI * 2, step = Math.cos(beat);
+    const beat = (stride / style.run.cycle) * Math.PI * 2;
+    // The foot is furthest ahead a moment before it lands. The arms and shoulders turn with it, not with the landing.
+    const step = Math.cos(beat + LEAD * Math.PI * 2);
     const breath = Math.sin(time * style.restless.pace), shift = Math.sin(time * style.restless.pace * 0.45);
 
     const lean = body[2] * (1 - moving * 0.25), into = style.run.lean * running * lerp(0.35, 1, forwards / 2 + 0.5);
@@ -184,7 +209,7 @@ export class Fighter {
       arm.pose.swing = swing + (i ? -pump : pump) * free + breath * 0.02;
       arm.pose.splay = splay + breath * 0.015;
       arm.pose.twist = twist;
-      arm.pose.elbow = elbow + (i ? -pump : pump) * 0.35 * free;
+      arm.pose.elbow = elbow + (i ? -pump : pump) * 0.55 * free;
       // The casting arm points where they aim, however the chest is turned.
       arm.base.identity();
       if (i) arm.base.slerp(level.clone().multiply(turn(pitch)), raised);
