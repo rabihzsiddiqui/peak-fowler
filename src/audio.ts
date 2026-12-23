@@ -6,8 +6,8 @@ import type { Game } from './sim/game';
 
 const RECORDINGS = { emberCharged, boltOvercharge, boltRelease, takedown };
 
-/** Recordings are stored at half their level, so that loud ones keep their peaks. */
-const RECORDED = 2;
+/** Set so that each recording is about as loud to the ear, over its whole length, as the synthesised sounds around it. */
+const VOLUMES: Record<keyof typeof RECORDINGS, number> = { emberCharged: 0.72, boltOvercharge: 0.98, boltRelease: 0.56, takedown: 0.56 };
 /** Ember counts as charged from here. Below it, a cast sounds like an ordinary one. */
 const HEAVY_EMBER = 0.5;
 
@@ -124,7 +124,7 @@ export class Sound {
     if (!buffer) return;
     const source = this.context!.createBufferSource(), gain = this.context!.createGain();
     source.buffer = buffer;
-    gain.gain.value = RECORDED * this.loudness;
+    gain.gain.value = VOLUMES[name] * this.loudness;
     source.connect(gain).connect(this.out!);
     source.start();
     if (signal !== undefined) this.signals.set(signal, { source, gain });
