@@ -165,7 +165,7 @@ for (const when of ['input', 'change']) {
     else music.play('menu');
   });
 }
-effectsVolume.addEventListener('change', () => sound.sample());
+effectsVolume.addEventListener('change', () => void sound.sample());
 
 function tick(): void {
   previous = game.players.map((p) => ({ ...p.pos }));
