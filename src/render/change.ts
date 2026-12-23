@@ -13,12 +13,14 @@ export interface Change {
   air: number;
   /** The way they tumble over: right and back, as a direction in their own space. Zero when they were not moving. */
   tumble: { x: number; z: number };
+  /** 1 when they are heading forwards. Kestrel then leaps with open arms, where Tusk still throws himself over. */
+  leap: number;
 }
 
-export const newChange = (): Change => ({ amount: 0, air: 0, tumble: { x: 0, z: 0 } });
+export const newChange = (): Change => ({ amount: 0, air: 0, tumble: { x: 0, z: 0 }, leap: 0 });
 
-/** Seconds to turn into the animal, and back. */
-const INTO = 0.62, BACK = 0.5;
+/** Seconds to turn into the animal, and back. A leap takes a little longer, so her arms are seen opening. */
+const INTO = 0.62, BACK = 0.5, LEAP = 0.72;
 /** Both are drawn for a moment around the middle, hidden in the light. */
 const HUNTER_UNTIL = 0.56, ANIMAL_FROM = 0.5;
 
@@ -43,12 +45,13 @@ function tumbleFor(drift: { x: number; z: number }, space: Space): Change['tumbl
 }
 
 /** Moves a change along. Returns true at the moment the two swap. `drift` is their velocity in their own space. */
-export function advance(change: Change, inForm: boolean, grounded: boolean, drift: { x: number; z: number }, space: Space, dt: number): boolean {
+export function advance(change: Change, hunter: HunterId, inForm: boolean, grounded: boolean, drift: { x: number; z: number }, space: Space, dt: number): boolean {
   const goal = inForm ? 1 : 0;
   const before = change.amount;
   // The way is chosen as it begins, and kept if they turn back halfway. Setting off just after the button still counts.
-  if (before === 1 - goal || (inForm && before < 0.12 && !change.tumble.x && !change.tumble.z)) {
+  if (before === 1 - goal || (inForm && before < 0.12 && !change.leap && !change.tumble.x && !change.tumble.z)) {
     change.tumble = tumbleFor(drift, space);
+    change.leap = drift.z < -TUMBLE_SPEED && -drift.z > Math.abs(drift.x) * 0.5 ? 1 : 0;
     // Turning back into the hunter plays the change in reverse, so the tumble has to be reversed to go the same way.
     if (!inForm) change.tumble = { x: -change.tumble.x, z: -change.tumble.z };
   }
@@ -58,7 +61,7 @@ export function advance(change: Change, inForm: boolean, grounded: boolean, drif
   }
   // Jumping just after pressing the button still counts as being in the air.
   if (!grounded && Math.abs(before - goal) > 0.7) change.air += (1 - change.air) * (1 - Math.exp(-dt * 20));
-  change.amount = inForm ? Math.min(1, before + dt / INTO) : Math.max(0, before - dt / BACK);
+  change.amount = inForm ? Math.min(1, before + dt / (change.leap && hunter === 'kestrel' ? LEAP : INTO)) : Math.max(0, before - dt / BACK);
   const middle = (HUNTER_UNTIL + ANIMAL_FROM) / 2;
   return before < middle !== change.amount < middle;
 }
@@ -83,13 +86,27 @@ const MIDDLE: Record<HunterId, { hunter: number; animal: number }> = {
   tusk: { hunter: 0.95, animal: 0.55 },
 };
 
-export function pathOf(hunter: HunterId, { amount: t, air, tumble }: Change): Path {
+export function pathOf(hunter: HunterId, { amount: t, air, tumble, leap }: Change): Path {
   const { lerp } = THREE.MathUtils;
   const from = MIDDLE[hunter].hunter, to = MIDDLE[hunter].animal;
   const shine = Math.max(0, 1 - Math.abs(t - 0.53) / 0.2) ** 1.4;
   // Turning about this axis tips the head over in the direction of travel: a somersault ahead or back, a cartwheel to the side.
-  const moving = tumble.x || tumble.z ? 1 : 0, axis = new THREE.Vector3(tumble.z, 0, -tumble.x);
+  // Kestrel never flips forwards. Heading diagonally ahead, her leap turns into a roll to that side.
+  const leaps = hunter === 'kestrel' && leap > 0;
+  const x = leaps ? (Math.abs(tumble.x) > 0.4 ? Math.sign(tumble.x) : 0) : tumble.x, z = leaps ? 0 : tumble.z;
+  const moving = x || z ? 1 : 0, axis = new THREE.Vector3(z, 0, -x);
   const turnOver = (from: number, to: number) => new THREE.Quaternion().setFromAxisAngle(axis, moving * Math.PI * 2 * ease(t, from, to));
+  if (leaps) {
+    // She springs up with her chest lifted and her arms opening wide, hangs there, and tips forwards into the glide.
+    return {
+      height: lerp(from, to, ease(t, 0.35, 1)) - swell(t, 0, 0.16) * 0.1 * (1 - air) + swell(t, 0.06, 1) * lerp(0.72, 0.4, air),
+      pitch: -(Math.PI / 2) * ease(t, 0.26, 0.74) + swell(t, 0.04, 0.4) * 0.16,
+      roll: 0,
+      spin: turnOver(0.14, 0.94),
+      size: lerp(1, 0.78, ease(t, 0.3, 0.6)),
+      shine,
+    };
+  }
   if (hunter === 'kestrel') {
     // She dips, springs up and levels out into a glide, tumbling the way she moves. In the air without moving she spirals.
     return {
