@@ -22,9 +22,18 @@ export interface HandPose {
 export const POSE_PARTS = ['roll', 'wrist', 'thumb', 'index', 'middle', 'ring', 'pinky', 'palm'] as const;
 const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
 
+const STILL = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
 export const DOWN = new THREE.Vector3(0, -1, 0);
 export const turn = (x: number, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+
+/** Bends are in radians: the upper arm swung forwards, splayed outwards and turned inwards, then the elbow. */
+export interface ArmPose {
+  swing: number;
+  splay: number;
+  twist: number;
+  elbow: number;
+}
 
 /** One arm, posed as if it hung straight down at rest, whatever its real resting pose is. */
 export class Arm {
@@ -76,13 +85,13 @@ export class Arm {
     this.palm.copy(along).multiplyScalar(0.05).addScaledVector(palm, 0.04);
   }
 
-  /** Bends are in radians: the swing forwards, the splay outwards, the elbow, and the sweep forwards of an arm held out. */
-  pose(swing: number, splay: number, elbow: number, hand: HandPose, sweep = 0): void {
+  /** `sweep` moves an arm that is held out forwards. `base` turns the whole arm at the shoulder. */
+  pose({ swing, splay, twist, elbow }: ArmPose, hand: HandPose, sweep = 0, base = STILL): void {
     const { bones, hang, side } = this;
-    this.swing.copy(turn(0, side * sweep)).multiply(turn(swing, 0, side * splay));
+    this.swing.copy(base).multiply(turn(0, side * sweep)).multiply(turn(swing, 0, side * splay));
     bones.upper.quaternion.copy(this.swing).multiply(hang.upper);
     // Half the roll happens in the forearm and half at the wrist.
-    const bend = turn(elbow).multiply(turn(0, (side * hand.roll) / 2));
+    const bend = turn(0, side * twist).multiply(turn(elbow)).multiply(turn(0, (side * hand.roll) / 2));
     const parent = hang.upper.clone().invert();
     bones.lower.quaternion.copy(parent).multiply(bend).multiply(hang.lower);
     const wrist = turn(0, (side * hand.roll) / 2).multiply(turn(0, 0, side * hand.wrist));

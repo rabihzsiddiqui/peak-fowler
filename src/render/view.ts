@@ -272,7 +272,7 @@ export class View {
   handle(game: Game): void {
     for (const e of game.events) {
       if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1);
-      if (e.type === 'fire') this.avatars[e.by]!.hunter.cast?.();
+      if (e.type === 'fire') this.avatars[e.by]!.hunter.cast?.(e.spell, e.charge);
       // Drawn once this frame's hands are in place.
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
       if (e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) this.puff(e.pos, 1, 0xbfd2ff);

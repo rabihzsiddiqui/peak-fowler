@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { Space } from '../sim/collision';
+import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change } from './change';
 
@@ -25,8 +26,8 @@ export interface Figure {
   group: THREE.Group;
   /** Where spells leave from. */
   focus?: THREE.Object3D;
-  /** Called when the player casts, so the arm can come up. */
-  cast?(): void;
+  /** Called when the player casts, so the arm can strike. */
+  cast?(spell: SpellId, charge: number): void;
   update(p: Player, motion: Motion): void;
 }
 
