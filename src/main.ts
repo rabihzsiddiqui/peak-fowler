@@ -17,7 +17,7 @@ import { ARENAS, testRoom } from './sim/room';
 import type { Vec3 } from './sim/vec';
 
 const RIVALS = ['Shrike', 'Merlin', 'Rook'];
-const PREVIEW = 4; // seconds of music after moving its slider
+const PREVIEW = 4; // seconds of music after moving its slider in a paused game
 const RESULT_DELAY = 1.5; // seconds to take in the final blow before the results
 
 const canvas = $<HTMLCanvasElement>('view');
@@ -71,8 +71,9 @@ async function play(): Promise<void> {
   if (game.match?.over) newGame();
   playing = true;
   sound.start();
-  if (!inProgress(game)) music.rewind();
-  if (game.match) music.play();
+  if (!inProgress(game)) music.stop();
+  if (game.match) music.play('match');
+  else music.pause();
   document.body.classList.remove('paused');
   (document.activeElement as HTMLElement | null)?.blur();
   if (!touching) return desktop.lock();
@@ -83,11 +84,17 @@ async function play(): Promise<void> {
   } catch {}
 }
 
+/** The menu has its own track, but a paused match or practice stays quiet. */
+function menuMusic(): void {
+  if (inProgress(game)) music.pause();
+  else music.play('menu');
+}
+
 function pause(): void {
   if (!playing) return;
   playing = false;
   document.body.classList.add('paused');
-  music.pause();
+  menuMusic();
   controls.reset();
   touch.reset();
   desktop.reset();
@@ -106,7 +113,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') pause();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pause();
+  if (document.hidden) {
+    pause();
+    music.pause();
+  } else if (!playing) menuMusic();
 });
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && !touching) pause();
@@ -119,6 +129,7 @@ setupPages();
 setupChoices(settings, (key) => {
   saveSettings(settings);
   newGame();
+  menuMusic();
   if (key === 'hunter') view.introduce();
 });
 
@@ -148,7 +159,12 @@ for (const input of [sensitivity, aimHelp, musicVolume, effectsVolume]) {
   });
 }
 // Let the new volume be heard. Browsers may only allow it once the slider is let go.
-for (const when of ['input', 'change']) musicVolume.addEventListener(when, () => music.play(PREVIEW));
+for (const when of ['input', 'change']) {
+  musicVolume.addEventListener(when, () => {
+    if (inProgress(game)) music.play(game.match ? 'match' : 'menu', PREVIEW);
+    else music.play('menu');
+  });
+}
 effectsVolume.addEventListener('change', () => sound.sample());
 
 function tick(): void {
@@ -193,6 +209,12 @@ function frame(now: number): void {
 
 newGame();
 requestAnimationFrame(frame);
+
+// Most browsers hold the menu music back until the first click.
+menuMusic();
+window.addEventListener('click', () => {
+  if (!playing) menuMusic();
+}, { once: true });
 
 // Lets browser tests read the state. Not part of the built game.
 if (import.meta.env.DEV) {
