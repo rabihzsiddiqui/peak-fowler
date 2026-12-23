@@ -1,5 +1,5 @@
 // Builds the spell and movement sounds: node tools/bake-sounds.mjs
-// Each one is layered from filtered noise, struck glass and stone, and a short echo, because bare tones sound like beeps.
+// Each one is layered from filtered noise, rough tones, struck stone, and a short echo, because bare tones sound like beeps.
 // The four recordings (bolt-overcharge, bolt-release, ember-charged, takedown) are not made here.
 import { writeFileSync } from 'node:fs';
 
@@ -73,9 +73,6 @@ function struck(seconds, notes, soften = 0.001) {
     return sum * Math.min(1, t / soften);
   });
 }
-/** Glass notes at the pitches that ring in the Bolt recordings, so that the taps belong with them. */
-const glass = (fade, dark = 0) => [2500, 3525, 3610, 4866, 5291, 6100, 7008].map((pitch, i) => [pitch, fade * (1 - i * 0.08), 1 / (1 + i * (0.25 + dark))]);
-
 /** A deep push of air, dropping in pitch. */
 function thud(seconds, from, to, drop) {
   let phase = 0;
@@ -84,6 +81,50 @@ function thud(seconds, from, to, drop) {
     phase += (to + (from - to) * Math.exp(-t / drop)) / RATE;
     return Math.tanh(1.6 * Math.sin(phase * 2 * Math.PI)) * shape(t);
   });
+}
+
+/** A voice of raw energy: several rough tones that drift around one pitch, too ragged to sound like a beep. */
+function surge(seconds, pitch, voices, shape) {
+  const parts = Array.from({ length: voices }, () => ({ off: between(0.94, 1.06), phase: random(), drift: flicker(seconds, 45), at: 0 }));
+  let warm = 0;
+  return make(seconds, (t, u) => {
+    let sum = 0;
+    for (const part of parts) {
+      part.at += (pitch(u) * part.off * (0.88 + 0.24 * part.drift(t))) / RATE;
+      sum += 2 * ((part.at + part.phase) % 1) - 1;
+    }
+    // Only the lower part of each tone is kept, or it buzzes.
+    warm += Math.min(0.9, (2 * Math.PI * pitch(u) * 4) / RATE) * (Math.tanh((sum / Math.sqrt(voices)) * 1.5) - warm);
+    return warm * shape(t);
+  });
+}
+
+/** Something soft and wet giving way: a few smacks of noise whose pitch darts about. */
+function wet(seconds, low, high) {
+  const dart = flicker(seconds, 70), grip = flicker(seconds, 95);
+  return air(seconds, 'band', (u) => low * (high / low) ** (dart(u * seconds) * (1 - 0.5 * u)), 3, (t) => swell(0.004, seconds)(t) * grip(t) ** 2);
+}
+
+/** A charge that rises for `rise` seconds and then holds. The last `hold` seconds repeat without a seam. */
+function gather(rise, hold) {
+  const blend = 0.25, total = rise + blend + hold;
+  const climb = (from, to) => (u) => from * (to / from) ** Math.min(1, (u * total) / rise) ** 1.3;
+  const grow = (t) => 0.12 + 0.88 * Math.min(1, t / rise) ** 1.6;
+  // The throb quickens as it fills and is steady by the time it repeats.
+  let turns = 0;
+  const throb = make(total, (t) => 0.72 + 0.28 * Math.sin((turns += (5 + 9 * Math.min(1, t / rise)) / RATE) * 2 * Math.PI));
+  const sound = mix(total,
+    [surge(total, climb(58, 116), 7, grow), 0.8],
+    [surge(total, climb(116, 233), 4, grow), 0.3],
+    [air(total, 'band', climb(260, 1150), 2.2, grow), 0.8],
+    [air(total, 'band', climb(700, 2600), 1.4, (t) => grow(t) ** 2), 0.18]).map((v, i) => v * throb[i] * Math.min(1, i / RATE / 0.05));
+  const loop = Math.round(hold * RATE), last = Math.round(blend * RATE);
+  const out = sound.slice(0, sound.length);
+  for (let i = 0; i < last; i++) {
+    const k = i / last, end = out.length - last + i;
+    out[end] = sound[end] * Math.cos((k * Math.PI) / 2) + sound[end - loop] * Math.sin((k * Math.PI) / 2);
+  }
+  return out;
 }
 
 /** Scattered pops, like burning wood, falling grit or splintering glass. */
@@ -140,6 +181,7 @@ function loudness(sound) {
 }
 
 function save(name, sound, target) {
+  const repeats = name === 'bolt-charge';
   // Round off the highest peaks rather than cutting them, then bring the loudness back.
   let gain = 0;
   for (let round = 0; round < 12; round++) {
@@ -152,7 +194,7 @@ function save(name, sound, target) {
   let peak = 0;
   const bytes = Buffer.alloc(44 + sound.length * 2);
   sound.forEach((v, i) => {
-    const value = v * gain * Math.min(1, (sound.length - i) / fade);
+    const value = v * gain * (repeats ? 1 : Math.min(1, (sound.length - i) / fade));
     peak = Math.max(peak, Math.abs(value));
     bytes.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32767), 44 + i * 2);
   });
@@ -166,17 +208,22 @@ function save(name, sound, target) {
 
 /** Name, how many takes, loudness to the ear, and the recipe. Sounds heard often get more takes. */
 const SOUNDS = [
-  // A flick of cold light: a breath of air, a chip of glass and a small push behind it.
-  ['bolt', 4, -45, () => echo(mix(0.5,
-    [air(0.16, 'band', slide(between(4200, 5000), 1100), 1.4, swell(0.004, 0.2)), 1],
-    [struck(0.45, glass(0.3)), 0.12],
-    [thud(0.16, 210, 95, 0.02), 0.3]), 0.5, 0.7)],
-  ['bolt-full', 2, -38, () => echo(mix(1.2,
-    [air(0.8, 'band', slide(5200, 600), 1.2, swell(0.006, 0.8)), 1],
-    [air(1.1, 'high', slide(5000, 7000), 0.8, swell(0.03, 1.1)), 0.1],
-    [struck(1, glass(1.2)), 0.13],
-    [crackle(0.6, 26, 2400, 7000, 0.03), 0.3],
-    [thud(0.5, 170, 55, 0.05), 0.5]), 0.7, 1.3)],
+  // Bolt: raw force shoved out of the palm. A punch of air, a voice that drops, and a push you feel.
+  ['bolt', 4, -44, () => echo(mix(0.45,
+    [air(0.02, 'band', () => 1500, 0.8, swell(0.0008, 0.02)), 0.9],
+    [air(0.2, 'band', slide(between(1900, 2300), 260), 1.3, swell(0.004, 0.2)), 1],
+    [surge(0.22, slide(between(330, 370), 95), 5, swell(0.004, 0.22)), 0.55],
+    [thud(0.2, 230, 70, 0.025), 0.6]), 0.35, 0.5, 0.35)],
+  // The full charge let go: the same voice, much bigger, with a roar that rolls away.
+  ['bolt-full', 2, -37, () => echo(mix(1.3,
+    [air(0.035, 'band', () => 1300, 0.8, swell(0.0008, 0.035)), 1.2],
+    [air(0.6, 'band', slide(2800, 190), 1.1, swell(0.006, 0.65)), 1.1],
+    [surge(0.7, slide(between(300, 320), 52), 7, swell(0.006, 0.7)), 0.8],
+    [surge(0.5, slide(620, 120), 4, swell(0.012, 0.35)), 0.25],
+    [thud(0.7, 170, 40, 0.06), 0.9],
+    [flame(1.1, slide(1300, 170), swell(0.05, 1.3), 18), 1.1]), 0.5, 1.2, 0.35)],
+  // Bolt gathering in the palm: 0.9 s of rising, then a second that repeats while it is held.
+  ['bolt-charge', 1, -35, () => gather(0.9, 1)],
   // Lightning: a crack, a tear through the air and a roll of thunder.
   ['ray', 2, -34, () => echo(mix(1.5,
     [air(0.03, 'high', () => 2500, 0.8, swell(0.0005, 0.03)), 1.6],
@@ -207,17 +254,25 @@ const SOUNDS = [
     [thud(1, 105, 36, 0.1), 0.9],
     [thud(0.4, 70, 34, 0.08), 0.5, 0.11],
     [crackle(1.6, 80, 700, 4200, 0.014), 0.45]), 0.55, 1.5)],
-  // The strongest Bolt breaking like a window.
+  // The strongest Bolt going off: the air is punched in, then roars back out.
   ['burst', 2, -35, () => echo(mix(1.4,
-    [air(0.05, 'high', () => 2000, 0.8, swell(0.0005, 0.05)), 1.3],
-    [struck(1.1, [...glass(1.3), [1810, 1, 0.8], [2130, 0.8, 0.7], [8200, 0.4, 0.3]]), 0.14],
-    [crackle(1.1, 90, 2200, 9000, 0.045, 2.2), 0.45],
-    [thud(0.5, 160, 50, 0.05), 0.55]), 0.7, 1.5)],
+    [air(0.05, 'band', () => 1700, 0.7, swell(0.0006, 0.05)), 1.5],
+    [surge(0.8, slide(420, 48), 8, swell(0.004, 0.8)), 0.8],
+    [air(0.7, 'band', slide(3200, 240), 1, swell(0.004, 0.75)), 1.1],
+    [thud(0.8, 190, 38, 0.06), 1],
+    [flame(1.2, slide(1700, 200), swell(0.03, 1.5), 24), 1.4]), 0.55, 1.4, 0.4)],
   ['burn', 3, -49, () => mix(0.35,
     [air(0.33, 'band', slide(3600, 1900), 0.8, swell(0.02, 0.3)), 0.5],
     [crackle(0.33, 12, 1800, 5600, 0.01, 1.1), 0.8])],
-  // Landing a hit has to be easy to tell apart: a hard, dry chip of stone and glass.
-  ['hit', 3, -43, () => echo(mix(0.3,
+  // Magic striking a body: a dull, heavy smack, something wet under it, and the spell bursting on the skin.
+  ['hit', 4, -41, () => echo(mix(0.4,
+    [air(0.05, 'low', slide(between(2200, 2700), 420), 0.8, swell(0.0008, 0.05)), 1.5],
+    [thud(0.17, between(175, 195), 62, 0.02), 1],
+    [wet(0.26, 420, 1700), 2, 0.015],
+    [air(0.2, 'band', slide(2400, 420), 1.1, swell(0.012, 0.2)), 0.45, 0.01],
+    [surge(0.16, slide(240, 85), 5, swell(0.003, 0.15)), 0.35]), 0.15, 0.25, 0.3)],
+  // A practice orb is stone and glass, so it still chips.
+  ['chip', 3, -43, () => echo(mix(0.3,
     [air(0.012, 'high', () => 1800, 0.8, swell(0.0005, 0.012)), 1],
     [struck(0.2, [[1340, 0.07, 1], [2170, 0.06, 0.8], [3525, 0.09, 0.5], [5291, 0.07, 0.3]], 0.0005), 0.45],
     [thud(0.08, 260, 140, 0.012), 0.45]), 0.25, 0.3)],
