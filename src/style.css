@@ -672,7 +672,7 @@ body {
   height: 68px;
 }
 
-/* The stick rests here as a hint, then jumps to wherever the thumb lands. */
+/* The stick starts here as a hint, then stays wherever the thumb last landed. */
 #stick {
   left: calc(104px + var(--left));
   top: calc(100% - 92px - var(--bottom));

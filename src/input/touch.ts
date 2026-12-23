@@ -12,36 +12,28 @@ interface Finger {
   y: number;
 }
 
-/** Left half: a stick that appears under the thumb. Right half: drag to aim, including from a button. */
+/** Left half: a stick that appears under the thumb and stays there until the thumb lands somewhere else. Right half: drag to aim, including from a button. */
 export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): void } {
   const stick = layer.querySelector<HTMLElement>('#stick')!;
   const knob = layer.querySelector<HTMLElement>('#knob')!;
   const fingers = new Map<number, Finger>();
 
   function moveStick(finger: Finger, x: number, y: number): void {
-    let dx = x - finger.x, dy = y - finger.y;
-    const distance = Math.hypot(dx, dy);
-    if (distance > STICK_RADIUS) {
-      // Drag the stick along, so changing direction never needs a long way back.
-      const extra = 1 - STICK_RADIUS / distance;
-      finger.x += dx * extra;
-      finger.y += dy * extra;
-      dx = x - finger.x;
-      dy = y - finger.y;
-    }
-    const strength = Math.max(0, Math.min(distance, STICK_RADIUS) - DEAD_ZONE) / (STICK_RADIUS - DEAD_ZONE);
-    const length = Math.hypot(dx, dy) || 1;
-    controls.moveX = (dx / length) * strength;
-    controls.moveY = (-dy / length) * strength;
+    const dx = x - finger.x, dy = y - finger.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    // Past the edge, the knob waits at the rim in the thumb's direction.
+    const reach = Math.min(distance, STICK_RADIUS);
+    const strength = Math.max(0, reach - DEAD_ZONE) / (STICK_RADIUS - DEAD_ZONE);
+    controls.moveX = (dx / distance) * strength;
+    controls.moveY = (-dy / distance) * strength;
     stick.style.left = `${finger.x}px`;
     stick.style.top = `${finger.y}px`;
-    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    knob.style.transform = `translate(${(dx / distance) * reach}px, ${(dy / distance) * reach}px)`;
   }
 
   function restStick(): void {
     controls.moveX = controls.moveY = 0;
     stick.classList.remove('active');
-    stick.removeAttribute('style');
     knob.removeAttribute('style');
   }
 
@@ -95,6 +87,8 @@ export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): v
     reset() {
       for (const id of [...fingers.keys()]) lift(id);
       restStick();
+      // Back to the corner, as the screen may have been turned.
+      stick.removeAttribute('style');
     },
   };
 }
