@@ -1,24 +1,34 @@
-import track from './assets/music/match.m4a?inline';
+import match from './assets/music/match.m4a?inline';
+import menu from './assets/music/menu.m4a?inline';
 import { decode } from './audio';
 
 /**
- * Where the track repeats, in seconds. The file ends with its own opening mixed under its last notes,
+ * Each track and where it repeats, in seconds. The files end with their own opening mixed under the last notes,
  * so both of these are the same moment of music and the jump back can't be heard.
  */
-const LOOP_START = 1.9556;
-const LOOP_END = 242.9;
+const TRACKS = {
+  match: { file: match, start: 1.9556, end: 242.9 },
+  menu: { file: menu, start: 0.37, end: 201.46 },
+};
+type Track = keyof typeof TRACKS;
+
 /** How long the end blends into the start, to hide the small differences that compression leaves. */
 const BLEND = 0.02;
-/** Gain at full volume. The track is mastered far louder than the game's sounds. */
+/** Gain at full volume. The tracks are mastered far louder than the game's sounds. */
 const LOUDEST = 0.5;
 const FADE = 0.4;
 
-/** The match music. It has its own audio context, so that pausing it keeps its place. */
+/**
+ * Plays one track at a time. It has its own audio context, so that pausing keeps the place.
+ * Only the current track stays unpacked, as each takes about 90 MB of memory.
+ */
 export class Music {
   private context?: AudioContext;
   private out?: GainNode;
+  private track?: Track;
   private buffer?: AudioBuffer;
   private source?: AudioBufferSourceNode;
+  private voice?: GainNode; // of the source, so one track can fade out as another starts
   private playing = false;
   private timer = 0;
   /** From 0 to 1. */
@@ -29,8 +39,11 @@ export class Music {
     if (this.playing) this.fadeTo(this.level);
   }
 
-  /** Plays from where it was paused. Call it from a click or tap. With `seconds`, it pauses again after that long. */
-  play(seconds?: number): void {
+  /**
+   * Plays a track from where it was paused, or from the beginning after another one. With `seconds`, it pauses again
+   * after that long. Browsers stay silent until this is called from a click or tap.
+   */
+  play(track: Track, seconds?: number): void {
     if (!this.volume) return this.pause();
     clearTimeout(this.timer);
     this.playing = true;
@@ -40,7 +53,11 @@ export class Music {
         this.out = this.context.createGain();
         this.out.gain.value = 0;
         this.out.connect(this.context.destination);
-        void this.load(this.context).catch(() => {});
+      }
+      if (track !== this.track) {
+        this.stop();
+        this.track = track;
+        void this.load(track).catch(() => {});
       }
       void this.context.resume().catch(() => {});
       this.begin();
@@ -59,12 +76,15 @@ export class Music {
     this.timer = window.setTimeout(() => void this.context?.suspend().catch(() => {}), FADE * 1000);
   }
 
-  /** Goes back to the beginning. */
-  rewind(): void {
-    this.source?.stop();
-    this.source?.disconnect();
-    this.source = undefined;
-    if (this.playing) this.begin();
+  /** Fades the track out and forgets its place. */
+  stop(): void {
+    if (this.source) {
+      const now = this.context!.currentTime;
+      if (this.context!.state === 'running') this.voice!.gain.setTargetAtTime(0, now, FADE / 5);
+      else this.voice!.disconnect();
+      this.source.stop(now + FADE);
+    }
+    this.track = this.buffer = this.source = undefined;
   }
 
   // Steps in volume sound larger when quiet, so square it to make the slider feel even.
@@ -78,16 +98,20 @@ export class Music {
 
   private begin(): void {
     if (this.source || !this.buffer) return;
+    const { start, end } = TRACKS[this.track!];
+    this.voice = this.context!.createGain();
+    this.voice.connect(this.out!);
     this.source = this.context!.createBufferSource();
-    Object.assign(this.source, { buffer: this.buffer, loop: true, loopStart: LOOP_START, loopEnd: LOOP_END });
-    this.source.connect(this.out!);
+    Object.assign(this.source, { buffer: this.buffer, loop: true, loopStart: start, loopEnd: end });
+    this.source.connect(this.voice);
     this.source.start();
   }
 
-  private async load(context: AudioContext): Promise<void> {
-    const buffer = await decode(context, track);
-    const start = Math.round(LOOP_START * buffer.sampleRate);
-    const end = Math.round(LOOP_END * buffer.sampleRate);
+  private async load(track: Track): Promise<void> {
+    const buffer = await decode(this.context!, TRACKS[track].file);
+    if (this.track !== track) return;
+    const start = Math.round(TRACKS[track].start * buffer.sampleRate);
+    const end = Math.round(TRACKS[track].end * buffer.sampleRate);
     const blend = Math.round(BLEND * buffer.sampleRate);
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
       const data = buffer.getChannelData(channel);
