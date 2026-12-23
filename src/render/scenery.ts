@@ -1,27 +1,37 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Room, Solid, SolidStyle } from '../sim/room';
+import type { Room, Solid, SolidStyle, Theme } from '../sim/room';
+import { BLUE_FIRE, braziers, type Fire } from './fires';
+import { mewsOrnaments } from './mews';
+import { scatter } from './scatter';
 import { carved, glowSprite, GOLD, HERO, LEATHER, STONE, surface } from './palette';
 
-const TILE = 2; // metres covered by one texture
+const TILE = 2; // metres covered by one texture, unless its style says otherwise
 const SIZE = 512;
-const FLAME = 0x5b8bff;
 const MOTES = 260;
 
 /** Night colours. The air fades to `mist`, and the sky meets the ground in the same colour. */
 export const NIGHT = { mist: 0x12142b, high: 0x04050c, moon: 0xccd6f5 };
 
-const STYLES: Record<SolidStyle, { color: number; draw: (c: CanvasRenderingContext2D) => void; roughness: number }> = {
+type Styles = Record<SolidStyle, { color: number; draw: (c: CanvasRenderingContext2D) => void; roughness: number; tile?: number }>;
+
+const CASTLE: Styles = {
   floor: { color: 0x6b6a74, draw: drawFlagstones, roughness: 0.62 },
   wall: { color: 0x5f5e6a, draw: drawBricks, roughness: 0.9 },
   platform: { color: 0x858390, draw: drawBricks, roughness: 0.85 },
   crate: { color: 0x7a5a42, draw: drawPlanks, roughness: 0.85 },
 };
-
-/** A fixed sequence of random-looking numbers, so the world looks the same every time. */
-function scatter(seed: number): () => number {
-  return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-}
+/** Sun-baked stone under old plaster, warmer than the castle. */
+const MEWS: Styles = {
+  floor: { color: 0x7d6753, draw: drawFlagstones, roughness: 0.75 },
+  wall: { color: 0xa08c70, draw: drawPlaster, roughness: 0.95, tile: 6 },
+  platform: { color: 0xa3876a, draw: drawBricks, roughness: 0.85 },
+  crate: { color: 0x6d4630, draw: drawPlanks, roughness: 0.85 },
+};
+const LOOKS: Record<Theme, { styles: Styles; edges: number; motes: [number, number]; mist: [number, number] }> = {
+  castle: { styles: CASTLE, edges: 0x8ea2ff, motes: [0x6f9bff, 0xa06bff], mist: [0x4a5bb8, 0x6a48b0] },
+  mews: { styles: MEWS, edges: 0xffc98a, motes: [0xffb05e, 0x6f9bff], mist: [0x6d5a6e, 0x4a4f8c] },
+};
 
 const grey = (light: number, alpha = 1) => `hsl(232 6% ${light}% / ${alpha})`;
 
@@ -73,6 +83,47 @@ function drawBricks(c: CanvasRenderingContext2D): void {
     }
   }
   weather(c, 31);
+}
+
+/** Smooth plaster that has fallen away in patches, showing the bricks behind it. */
+function drawPlaster(c: CanvasRenderingContext2D): void {
+  const bricks = document.createElement('canvas');
+  bricks.width = bricks.height = SIZE;
+  drawBricks(bricks.getContext('2d')!);
+  for (let i = 0; i < 9; i++) c.drawImage(bricks, ((i % 3) * SIZE) / 3, (Math.floor(i / 3) * SIZE) / 3, SIZE / 3 + 1, SIZE / 3 + 1);
+  const random = scatter(37);
+  const plaster = document.createElement('canvas');
+  plaster.width = plaster.height = SIZE;
+  const p = plaster.getContext('2d')!;
+  p.fillStyle = grey(66);
+  p.fillRect(0, 0, SIZE, SIZE);
+  for (let i = 0; i < 900; i++) {
+    p.fillStyle = random() < 0.5 ? grey(54, 0.12) : grey(78, 0.12);
+    p.fillRect(random() * SIZE, random() * SIZE, 20 + random() * 70, 2 + random() * 5);
+  }
+  p.globalCompositeOperation = 'destination-out';
+  for (const [x, y, size] of [[120, 150, 62], [390, 330, 84], [300, 80, 34], [90, 400, 40]] as const) {
+    p.beginPath();
+    for (let i = 0; i < 14; i++) {
+      const angle = (i / 14) * Math.PI * 2, far = size * (0.65 + random() * 0.5);
+      p.lineTo(x + Math.cos(angle) * far * 1.3, y + Math.sin(angle) * far * 0.8);
+    }
+    p.fill();
+  }
+  c.shadowColor = grey(5, 0.9);
+  c.shadowBlur = 9;
+  c.drawImage(plaster, 0, 0);
+  c.shadowBlur = 0;
+  // Long streaks where rain has run down.
+  for (let i = 0; i < 26; i++) {
+    const x = random() * SIZE, length = 120 + random() * 300;
+    const streak = c.createLinearGradient(0, 0, 0, length);
+    streak.addColorStop(0, grey(14, 0));
+    streak.addColorStop(0.25, grey(14, 0.22));
+    streak.addColorStop(1, grey(14, 0));
+    c.fillStyle = streak;
+    c.fillRect(x, 0, 4 + random() * 22, length);
+  }
 }
 
 function drawFlagstones(c: CanvasRenderingContext2D): void {
@@ -131,7 +182,7 @@ function texture(draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
 }
 
 /** Box geometry for a solid, with its top corners lowered to form the slope of a ramp. */
-function solidGeometry(s: Solid): THREE.BufferGeometry {
+function solidGeometry(s: Solid, tile = TILE): THREE.BufferGeometry {
   const size = new THREE.Vector3(s.max.x - s.min.x, s.max.y - s.min.y, s.max.z - s.min.z);
   const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
   geometry.translate(s.min.x + size.x / 2, s.min.y + size.y / 2, s.min.z + size.z / 2);
@@ -151,7 +202,7 @@ function solidGeometry(s: Solid): THREE.BufferGeometry {
   for (let i = 0; i < pos.count; i++) {
     const flat = Math.abs(normal.getY(i)) > 0.5;
     const u = !flat && Math.abs(normal.getX(i)) > 0.5 ? pos.getZ(i) : pos.getX(i);
-    uv.setXY(i, u / TILE, (flat ? pos.getZ(i) : pos.getY(i)) / TILE);
+    uv.setXY(i, u / tile, (flat ? pos.getZ(i) : pos.getY(i)) / tile);
   }
   return geometry;
 }
@@ -165,10 +216,11 @@ export interface Scenery {
 /** Everything in a room that players cannot change. */
 export function buildScenery(room: Room): Scenery {
   const group = new THREE.Group();
-  for (const style of Object.keys(STYLES) as SolidStyle[]) {
-    const parts = room.solids.filter((s) => s.style === style).map(solidGeometry);
+  const look = LOOKS[room.theme];
+  for (const style of Object.keys(look.styles) as SolidStyle[]) {
+    const { color, draw, roughness, tile } = look.styles[style];
+    const parts = room.solids.filter((s) => s.style === style).map((s) => solidGeometry(s, tile));
     if (!parts.length) continue;
-    const { color, draw, roughness } = STYLES[style];
     const map = texture(draw);
     const material = new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale: 2.2, roughness });
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
@@ -179,22 +231,28 @@ export function buildScenery(room: Room): Scenery {
   // Edges catch a little moonlight, so ledges and ramps stay easy to read in the dark.
   const raised = room.solids.filter((s) => s.style === 'platform' || s.style === 'crate');
   const lines = raised.map((s) => new THREE.EdgesGeometry(solidGeometry(s)));
-  group.add(new THREE.LineSegments(mergeGeometries(lines), new THREE.LineBasicMaterial({ color: 0x8ea2ff, transparent: true, opacity: 0.32 })));
+  group.add(new THREE.LineSegments(mergeGeometries(lines), new THREE.LineBasicMaterial({ color: look.edges, transparent: true, opacity: 0.32 })));
 
   const floor = room.solids.find((s) => s.style === 'floor')!;
   const top = Math.max(...room.solids.filter((s) => s.style === 'wall').map((s) => s.max.y));
-  const flames = braziers(floor, top);
-  const mist = lowMist(floor);
-  const motes = driftingLights(floor);
-  group.add(battlements(floor, top), banners(floor, top), ...landscape(floor), sky(), flames.group, mist.group, motes.points);
+  const ornaments = room.theme === 'mews' ? mewsOrnaments(top) : castleOrnaments(floor, top);
+  const mist = lowMist(floor, look.mist);
+  const motes = driftingLights(floor, look.motes);
+  group.add(battlements(floor, top), ornaments.group, ...landscape(floor), sky(), mist.group, motes.points);
   return {
     group,
     update(time, eye) {
-      flames.update(time);
+      ornaments.update(time);
       mist.update(time, eye);
       motes.update(time);
     },
   };
+}
+
+function castleOrnaments(floor: Solid, top: number) {
+  const fires = braziers(castleFires(floor, top), BLUE_FIRE);
+  const group = new THREE.Group().add(banners(floor, top), fires.group);
+  return { group, update: fires.update };
 }
 
 /** Broken, pointed stonework along the top of the walls. */
@@ -256,52 +314,21 @@ function banners(floor: Solid, top: number): THREE.Group {
   return group;
 }
 
-/** Iron baskets of blue fire on the walls. */
-function braziers(floor: Solid, top: number) {
-  const group = new THREE.Group();
-  const flames: { light?: THREE.PointLight; glow: THREE.Sprite; tongue: THREE.Mesh; phase: number }[] = [];
+/** Eight fires, two on each wall. Real lights are costly, so only one of each pair has one, on alternating ends. */
+function castleFires(floor: Solid, top: number): Fire[] {
   const height = Math.min(top - 2, 5.4);
   const reach = floor.max.x > 16 ? 13.5 : 3.5;
-  wallFaces(floor, 1.45).forEach(({ x, z, turn }, side) => {
-    for (const along of [-reach, reach]) {
+  return wallFaces(floor, 1.45).flatMap(({ x, z, turn }, side) =>
+    [-reach, reach].map((along) => {
       const sideways = turn === 0 || turn === Math.PI;
-      const basket = carved(new THREE.CylinderGeometry(0.34, 0.14, 0.4, 6), 0x23222c, { metalness: 0.5 });
-      const bracket = carved(new THREE.BoxGeometry(0.1, 0.1, 0.5), 0x23222c, { metalness: 0.5 });
-      bracket.position.set(0, -0.12, -0.25);
-      const tongue = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.75, 7).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xc4d8ff, fog: false }));
-      const glow = glowSprite(FLAME, 3.4, 0.75);
-      glow.position.set(0, 0.45, 0.1);
-      const fire = new THREE.Group();
-      fire.add(basket, bracket, tongue, glow);
-      fire.position.set(x + (sideways ? along : 0), height, z + (sideways ? 0 : along));
-      fire.rotation.y = turn;
-      group.add(fire);
-      // Real lights are costly, so only one fire on each wall has one, on alternating ends.
-      let light: THREE.PointLight | undefined;
-      if ((along > 0) === (side % 2 > 0) === side < 2) {
-        light = new THREE.PointLight(FLAME, 1, 24, 1.5);
-        light.position.set(0, 0.8, 0.9);
-        fire.add(light);
-      }
-      flames.push({ light, glow, tongue, phase: flames.length * 1.7 });
-    }
-  });
-  return {
-    group,
-    update(time: number) {
-      for (const { light, glow, tongue, phase } of flames) {
-        const flicker = 1 + Math.sin(time * 11 + phase) * 0.1 + Math.sin(time * 17.3 + phase * 2) * 0.07;
-        if (light) light.intensity = 38 * flicker;
-        glow.scale.setScalar(3.4 * flicker);
-        tongue.scale.set(1, 0.8 + (flicker - 0.8) * 1.4, 1);
-        tongue.rotation.y = time * 3 + phase;
-      }
-    },
-  };
+      const lit = (along > 0) === (side % 2 > 0) === side < 2;
+      return { pos: new THREE.Vector3(x + (sideways ? along : 0), height, z + (sideways ? 0 : along)), turn, lit };
+    }),
+  );
 }
 
 /** Slow banks of mist lying on the ground. */
-function lowMist(floor: Solid) {
+function lowMist(floor: Solid, colours: [number, number]) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const c = canvas.getContext('2d')!;
@@ -320,7 +347,7 @@ function lowMist(floor: Solid) {
   const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const edge = floor.max.x - 1;
   const banks = Array.from({ length: 22 }, (_, i) => {
-    const material = new THREE.MeshBasicMaterial({ map, color: i % 3 ? 0x4a5bb8 : 0x6a48b0, transparent: true, depthWrite: false, opacity: 0.3 });
+    const material = new THREE.MeshBasicMaterial({ map, color: colours[i % 3 ? 0 : 1], transparent: true, depthWrite: false, opacity: 0.3 });
     const bank = new THREE.Mesh(geometry, material);
     bank.scale.setScalar(9 + random() * 9);
     bank.rotation.y = random() * 7;
@@ -340,7 +367,7 @@ function lowMist(floor: Solid) {
 }
 
 /** Small lights rising through the air, blue and violet. */
-function driftingLights(floor: Solid) {
+function driftingLights(floor: Solid, colours: [number, number]) {
   const random = scatter(29);
   const edge = floor.max.x - 1;
   const base = Array.from({ length: MOTES }, () => ({
@@ -349,7 +376,7 @@ function driftingLights(floor: Solid) {
   const geometry = new THREE.BufferGeometry();
   const position = new THREE.Float32BufferAttribute(new Float32Array(MOTES * 3), 3);
   const colors: number[] = [];
-  for (let i = 0; i < MOTES; i++) colors.push(...new THREE.Color(i % 3 ? 0x6f9bff : 0xa06bff).toArray());
+  for (let i = 0; i < MOTES; i++) colors.push(...new THREE.Color(colours[i % 3 ? 0 : 1]).toArray());
   geometry.setAttribute('position', position);
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const dot = glowSprite(0xffffff, 1).material.map;

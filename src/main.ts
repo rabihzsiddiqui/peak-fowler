@@ -12,7 +12,7 @@ import { View } from './render/view';
 import { CHOICES, loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
 import { createGame, IDLE, stepGame, TICK, type Game } from './sim/game';
-import { arena, testRoom } from './sim/room';
+import { ARENAS, testRoom } from './sim/room';
 import type { Vec3 } from './sim/vec';
 
 const RIVALS = ['Shrike', 'Merlin', 'Rook'];
@@ -38,7 +38,7 @@ function newGame(): void {
   const count = settings.opponents === 'none' ? 0 : Number(settings.opponents);
   const other = CHOICES.hunter.filter((h) => h !== settings.hunter);
   const rivals = RIVALS.slice(0, count).map((name, i) => ({ name, hunter: i % 2 ? settings.hunter : other[0]! }));
-  game = createGame(count ? arena : testRoom, [you, ...rivals], count > 0);
+  game = createGame(count ? ARENAS[settings.arena] : testRoom, [you, ...rivals], count > 0);
   bots = rivals.map((_, i) => new Bot(game, i + 1, settings.skill, 1 + Math.floor(Math.random() * 1e9)));
   previous = game.players.map((p) => ({ ...p.pos }));
   behind = overFor = 0;

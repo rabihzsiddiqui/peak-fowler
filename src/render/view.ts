@@ -28,7 +28,6 @@ const FORM_SWITCH_TIME = 0.26;
 const FORM_CAMERA_DISTANCE = 4.2;
 const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
 const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its true path
-const SHADOW_REACH = 26;
 const PORTRAIT_FOV = 34;
 const PORTRAIT_DISTANCE = 3.9;
 const PORTRAIT_TURN = 0.35; // a little to one side, in radians
@@ -77,6 +76,7 @@ export class View {
   private pickups: THREE.Group[] = [];
   private pads: THREE.Group[] = [];
   private shots: ShotLook[] = [];
+  private moon!: THREE.DirectionalLight;
   private scenery!: Scenery;
   private seeds: THREE.Mesh[] = [];
   private rays: { mesh: Glow; age: number }[] = [];
@@ -116,12 +116,13 @@ export class View {
       moon.position.copy(MOON);
       scene.add(moon);
       if (scene === this.scene) {
+        this.moon = moon;
         moon.position.setLength(60);
         moon.castShadow = true;
         moon.shadow.mapSize.set(2048, 2048);
         moon.shadow.bias = -0.0006;
         moon.shadow.normalBias = 0.03;
-        Object.assign(moon.shadow.camera, { left: -SHADOW_REACH, right: SHADOW_REACH, top: SHADOW_REACH, bottom: -SHADOW_REACH, near: 10, far: 110 });
+        Object.assign(moon.shadow.camera, { near: 10, far: 110 });
       }
     }
     // A little warmth from the side away from the moon keeps skin and gold from going grey.
@@ -147,6 +148,11 @@ export class View {
     this.world.clear();
     this.scenery = buildScenery(game.room);
     this.world.add(this.scenery.group);
+    // Anything outside the shadows' reach would be lit through the walls.
+    const { max } = game.room.solids.find((s) => s.style === 'floor')!;
+    const reach = Math.hypot(max.x, max.z) + 1;
+    Object.assign(this.moon.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+    this.moon.shadow.camera.updateProjectionMatrix();
 
     const add = <T extends THREE.Object3D>(object: T): T => {
       this.world.add(object);
