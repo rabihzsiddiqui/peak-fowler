@@ -17,13 +17,18 @@ export interface Pad {
   vel: Vec3;
 }
 
+/** Which stonework, fires and ornaments a room is dressed in. */
+export type Theme = 'castle' | 'mews';
+
 export interface Room {
+  theme: Theme;
   solids: Solid[];
   spawns: { pos: Vec3; yaw: number }[];
   /** A high place in the moonlight where the menu shows your hunter. */
   stage: Vec3;
   targets: Vec3[];
-  pickups: { kind: SpellId | 'health'; pos: Vec3 }[];
+  /** Those with `crowd` only appear when at least that many play, so a duel stays a fight over a few. */
+  pickups: { kind: SpellId | 'health'; pos: Vec3; crowd?: number }[];
   pads: Pad[];
 }
 
@@ -38,6 +43,7 @@ function box(
 
 /** Practice with still targets. Units are metres. The spawn is at the south end, looking north along -z. */
 export const testRoom: Room = {
+  theme: 'castle',
   solids: [
     box(-13, -1, -17, 13, 0, 17, 'floor'),
     box(-13, 0, -17, -12, 7, 17, 'wall'),
@@ -87,6 +93,7 @@ export const testRoom: Room = {
  * and more tunnels under the balconies. The layout is the same after half a turn, so no corner is favoured.
  */
 export const arena: Room = {
+  theme: 'castle',
   solids: [
     box(-21, -1, -21, 21, 0, 21, 'floor'),
     box(-21, 0, -21, -20, 9, 21, 'wall'),
@@ -157,3 +164,119 @@ export const arena: Room = {
     { pos: { x: -10.5, y: 0, z: 8.5 }, vel: { x: -7, y: 12.5, z: 0 } },
   ],
 };
+
+const OPPOSITE = { '+x': '-x', '-x': '+x', '+z': '-z', '-z': '+z' } as const;
+
+/** Adds a copy of each solid, turned half way round the middle of the arena. */
+const bothEnds = (solids: Solid[]): Solid[] =>
+  solids.flatMap((s) => [
+    s,
+    box(-s.max.x, s.min.y, -s.max.z, -s.min.x, s.max.y, -s.min.z, s.style, s.rise && OPPOSITE[s.rise]),
+  ]);
+
+const turned = ({ x, y, z }: Vec3): Vec3 => ({ x: -x, y, z: -z });
+
+const ROOF = 11;
+const LOFT = 4; // height of the roosts and the bridge
+const BURROW = 1.5; // headroom for animals, too low to stand in
+
+/** The rising part of a burrow, whose ceiling climbs in steps above its sloping floor. */
+function risingBurrow(x0: number, x1: number, from: number, to: number): Solid[] {
+  const solids = [box(x0, 0, from, x1, LOFT, to, 'platform', '+z')];
+  for (let z = from; z < to; z++) {
+    solids.push(box(x0, ((z + 1 - from) / (to - from)) * LOFT + BURROW, z, x1, ROOF, z + 1, 'wall'));
+  }
+  return solids;
+}
+
+/**
+ * The Mews: a long ruined hall where great hunting birds were kept. High roosts at both ends look down on it,
+ * with a broken bridge between them over a well. Burrows climb to the roosts inside the thick walls,
+ * and covered galleries with casting slits run down both sides. Like the castle, it is the same after half a turn.
+ * Only the south roost and the east side are written out.
+ */
+export const mews: Room = {
+  theme: 'mews',
+  solids: [
+    box(-17, -1, -23, 17, 0, 23, 'floor'),
+    // The bridge comes from both roosts, misses in the middle, and is joined by one last beam.
+    box(-1, 3.4, -1, 1, LOFT, 1, 'platform'),
+    ...bothEnds([
+      box(16, 0, -23, 17, ROOF, 23, 'wall'),
+      box(-16, 0, 22, 16, ROOF, 23, 'wall'),
+
+      // South roost, on two pillars, with a ramp and part of a parapet.
+      box(-9, 3.4, 14, 9, LOFT, 22, 'platform'),
+      box(-5, 0, 15, -4, 3.4, 16, 'platform'),
+      box(4, 0, 15, 5, 3.4, 16, 'platform'),
+      box(6, 0, 4, 9, LOFT, 14, 'platform', '+z'),
+      box(0, LOFT, 14, 5, 5.1, 14.5, 'platform'),
+      box(-7, LOFT, 18, -5, 5.1, 20, 'crate'),
+      box(-4, 3.4, -2, -1, LOFT, 14, 'platform'),
+      box(-3, 0, 7, -2, 3.4, 8, 'platform'),
+
+      // Thin wall between the hall and the east gallery's wide room: two doorways and two slits.
+      box(9, 0, -22, 10, ROOF, -20, 'wall'),
+      box(9, 3, -20, 10, ROOF, -17, 'wall'),
+      box(9, 0, -17, 10, ROOF, -14, 'wall'),
+      box(9, 0, -14, 10, 0.9, -12, 'platform'),
+      box(9, 2.1, -14, 10, ROOF, -12, 'wall'),
+      box(9, 0, -12, 10, ROOF, -9, 'wall'),
+      box(9, 0, -9, 10, 0.9, -7, 'platform'),
+      box(9, 2.1, -9, 10, ROOF, -7, 'wall'),
+      box(9, 0, -7, 10, ROOF, -4, 'wall'),
+      box(9, 3, -4, 10, ROOF, -1, 'wall'),
+      box(9, 0, -1, 10, ROOF, 0, 'wall'),
+
+      // Thick wall with the burrow in it. It starts at a low crossing and comes out on the roost.
+      box(9, BURROW, 0, 13, ROOF, 2, 'wall'),
+      box(9, 0, 2, 10, ROOF, 15, 'wall'),
+      box(12, 0, 2, 13, ROOF, 17, 'wall'),
+      ...risingBurrow(10, 12, 2, 14),
+      box(10, 0, 14, 12, LOFT, 17, 'platform'),
+      box(9, 0, 15, 10, LOFT, 17, 'platform'),
+      box(9, LOFT + BURROW, 15, 10, ROOF, 17, 'wall'),
+      box(10, LOFT + BURROW, 14, 12, ROOF, 17, 'wall'),
+      box(9, 3, 17, 13, ROOF, 20, 'wall'),
+      box(9, 0, 20, 13, ROOF, 22, 'wall'),
+
+      // Gallery ceilings.
+      box(10, 3.6, -22, 16, ROOF, 0, 'wall'),
+      box(13, 3.6, 0, 16, ROOF, 22, 'wall'),
+
+      // The rim of the well, open on all four sides, and cover on the ground.
+      box(-3, 0, 2.4, -1.2, 0.9, 3, 'platform'),
+      box(-3, 0, 1.2, -2.4, 0.9, 2.4, 'platform'),
+      box(1.2, 0, 2.4, 3, 0.9, 3, 'platform'),
+      box(2.4, 0, 1.2, 3, 0.9, 2.4, 'platform'),
+      box(2, 0, 8, 4, 2, 10, 'crate'),
+      box(-8, 0, 5, -6, 1, 7, 'crate'),
+      box(14, 0, -13, 16, 1, -11, 'crate'),
+    ]),
+  ],
+  stage: { x: -2.5, y: LOFT, z: 3 },
+  spawns: [
+    { pos: { x: 1, y: LOFT, z: 19 }, yaw: 0 },
+    { pos: { x: -6.5, y: 0, z: 19 }, yaw: 0 },
+    { pos: { x: 14.5, y: 0, z: 20 }, yaw: 0 },
+  ].flatMap(({ pos, yaw }) => [{ pos, yaw }, { pos: turned(pos), yaw: yaw + Math.PI }]),
+  targets: [],
+  pickups: [
+    { kind: 'ray', pos: { x: 0, y: 0, z: 0 } },
+    ...([
+      { kind: 'ember', pos: { x: 13, y: 0, z: -17.5 } },
+      { kind: 'health', pos: { x: 11, y: LOFT, z: 15.5 } },
+      { kind: 'health', pos: { x: 14.5, y: 0, z: 8.5 }, crowd: 3 },
+      { kind: 'bolt', pos: { x: 0, y: 0, z: 17.5 }, crowd: 3 },
+    ] satisfies Room['pickups']).flatMap((p) => [p, { ...p, pos: turned(p.pos) }]),
+  ],
+  pads: [
+    { pos: { x: -6.5, y: 0, z: 9.5 }, vel: { x: 0, y: 13.5, z: 6.5 } },
+    { pos: { x: 6.5, y: 0, z: -9.5 }, vel: { x: 0, y: 13.5, z: -6.5 } },
+  ],
+};
+
+export type ArenaId = 'castle' | 'mews';
+
+/** The arenas to choose from for a match. */
+export const ARENAS: Record<ArenaId, Room> = { castle: arena, mews };

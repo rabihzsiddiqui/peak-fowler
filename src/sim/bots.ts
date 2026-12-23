@@ -230,7 +230,7 @@ export class Bot {
     // The second press waits until the first jump has nearly run out.
     const jump = step.move === 'jump' && rise > 0.3 && (me.grounded || (me.vel.y < 1.5 && !me.airJumps)) && !me.jumpHeld;
     return {
-      dir: step.move === 'pad' && !me.grounded ? { x: 0, z: 0 } : direction(me.pos, node.pos),
+      dir: direction(me.pos, node.pos),
       jump,
       low,
       look: { x: ahead.pos.x, y: ahead.pos.y + 1.4, z: ahead.pos.z },

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
 import { SPELLS, type HunterId } from '../src/sim/arsenal';
 import { carries, createGame as create, eyeOf, IDLE, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
-import { arena, testRoom, type Room, type Solid } from '../src/sim/room';
+import { arena, mews, testRoom, type Room, type Solid } from '../src/sim/room';
 
 const idle: Command = IDLE;
 const createGame = (room: Room, hunter: HunterId = 'kestrel') => create(room, [{ name: 'You', hunter }]);
@@ -365,5 +365,35 @@ describe('space around an animal', () => {
     const at = { x: 17.6, y: 0, z: 13.5 };
     expect(spaceAround(arena.solids, at, still, 0).right).toBe(SPACE_REACH);
     expect(spaceAround(arena.solids, at, { x: 0, y: 0, z: -13 }, 0).right).toBeCloseTo(0.4);
+  });
+});
+
+describe('the mews', () => {
+  it.each(['kestrel', 'tusk'] as const)('lets %s climb a burrow to the roost as an animal', (hunter) => {
+    const game = createGame(mews, hunter);
+    const p = game.players[0]!;
+    p.pos = { x: 11, y: 0, z: 1 };
+    run(game, TICK, { form: true });
+    for (let i = 0; i < 3 / TICK; i++) {
+      const out = p.pos.z > 15.9;
+      stepGame(game, [{ ...idle, yaw: out ? Math.PI / 2 : Math.PI, moveY: p.pos.x > 7 ? 1 : 0 }]);
+    }
+    expect(p.inForm).toBe(true);
+    expect(p.pos.x).toBeLessThan(8);
+    expect(p.pos.y).toBeCloseTo(4);
+  });
+
+  it('puts out more pickups for a crowd than for a duel', () => {
+    const count = (players: number) =>
+      create(mews, Array.from({ length: players }, () => ({ name: '', hunter: 'kestrel' as const })), true).pickups.length;
+    expect([2, 3, 4].map(count)).toEqual([5, 9, 9]);
+  });
+
+  it('is the same after half a turn', () => {
+    const key = (s: Solid, turn: number) => {
+      const xs = [s.min.x * turn, s.max.x * turn].sort((a, b) => a - b), zs = [s.min.z * turn, s.max.z * turn].sort((a, b) => a - b);
+      return [...xs, s.min.y, s.max.y, ...zs].map((n) => n + 0).join();
+    };
+    expect(mews.solids.map((s) => key(s, -1)).sort()).toEqual(mews.solids.map((s) => key(s, 1)).sort());
   });
 });

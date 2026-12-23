@@ -1,5 +1,6 @@
 import { HUNTERS, type HunterId } from './sim/arsenal';
 import type { Skill } from './sim/bots';
+import { ARENAS, type ArenaId } from './sim/room';
 
 const KEY = 'peak-fowler-settings';
 
@@ -7,6 +8,7 @@ const KEY = 'peak-fowler-settings';
 export const CHOICES = {
   hunter: Object.keys(HUNTERS) as HunterId[],
   opponents: ['1', '2', '3', 'none'],
+  arena: Object.keys(ARENAS) as ArenaId[],
   skill: ['easy', 'medium', 'hard'] as Skill[],
 };
 
@@ -17,10 +19,12 @@ export interface Settings {
   hunter: HunterId;
   /** How many bots to fight. "none" is practice with still targets. */
   opponents: string;
+  /** Where matches are held. Practice has its own room. */
+  arena: ArenaId;
   skill: Skill;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, sound: true, hunter: 'kestrel', opponents: '3', skill: 'easy' };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, sound: true, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy' };
 
 export function loadSettings(): Settings {
   const settings = { ...DEFAULTS };
@@ -32,6 +36,7 @@ export function loadSettings(): Settings {
     if (typeof saved.sound === 'boolean') settings.sound = saved.sound;
     if (CHOICES.hunter.includes(saved.hunter)) settings.hunter = saved.hunter;
     if (CHOICES.opponents.includes(saved.opponents)) settings.opponents = saved.opponents;
+    if (CHOICES.arena.includes(saved.arena)) settings.arena = saved.arena;
     if (CHOICES.skill.includes(saved.skill)) settings.skill = saved.skill;
   } catch {}
   return settings;
