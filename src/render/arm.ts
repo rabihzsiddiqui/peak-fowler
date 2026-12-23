@@ -18,6 +18,8 @@ interface Finger {
 }
 
 interface Gesture {
+  /** Where the forearm points: up, then to the left. */
+  arm: [number, number];
   /** How the wrist bends: up, then towards the thumb. */
   wrist: [number, number];
   /** Turns the forearm. With none the palm faces down. */
@@ -37,21 +39,22 @@ interface Gesture {
 const finger = (a: number, b: number, c: number, spread = 0, twist = 0): Finger => ({ curl: [a, b, c], spread, twist });
 
 const GESTURES: Record<SpellId, Gesture> = {
-  // Reaching out as if to take hold of a ball: the fingers arch up and hook over at the tips. The thumb leaves low,
-  // with a round gap above it, and points forward with its tip turned up. The angles were fitted to a photo joint by
-  // joint. It opens into CHARGED as the spell builds.
+  // Reaching out as if to take hold of a ball. The hand carries on in line with the forearm, bent back a little, with
+  // the fingers hooked over at the tips and the thumb apart. It opens into CHARGED as the spell builds.
   bolt: {
-    wrist: [0.26, -0.34],
-    roll: 0.11,
-    offset: [-0.025, -0.006, 0.01],
-    digits: [finger(-0.06, 0.55, 0.6, 0.14, 0.6), finger(0.09, 0.69, 0.48, 0.29), finger(0.01, 0.83, 0.42, 0.13), finger(0.05, 1.2, 0.7), finger(0.05, 1.2, 0.7, -0.18)],
-    focus: [-0.034, -0.03, -0.088],
+    arm: [0.45, 0.1],
+    wrist: [0.45, 0],
+    roll: 0.05,
+    offset: [0, -0.014, 0],
+    digits: [finger(0.05, 0.5, 0.55, 0.05, 0.45), finger(0.05, 0.85, 0.55, 0.18), finger(0.04, 0.92, 0.5, 0.04), finger(0.12, 1, 0.55, -0.08), finger(0.22, 1.05, 0.55, -0.2)],
+    focus: [-0.032, -0.03, -0.088],
     glow: 0.034,
     behind: 0.1,
     cast: { tilt: 0.2, push: 0.05, open: 0.35 },
   },
   // The palm turns up and cups a flame, then throws it.
   ember: {
+    arm: [0.32, 0.28],
     wrist: [-0.05, -0.1],
     roll: -2.95,
     offset: [-0.02, -0.035, -0.02],
@@ -63,6 +66,7 @@ const GESTURES: Record<SpellId, Gesture> = {
   },
   // One finger points at the target.
   ray: {
+    arm: [0.32, 0.28],
     wrist: [-0.2, 0.1],
     roll: -0.5,
     offset: [0, 0, 0],
@@ -75,6 +79,7 @@ const GESTURES: Record<SpellId, Gesture> = {
 
 /** Bolt at full charge: an open hand held up, palm to the enemy, fingers wide. */
 const CHARGED: Gesture = {
+  arm: [0.32, 0.28],
   wrist: [1, 0.1],
   roll: 0.12,
   offset: [-0.01, -0.07, -0.02],
@@ -177,6 +182,7 @@ export class CastingArm {
     const goal = p.spell === 'bolt' ? mix(GESTURES.bolt, CHARGED, this.opened) : GESTURES[p.spell];
     const ease = 1 - Math.exp(-dt * 16);
     const { pose, recoil } = this;
+    blend(pose.arm, goal.arm, ease);
     blend(pose.wrist, goal.wrist, ease);
     blend(pose.offset, goal.offset, ease);
     blend(this.place, HANDS[this.hunter].place[p.spell], ease);
@@ -198,7 +204,7 @@ export class CastingArm {
       -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake,
       -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03,
     );
-    this.group.rotation.set(0.32, 0.28, 0);
+    this.group.rotation.set(pose.arm[0], pose.arm[1], 0);
     this.hand.root.rotation.z = pose.roll;
     this.hand.palm.rotation.set(pose.wrist[0] + recoil * cast.tilt, pose.wrist[1], 0);
 
@@ -237,6 +243,8 @@ export class CastingArm {
       const reach = 0.008 + size * (0.6 - p.charge * 0.2);
       mote.material.color.set(color);
       mote.position.set(Math.cos(angle) * reach, Math.sin(angle * 1.3 + i) * reach * 0.8, Math.sin(angle) * reach);
+      // Where the glow is set back from the hand, the motes are too, so none shine through the fingers.
+      if (pose.behind > 0) mote.position.add(this.halo.position);
       mote.scale.setScalar(0.007 + p.charge * 0.008);
     });
   }
@@ -246,6 +254,7 @@ export class CastingArm {
 function mix(from: Gesture, to: Gesture, amount: number): Gesture {
   const pose = structuredClone(from);
   const between = (a: number, b: number) => a + (b - a) * amount;
+  blend(pose.arm, to.arm, amount);
   blend(pose.wrist, to.wrist, amount);
   blend(pose.offset, to.offset, amount);
   if (pose.focus && to.focus) blend(pose.focus, to.focus, amount);
