@@ -128,6 +128,14 @@ export class Hand {
     mesh.bind(new THREE.Skeleton([...this.bones, this.root]), new THREE.Matrix4());
     this.root.add(mesh);
 
+    if (brute) {
+      const hair = new THREE.SkinnedMesh(growHair(skin), surface(0xffffff, { coloured: true, roughness: 0.85, rim: 0.08, doubleSided: true }));
+      hair.receiveShadow = true;
+      hair.frustumCulled = false;
+      hair.bind(mesh.skeleton, new THREE.Matrix4());
+      this.root.add(hair);
+    }
+
     const polish = surface(nailColor, { roughness: 0.16, rim: 0.3, doubleSided: true });
     for (const { bone, geometry } of nails) {
       this.bones[bone]!.add(shaded(new THREE.Mesh(brute ? claw(bones[bone]!.length!, bone === 3) : geometry, polish)));
@@ -178,7 +186,7 @@ export class Hand {
  * knuckle and its end. `reach` is how long the digits stay against the palm, and `claw` the thickness of the claws.
  * `wrist` is flesh added there, in metres, starting `from` this far along the palm.
  */
-export const BROAD = { across: 1.22, deep: 1.3, long: 0.97, thumb: [0.7, 1.08, 1.6, 1.5], fat: [1.22, 1.2, 1.22, 1.28], reach: 0.88, claw: 0.7, wrist: 0.009, from: -0.06, relief: 0.6 };
+export const BROAD = { across: 1.22, deep: 1.3, long: 0.97, thumb: [1.35, 1.4, 1.6, 1.5], fat: [1.22, 1.2, 1.22, 1.28], reach: 0.88, claw: 0.7, wrist: 0.009, from: -0.072, relief: 0.6 };
 
 /**
  * The same hand built heavy. The palm widens along with the fingers and the bones move with it, so thick fingers
@@ -249,11 +257,97 @@ function fatness(bone: number, along: number): number {
   return THREE.MathUtils.lerp(BROAD.thumb[bone - 1]!, BROAD.thumb[bone]!, THREE.MathUtils.smoothstep(along, 0, bone === 2 ? 0.55 : 1));
 }
 
+/** Hair is close to his skin at the root and darkens towards the tip, like his mane. */
+const HAIR = { root: new THREE.Color(0x5e3f30), tip: new THREE.Color(0x35241b) };
+const HAIRS = 3000;
+
+/**
+ * Coarse hair on the back of a hand, thickest towards the wrist and the little finger, with a tuft on the first part of
+ * each finger. It lies towards the fingertips and moves with the skin it grows from.
+ */
+function growHair(skin: THREE.BufferGeometry): THREE.BufferGeometry {
+  const at = skin.getAttribute('position'), normal = skin.getAttribute('normal'), index = skin.getIndex()!;
+  const joint = skin.getAttribute('skinIndex'), weight = skin.getAttribute('skinWeight');
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+  // Areas add up from one triangle to the next, so a random share of the total picks each patch of skin fairly.
+  const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+  const patch = new THREE.Triangle(...corners);
+  const middle = new THREE.Vector3(), up = new THREE.Vector3();
+  const areas: number[] = [];
+  let total = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    corners.forEach((c, k) => c.fromBufferAttribute(at, index.getX(i + k)));
+    patch.getMidpoint(middle);
+    up.fromBufferAttribute(normal, index.getX(i)).normalize();
+    total += patch.getArea() * hairiness(middle, up, joint.getX(index.getX(i)));
+    areas.push(total);
+  }
+
+  const positions: number[] = [], normals: number[] = [], joints: number[] = [], weights: number[] = [], colors: number[] = [], faces: number[] = [];
+  const root = new THREE.Vector3(), along = new THREE.Vector3(), across = new THREE.Vector3(), point = new THREE.Vector3(), bend = new THREE.Vector3();
+  const tone = new THREE.Color();
+  for (let h = 0; h < HAIRS; h++) {
+    const goal = random() * total;
+    let low = 0, high = areas.length - 1;
+    while (low < high) {
+      const half = (low + high) >> 1;
+      if (areas[half]! < goal) low = half + 1;
+      else high = half;
+    }
+    corners.forEach((c, k) => c.fromBufferAttribute(at, index.getX(low * 3 + k)));
+    const from = index.getX(low * 3);
+    up.fromBufferAttribute(normal, from).normalize();
+    const u = random(), v = random() * (1 - u);
+    root.copy(corners[0]).multiplyScalar(1 - u - v).addScaledVector(corners[1], u).addScaledVector(corners[2], v);
+
+    // Combed towards the fingertips and the little finger, close to the skin.
+    along.set(0.35 + (random() - 0.5) * 0.45, 0, -1);
+    along.addScaledVector(up, -along.dot(up)).normalize();
+    across.crossVectors(along, up);
+    const long = 0.007 + random() * 0.007, wide = 0.00016 + random() * 0.00013, lift = 0.12 + random() * 0.2, shade = 0.8 + random() * 0.5;
+    bend.copy(across).multiplyScalar((random() - 0.7) * 0.5);
+    const start = positions.length / 3;
+    for (let k = 0; k < 4; k++) {
+      const t = k / 3;
+      tone.copy(HAIR.root).lerp(HAIR.tip, t).multiplyScalar(shade);
+      point.copy(root).addScaledVector(along, long * t).addScaledVector(bend, long * t * t).addScaledVector(up, long * lift * t * (1.6 - t) - 0.0002);
+      for (const side of k < 3 ? [-1, 1] : [0]) {
+        positions.push(point.x + across.x * side * wide * (1 - t * 0.4), point.y + across.y * side * wide * (1 - t * 0.4), point.z + across.z * side * wide * (1 - t * 0.4));
+        normals.push(up.x, up.y, up.z);
+        colors.push(tone.r, tone.g, tone.b);
+        for (let b = 0; b < 4; b++) {
+          joints.push(joint.getComponent(from, b));
+          weights.push(weight.getComponent(from, b));
+        }
+      }
+    }
+    faces.push(start, start + 1, start + 2, start + 1, start + 3, start + 2, start + 2, start + 3, start + 4, start + 3, start + 5, start + 4, start + 4, start + 5, start + 6);
+  }
+  const hair = new THREE.BufferGeometry();
+  hair.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  hair.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  hair.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  hair.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(joints, 4));
+  hair.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+  hair.setIndex(faces);
+  return hair;
+}
+
+/** How thickly hair grows at a point on the hand, from 0 to 1. `bone` is the one the skin there follows most. */
+function hairiness(at: THREE.Vector3, up: THREE.Vector3, bone: number): number {
+  const { smoothstep } = THREE.MathUtils;
+  const back = smoothstep(up.y, 0.3, 0.75);
+  if (bone >= 1 && bone <= DIGITS.length * 3) return bone > 3 && (bone - 1) % 3 === 0 ? back * 0.32 : 0;
+  return back * smoothstep(at.z, -0.095, -0.03) * (0.45 + 0.55 * smoothstep(at.x, -0.03, 0.03));
+}
+
 /** A claw that wraps the end of a finger and hooks down towards the palm. */
 function claw(length: number, thumb: boolean): THREE.BufferGeometry {
   const size = (thumb ? 1.35 : 1.3) * BROAD.claw, end = -length, lift = thumb ? -0.001 : 0;
   return strand(
-    [[0, 0.0015 + lift, end + 0.015], [0, 0.0085 + lift, end - 0.003], [0, 0.0025 + lift, end - 0.018], [0, -0.0075 + lift, end - 0.0275]],
+    [[0, 0.0015 + lift, end + 0.015], [0, 0.0085 + lift, end - 0.003], [0, 0.0025 + lift, end - 0.012], [0, -0.0045 + lift, end - 0.0185]],
     0.0082 * size, 0.0068 * size, [1, 0, 0], 0.3, 0.8,
   );
 }
