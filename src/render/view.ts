@@ -36,6 +36,8 @@ const FIRE = 0xff8422; // Ember's colour, deeper so that it stays warm where fla
 const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.45, size: 0.15, weight: 1 };
 const BURST: Spray = { color: OVERCHARGED, spread: 0.2, speed: 9, life: 0.6, size: 0.2, weight: 5 };
 const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.27, weight: -6 };
+/** Embers thrown off by the fire in Tusk's hand. */
+const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
 const TAIL: Spray = { ...FLAME, spread: 0.2 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
 /** One big light that is gone in a moment. */
@@ -282,6 +284,12 @@ export class View {
         this.sparks.spray(70, e.pos, FIREBALL);
         this.sparks.spray(1, e.pos, { ...FLASH, color: FIRE, size: 7 });
       }
+      // From outside, a flash tells everyone that Tusk's fire is ready.
+      if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
+        const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
+        this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
+        this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
+      }
       if (e.type === 'burst') {
         this.puff(e.pos, 5, OVERCHARGED);
         this.sparks.spray(45, e.pos, BURST);
@@ -476,6 +484,9 @@ export class View {
       figure.group.position.copy(pos);
       figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
       figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow });
+    }
+    if (hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
+      this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);
     }
     if (shield.visible) {
       const spheres = bodySpheres(p);

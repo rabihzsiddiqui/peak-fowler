@@ -1,9 +1,11 @@
 import type { SpellId } from '../sim/arsenal';
+import type { Thumbs } from './aimHelp';
 import type { Command } from '../sim/game';
 import { clamp } from '../sim/vec';
 import type { Settings } from '../settings';
 
 const MAX_PITCH = 1.5;
+const AIM_TICKS = 12;
 
 export type Action = 'jump' | 'fire' | 'form';
 const ACTIONS: Action[] = ['jump', 'fire', 'form'];
@@ -16,6 +18,9 @@ export class Controls {
   moveY = 0;
   /** Multiplier for touch aiming, lowered while the crosshair is over a target. */
   touchSlowdown = 1;
+
+  /** Ticks left in which a thumb still counts as aiming after it last moved. */
+  private aimed = 0;
 
   select: SpellId | null = null;
   cycle = 0;
@@ -39,6 +44,16 @@ export class Controls {
     const scale = radiansPerPixel * this.settings.sensitivity;
     this.yaw -= dx * scale;
     this.pitch = clamp(this.pitch - dy * scale, -MAX_PITCH, MAX_PITCH);
+  }
+
+  /** Notes that a thumb is aiming, not a mouse. */
+  aimedByTouch(): void {
+    this.aimed = AIM_TICKS;
+  }
+
+  /** What the thumbs are up to in this tick. */
+  thumbs(): Thumbs {
+    return { aiming: this.aimed > 0, firing: this.held.get('fire')!.size > 0, moving: Math.hypot(this.moveX, this.moveY) > 0.1 };
   }
 
   /** The command for the next tick. */
@@ -66,6 +81,7 @@ export class Controls {
   }
 
   private forget(): void {
+    this.aimed = Math.max(0, this.aimed - 1);
     this.tapped.clear();
     this.select = null;
     this.cycle = 0;

@@ -1,5 +1,5 @@
 import { Sound } from './audio';
-import { aimSlowdown } from './input/aimHelp';
+import { AimHelp } from './input/aimHelp';
 import { Controls } from './input/controls';
 import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
@@ -27,6 +27,7 @@ await loadHand();
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera);
 const sound = new Sound();
+const thumbHelp = new AimHelp();
 const music = new Music();
 const hud = new Hud();
 
@@ -170,6 +171,9 @@ effectsVolume.addEventListener('change', () => void sound.sample());
 
 function tick(): void {
   previous = game.players.map((p) => ({ ...p.pos }));
+  if (touching && settings.aimHelp && !game.players[0]!.inForm && game.players[0]!.health > 0) thumbHelp.guide(game, controls, controls.thumbs(), game.players[0]!.spell);
+  else thumbHelp.reset();
+  controls.touchSlowdown = thumbHelp.slowdown;
   const command = controls.take();
   const respawning = game.players[0]!.health <= 0;
   stepGame(game, [respawning ? IDLE : command, ...bots.map((bot) => bot.think(game))]);
@@ -180,6 +184,7 @@ function tick(): void {
     if (e.by === 0) {
       controls.yaw = game.players[0]!.yaw;
       controls.pitch = 0;
+      thumbHelp.reset();
     }
   }
   view.handle(game);
@@ -197,7 +202,6 @@ function frame(now: number): void {
       behind -= TICK;
       tick();
     }
-    controls.touchSlowdown = settings.aimHelp && !game.players[0]!.inForm ? aimSlowdown(game, controls.yaw, controls.pitch) : 1;
     if (game.match?.over && (overFor += dt) > RESULT_DELAY) pause();
   }
   // Between games the menu shows off your hunter. A paused game stays in sight.
