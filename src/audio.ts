@@ -11,6 +11,17 @@ const VOLUMES: Record<keyof typeof RECORDINGS, number> = { emberCharged: 0.72, b
 /** Ember counts as charged from here. Below it, a cast sounds like an ordinary one. */
 const HEAVY_EMBER = 0.5;
 
+/** Gain at full volume. */
+const LOUDEST = 0.25;
+
+/** Decodes a sound that ships inside the page as a data address. */
+export function decode(context: AudioContext, address: string): Promise<AudioBuffer> {
+  const text = atob(address.slice(address.indexOf(',') + 1));
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return context.decodeAudioData(bytes.buffer);
+}
+
 /** Four recordings for the big moments, and small synthesised sounds for the rest. */
 export class Sound {
   private context?: AudioContext;
@@ -20,7 +31,18 @@ export class Sound {
   private recordings = new Map<string, AudioBuffer>();
   /** Each player's ready signal while it plays, so that letting go can cut it short. */
   private signals = new Map<number, { source: AudioBufferSourceNode; gain: GainNode }>();
-  on = true;
+  /** From 0 to 1. */
+  private volume = 1;
+
+  setVolume(volume: number): void {
+    this.volume = volume;
+    if (this.out) this.out.gain.value = this.level;
+  }
+
+  // Steps in volume sound larger when quiet, so square it to make the slider feel even.
+  private get level(): number {
+    return LOUDEST * this.volume ** 2;
+  }
 
   /** Browsers only allow sound after a click or tap, so call this from one. */
   start(): void {
@@ -28,7 +50,7 @@ export class Sound {
       if (!this.context) {
         this.context = new AudioContext();
         this.out = this.context.createGain();
-        this.out.gain.value = 0.25;
+        this.out.gain.value = this.level;
         this.out.connect(this.context.destination);
         const { sampleRate } = this.context;
         this.noise = this.context.createBuffer(1, sampleRate, sampleRate);
@@ -44,14 +66,21 @@ export class Sound {
 
   private async load(context: AudioContext): Promise<void> {
     for (const [name, address] of Object.entries(RECORDINGS)) {
-      const bytes = Uint8Array.from(atob(address.slice(address.indexOf(',') + 1)), (c) => c.charCodeAt(0));
-      this.recordings.set(name, await context.decodeAudioData(bytes.buffer));
+      this.recordings.set(name, await decode(context, address));
     }
+  }
+
+  /** A full Bolt, to judge the volume by. Call it from a click or tap. */
+  sample(): void {
+    this.start();
+    if (!this.context) return;
+    this.loudness = 1;
+    this.tone('triangle', 700, 420, 0.3, 0.6);
   }
 
   /** Plays the latest tick's events as player 0 hears them: quieter with distance. */
   handle(game: Game): void {
-    if (!this.on || this.context?.state !== 'running') return;
+    if (!this.volume || this.context?.state !== 'running') return;
     const ears = game.players[0]!.pos;
     for (const e of game.events) {
       const from = 'pos' in e ? e.pos : game.players[e.by]!.pos;

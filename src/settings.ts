@@ -15,7 +15,9 @@ export const CHOICES = {
 export interface Settings {
   sensitivity: number;
   aimHelp: boolean;
-  sound: boolean;
+  /** Volumes, from 0 to 1. */
+  music: number;
+  effects: number;
   hunter: HunterId;
   /** How many bots to fight. "none" is practice with still targets. */
   opponents: string;
@@ -24,7 +26,7 @@ export interface Settings {
   skill: Skill;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, sound: true, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy' };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy' };
 
 export function loadSettings(): Settings {
   const settings = { ...DEFAULTS };
@@ -33,7 +35,9 @@ export function loadSettings(): Settings {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     if (saved.sensitivity >= 0.3 && saved.sensitivity <= 2.5) settings.sensitivity = saved.sensitivity;
     if (typeof saved.aimHelp === 'boolean') settings.aimHelp = saved.aimHelp;
-    if (typeof saved.sound === 'boolean') settings.sound = saved.sound;
+    // Older saves only had sound on or off.
+    if (saved.sound === false) settings.music = settings.effects = 0;
+    for (const key of ['music', 'effects'] as const) if (typeof saved[key] === 'number' && saved[key] >= 0 && saved[key] <= 1) settings[key] = saved[key];
     if (CHOICES.hunter.includes(saved.hunter)) settings.hunter = saved.hunter;
     if (CHOICES.opponents.includes(saved.opponents)) settings.opponents = saved.opponents;
     if (CHOICES.arena.includes(saved.arena)) settings.arena = saved.arena;
