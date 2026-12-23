@@ -43,6 +43,20 @@ export function dyes(cloth?: number): Dyes {
   return { blue: shade(0, 0.12, 0), navy: shade(0, 0.05, -0.17), violet: shade(-0.03, 0.1, -0.08), bright: shade(0.02, 0.1, 0.06) };
 }
 
+const from = { h: 0, s: 0, l: 0 }, to = { h: 0, s: 0, l: 0 };
+/** Turns Kestrel's blues into the same shades of an opponent's colour. Warm colours, such as skin and gold, stay. */
+export function rehue(color: THREE.Color, cloth?: number): THREE.Color {
+  if (cloth === undefined) return color;
+  color.getHSL(from, THREE.SRGBColorSpace);
+  if (from.h < 0.5 || from.h > 0.8) return color;
+  tint.set(cloth).getHSL(to, THREE.SRGBColorSpace);
+  // Blue looks darker than other hues of the same lightness, and green the brightest, so they come down to match.
+  const lightness = 0.9 - 0.2 * Math.max(0, 1 - Math.abs(to.h - 0.3) / 0.2);
+  return color.setHSL((to.h + (from.h - BLUE_HUE) * 0.4 + 1) % 1, from.s * Math.min(1, 0.4 + to.s), from.l * lightness, THREE.SRGBColorSpace);
+}
+const BLUE_HUE = 0.62;
+const tint = new THREE.Color();
+
 /** Tusk's colours that are not stored in his model. */
 export const BRUTE = { skin: 0x88624a, gold: 0xc08a3a, ember: 0xff7a2a };
 export const SKIN: Record<HunterId, number> = { kestrel: HERO.skin, tusk: BRUTE.skin };

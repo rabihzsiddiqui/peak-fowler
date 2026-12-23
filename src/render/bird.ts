@@ -6,7 +6,7 @@ import { Body } from './body';
 import { carryAnimal, ease, pathOf, Shine } from './change';
 import type { Figure, Motion } from './figure';
 import { pendant } from './outfit';
-import { HERO, painted, shaded, surface } from './palette';
+import { HERO, painted, rehue, shaded, surface } from './palette';
 
 const { lerp, clamp, degToRad } = THREE.MathUtils;
 
@@ -39,6 +39,17 @@ const BEAK = 0.4 * SIZE;
 const RUMP = 0.4 * SIZE;
 /** Where its feet lie under the tail in flight, measured from the hip, and how far the toes turn back. */
 const TRAILING = { down: 0.045, back: 0.235, toes: -2.5 };
+
+/** A copy of a shape with its blues turned into an opponent's colour. */
+function recoloured(shape: THREE.BufferGeometry, cloth?: number): THREE.BufferGeometry {
+  if (cloth === undefined) return shape;
+  const copy = shape.clone(), colors = copy.getAttribute('color'), color = new THREE.Color();
+  for (let i = 0; i < colors.count; i++) {
+    rehue(color.fromBufferAttribute(colors, i), cloth);
+    colors.setXYZ(i, color.r, color.g, color.b);
+  }
+  return copy;
+}
 
 interface Wing {
   side: number;
@@ -137,8 +148,8 @@ export class Bird implements Figure {
   /** How far it draws back from a wall right in front of it, or forwards from one behind. */
   private back = new Eased(26);
 
-  /** `cloth` dyes the long feathers. */
-  constructor(cloth = 0x6c38c8) {
+  /** Opponents' birds have the same markings in their own colour. */
+  constructor(cloth?: number) {
     this.group.add(this.animal);
     this.animal.add(this.bird);
     this.bird.position.z = 0.07;
@@ -146,12 +157,12 @@ export class Bird implements Figure {
     const map = featherTexture();
     const looks = {
       plumes: surface(0xffffff, { coloured: true, map, doubleSided: true, roughness: 0.6, rim: 0.22 }),
-      dyed: surface(cloth, { coloured: true, map, doubleSided: true, roughness: 0.52, rim: 0.3 }),
+      dyed: surface(cloth ?? 0x6c38c8, { coloured: true, map, doubleSided: true, roughness: 0.52, rim: 0.3 }),
       horn: surface(0xffffff, { coloured: true, roughness: 0.4, rim: 0.4 }),
       gold: surface(HERO.gold, { metalness: 0.8, roughness: 0.32 }),
       eyes: surface(0xffffff, { coloured: true, roughness: 0.12, rim: 0 }),
     };
-    for (const [name, material] of Object.entries(looks)) shaded(this.body.wear(this.body.geometry(name), material));
+    for (const [name, material] of Object.entries(looks)) shaded(this.body.wear(name === 'plumes' ? recoloured(this.body.geometry(name), cloth) : this.body.geometry(name), material));
 
     const { fans, jewel } = this.body.facts as Facts;
     const bone = (name: string) => this.body.bones.get(name)!;
@@ -190,7 +201,7 @@ export class Bird implements Figure {
       this.animal.updateMatrixWorld(true);
       this.reach.push(Math.max(...tips.map(({ bone: b, tip }) => b.localToWorld(at.copy(tip)).x)) + 0.02);
     }
-    this.shine = new Shine(this.animal, 0x3f6dff);
+    this.shine = new Shine(this.animal, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
   }
 
   /** Folds a wing and raises it. `bend` turns its outer half further, so it can trail behind the stroke. */
