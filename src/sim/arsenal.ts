@@ -24,6 +24,11 @@ export const OWN_SPELL_BONUS = 1.25;
 export const BOLT = { speed: 70, life: 1.2, chargeTime: 0.9, chargedDamage: 48, chargedSize: 0.3 };
 /** What Bolt becomes when Kestrel, whose own spell it is, keeps holding for `time` seconds past a full charge. */
 export const OVERCHARGE = { time: 0.4, damage: 72, size: 0.6 };
+/**
+ * An overcharged Bolt is drawn to an opponent who was within `cone` of the crosshair, measured from the edge of their body.
+ * It turns at most `turn` radians a second, so it forgives a near miss, but running on or jumping still dodges it.
+ */
+export const PULL = { cone: 0.08, turn: 0.4, giveUp: 0.35 };
 export const EMBER = {
   speed: 24, lift: 3, gravity: 16, life: 4, radius: 2.8, size: 0.12,
   selfDamage: 0.5, // share of the damage that the caster takes from their own blast
