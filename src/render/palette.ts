@@ -6,8 +6,8 @@ export const GOLD = 0xb98a45;
 export const LEATHER = 0x4a3230;
 export const STONE = 0x6d6f80;
 
-export const SPELL_COLOURS: Record<SpellId, number> = { bolt: 0x5fa8ff, ember: 0xff7a35, ray: 0xc9b6ff };
-/** What Kestrel's Bolt turns to when it overcharges. */
+export const SPELL_COLOURS: Record<SpellId, number> = { bolt: 0x5fa8ff, ember: 0xff7a35, ray: 0xffe552 };
+/** What Kestrel's Bolt turns to when it overcharges. Deeper than Ray, so the two are easy to tell apart. */
 export const OVERCHARGED = 0xffb01c;
 const yellow = new THREE.Color(OVERCHARGED);
 /** Whether a hunter holds their own spell at its very strongest: Kestrel's overcharged Bolt, or Tusk's full Ember. */
