@@ -39,12 +39,29 @@ export class Sound {
       if (this.loudness < 0.02) continue;
       switch (e.type) {
         case 'fire':
-          if (e.spell === 'ray') this.tone('triangle', 1700, 420, 0.4, 0.9);
-          else if (e.spell === 'ember') this.tone('sine', 190, 60, 0.22, 1);
+          if (e.over) {
+            this.tone('sawtooth', 900, 110, 0.38, 0.45);
+            this.tone('triangle', 1500, 300, 0.3, 0.7);
+          } else if (e.spell === 'ray') this.tone('triangle', 1700, 420, 0.4, 0.9);
+          else if (e.spell === 'ember') this.tone('sine', 190 - 60 * e.charge, 60 - 20 * e.charge, 0.22 + 0.2 * e.charge, 1);
           else this.tone('triangle', 1300 - 600 * e.charge, 420, 0.1 + 0.2 * e.charge, 0.3 + 0.3 * e.charge);
           break;
+        case 'charged':
+          if (e.spell === 'bolt') {
+            // Three quick rising notes, like a struck glass.
+            [880, 1175, 1760].forEach((note, i) => this.tone('sine', note, note * 1.01, 0.16 + i * 0.12, 0.55, i * 0.055));
+          } else {
+            this.tone('sawtooth', 62, 125, 0.4, 0.4);
+            this.hiss(0.45, 900, 0.6);
+          }
+          break;
+        case 'burst':
+          this.hiss(0.35, 2600, 0.8);
+          this.tone('triangle', 1400, 180, 0.3, 0.6);
+          break;
+        case 'burn': this.hiss(0.14, 1900, e.victim === 0 ? 0.6 : 0.35); break;
         case 'hit':
-          if (yours) this.tone('triangle', 1250, 1000, 0.05, 0.6);
+          if (yours && e.victim !== 0) this.tone('triangle', 1250, 1000, 0.05, 0.6);
           if (e.victim === 0) {
             this.loudness = 1;
             this.tone('sine', 170, 80, 0.12, 0.9);
@@ -54,7 +71,10 @@ export class Sound {
           this.tone('triangle', 620, 1500, 0.16, 0.8);
           this.hiss(0.25, 2400, 0.5);
           break;
-        case 'blast': this.hiss(0.45, 700, 1.4); break;
+        case 'blast':
+          this.hiss(e.burning ? 0.75 : 0.45, 700, 1.4);
+          if (e.burning) this.tone('sine', 95, 38, 0.5, 1);
+          break;
         case 'pad': this.tone('sine', 240, 900, 0.35, 0.5); break;
         case 'jump': if (yours) this.tone('sine', 260, 460, 0.1, 0.35); break;
         case 'land': if (yours) this.hiss(0.06, 400, 0.4); break;
@@ -76,23 +96,23 @@ export class Sound {
     }
   }
 
-  private envelope(seconds: number, volume: number): GainNode {
+  private envelope(seconds: number, volume: number, delay = 0): GainNode {
     const gain = this.context!.createGain();
-    const now = this.context!.currentTime;
+    const now = this.context!.currentTime + delay;
     gain.gain.setValueAtTime(volume * this.loudness, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + seconds);
     gain.connect(this.out!);
     return gain;
   }
 
-  private tone(type: OscillatorType, from: number, to: number, seconds: number, volume: number): void {
-    const now = this.context!.currentTime;
+  private tone(type: OscillatorType, from: number, to: number, seconds: number, volume: number, delay = 0): void {
+    const now = this.context!.currentTime + delay;
     const oscillator = this.context!.createOscillator();
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(from, now);
     oscillator.frequency.exponentialRampToValueAtTime(to, now + seconds);
-    oscillator.connect(this.envelope(seconds, volume));
-    oscillator.start();
+    oscillator.connect(this.envelope(seconds, volume, delay));
+    oscillator.start(now);
     oscillator.stop(now + seconds);
   }
 

@@ -22,7 +22,16 @@ export const SPELLS: Record<SpellId, Spell> = {
 export const OWN_SPELL_BONUS = 1.25;
 
 export const BOLT = { speed: 70, life: 1.2, chargeTime: 0.9, chargedDamage: 48, chargedSize: 0.3 };
-export const EMBER = { speed: 24, lift: 3, gravity: 16, life: 4, radius: 2.8 };
+/** What Bolt becomes when Kestrel, whose own spell it is, keeps holding for `time` seconds past a full charge. */
+export const OVERCHARGE = { time: 0.4, damage: 72, size: 0.6 };
+export const EMBER = {
+  speed: 24, lift: 3, gravity: 16, life: 4, radius: 2.8, size: 0.12,
+  selfDamage: 0.5, // share of the damage that the caster takes from their own blast
+  // Only Tusk, whose own spell it is, can charge it.
+  chargeTime: 1, chargedDamage: 46, chargedRadius: 3.8, chargedSize: 0.34,
+};
+/** Set off by a charged Ember. A partial charge burns for a shorter time. */
+export const BURN = { time: 3, interval: 0.5, damage: 2 };
 export const RAY = { range: 80 };
 
 export interface Form {
@@ -46,14 +55,14 @@ export interface Hunter {
 export const HUNTERS: Record<HunterId, Hunter> = {
   kestrel: {
     name: 'Kestrel',
-    summary: 'Fast. Casts Bolt. Turns into a blue bird that skims the ground, jumps three times and drops bursting seeds.',
+    summary: 'Fast. Casts Bolt, and can overcharge it until it turns gold. Turns into a blue bird that skims the ground, jumps three times and drops bursting seeds.',
     spell: 'bolt',
     speed: 8.5,
     form: { name: 'Bird', height: 0.7, speed: 13, accel: 32, jumps: 3, attack: 'mine' },
   },
   tusk: {
     name: 'Tusk',
-    summary: 'Heavy. Casts Ember. Turns into a boar that charges through anyone in the way.',
+    summary: 'Heavy. Casts Ember, and can charge it into a bigger blast that burns. Turns into a boar that charges through anyone in the way.',
     spell: 'ember',
     speed: 7.2,
     form: { name: 'Boar', height: 1.1, speed: 9, accel: 45, jumps: 1, attack: 'ram' },

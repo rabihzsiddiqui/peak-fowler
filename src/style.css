@@ -138,8 +138,26 @@ body {
   animation: throb 0.7s ease-in-out infinite alternate;
 }
 
+#health.burning .fill {
+  animation: flicker 0.16s ease-in-out infinite alternate;
+}
+
+#health.burning .shine {
+  fill: #ffe08a;
+}
+
 #health.low .gem {
   fill: #e0364c;
+}
+
+@keyframes flicker {
+  from {
+    fill: #e8641c;
+  }
+
+  to {
+    fill: #ff9a35;
+  }
 }
 
 @keyframes throb {
@@ -295,6 +313,16 @@ body {
 #crosshair .gems {
   fill: color-mix(in srgb, var(--spell) 45%, white);
   transition: fill 0.2s;
+}
+
+#crosshair.over .ring {
+  stroke: color-mix(in srgb, var(--spell) 75%, white);
+}
+
+#crosshair.over .line,
+#crosshair.over .gems {
+  fill: color-mix(in srgb, var(--spell) 80%, white);
+  transition: none;
 }
 
 #crosshair.hit svg {

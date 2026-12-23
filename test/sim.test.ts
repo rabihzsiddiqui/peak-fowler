@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
-import { SPELLS, type HunterId } from '../src/sim/arsenal';
+import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, SPELLS, type HunterId } from '../src/sim/arsenal';
 import { carries, createGame as create, eyeOf, IDLE, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
 import { arena, testRoom, type Room, type Solid } from '../src/sim/room';
 
@@ -232,6 +232,47 @@ describe('spells', () => {
     expect(game.players[0]).toMatchObject({ shots: 1, hits: 1 });
   });
 
+  /** Holds fire for a while and lets go, then returns the last spell cast. */
+  function charged(game: Game, held: number, cmd: Partial<Command> = {}) {
+    const heard: Game['events'] = [];
+    run(game, held, { ...cmd, fire: true }, () => heard.push(...game.events));
+    stepGame(game, [{ ...idle, ...cmd }]);
+    return { shot: game.shots.at(-1)!, cues: heard.filter((e) => e.type === 'charged').length };
+  }
+
+  it('overcharges a bolt that kestrel keeps holding, but not one that tusk holds', () => {
+    const full = charged(createGame(testRoom), 1.1), over = charged(createGame(testRoom), 1.6);
+    expect(full).toMatchObject({ cues: 0, shot: { over: false } });
+    expect(over).toMatchObject({ cues: 1, shot: { over: true, size: OVERCHARGE.size, damage: OVERCHARGE.damage * OWN_SPELL_BONUS } });
+    expect(over.shot.size).toBeGreaterThan(full.shot.size);
+
+    const tusk = createGame(testRoom, 'tusk');
+    tusk.players[0]!.ammo.bolt = 9;
+    run(tusk, TICK, { select: 'bolt' });
+    expect(charged(tusk, 3)).toMatchObject({ cues: 0, shot: { over: false } });
+  });
+
+  it('charges ember for tusk, but not for kestrel', () => {
+    expect(charged(createGame(testRoom, 'tusk'), 2)).toMatchObject({ cues: 1, shot: { kind: 'ember', radius: EMBER.chargedRadius, burn: BURN.time } });
+
+    const kestrel = createGame(testRoom);
+    kestrel.players[0]!.ammo.ember = 9;
+    run(kestrel, TICK, { select: 'ember' });
+    expect(charged(kestrel, 1.7)).toMatchObject({ cues: 0, shot: { kind: 'ember', radius: EMBER.radius, burn: 0 } });
+    expect(kestrel.players[0]!.shots).toBe(3);
+  });
+
+  it('burns for a few seconds after a charged ember', () => {
+    const game = createGame({ ...testRoom, targets: [{ x: 0, y: 1, z: 2 }] }, 'tusk');
+    const target = game.targets[0]!;
+    target.burn = { by: 0, left: BURN.time, next: BURN.interval };
+    let burns = 0;
+    run(game, BURN.time + 1, {}, () => (burns += game.events.filter((e) => e.type === 'burn').length));
+    expect(burns).toBe(BURN.time / BURN.interval);
+    expect(target.health).toBeCloseTo(60 - burns * BURN.damage);
+    expect(target.burn).toBeNull();
+  });
+
   it('hits instantly with the ray', () => {
     const game = createGame(testRoom);
     game.players[0]!.ammo.ray = 1;
@@ -333,12 +374,46 @@ describe('matches', () => {
     expect(a.health).toBe(80);
   });
 
-  it('never hurts the caster with their own ember', () => {
+  /** Tusk casts straight at the floor, after holding for `held` seconds. */
+  function castAtFloor(game: Game, held: number) {
+    for (let i = 0; i < Math.round(held / TICK); i++) stepGame(game, [idle, { ...idle, pitch: -1.4, fire: true }]);
+    for (let i = 0; i < 12; i++) stepGame(game, [idle, { ...idle, pitch: -1.4 }]);
+  }
+
+  it('hurts the caster with their own ember, but less than anyone else', () => {
     const game = duel();
     const b = game.players[1]!;
-    for (let i = 0; i < 60; i++) stepGame(game, [idle, { ...idle, pitch: -1.4, fire: true }]);
-    expect(b.shots).toBeGreaterThan(0);
-    expect(b.health).toBe(100);
+    castAtFloor(game, TICK);
+    expect(b.shots).toBe(1);
+    expect(b.health).toBeLessThan(100);
+    expect(b.health).toBeGreaterThan(100 - SPELLS.ember.damage * OWN_SPELL_BONUS * EMBER.selfDamage - 1);
+    expect(b.burn).toBeNull();
+    expect(b.hits).toBe(0);
+  });
+
+  it('burns the caster with their own charged ember, and gives nobody the point', () => {
+    const game = duel();
+    const b = game.players[1]!;
+    b.health = 60;
+    // The first cast comes with the press and the second with the release.
+    castAtFloor(game, 2);
+    expect(b.burn?.by).toBe(1);
+    b.health = 1;
+    for (let i = 0; i < 60; i++) stepGame(game, [idle, idle]);
+    expect(b).toMatchObject({ deaths: 1, kills: 0, burn: null });
+    expect(game.players[0]!.kills).toBe(0);
+  });
+
+  it('never hurts the caster with their own seeds', () => {
+    const game = duel();
+    const a = game.players[0]!;
+    let blasts = 0;
+    for (let i = 0; i < 120; i++) {
+      stepGame(game, [{ ...idle, form: i === 0, fire: i === 10 }, idle]);
+      blasts += game.events.filter((e) => e.type === 'blast').length;
+    }
+    expect(blasts).toBe(1);
+    expect(a.health).toBe(100);
   });
 });
 

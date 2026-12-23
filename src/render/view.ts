@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HUNTERS } from '../sim/arsenal';
+import { EMBER, HUNTERS } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
@@ -11,9 +11,10 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { carved, glowSprite, GOLD, HERO, isShared, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
+import { carved, glowSprite, GOLD, HERO, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
 import { buildPad, buildPickup, Rival } from './props';
 import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
+import { Sparks, type Spray } from './sparks';
 import { Tusk } from './tusk';
 
 const VERTICAL_FOV = 68;
@@ -31,6 +32,15 @@ const SHADOW_REACH = 26;
 const PORTRAIT_FOV = 34;
 const PORTRAIT_DISTANCE = 3.9;
 const PORTRAIT_TURN = 0.35; // a little to one side, in radians
+
+const FIRE = 0xff8422; // Ember's colour, deeper so that it stays warm where flames overlap
+const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.45, size: 0.15, weight: 1 };
+const BURST: Spray = { color: OVERCHARGED, spread: 0.2, speed: 9, life: 0.6, size: 0.2, weight: 5 };
+const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.27, weight: -6 };
+const TAIL: Spray = { ...FLAME, spread: 0.2 };
+const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
+/** One big light that is gone in a moment. */
+const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5, weight: 0 };
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
@@ -73,6 +83,7 @@ export class View {
   private puffs: { mesh: Glow; age: number }[] = [];
   /** Where each shot in the air left its caster's hand, and where it really started. */
   private flurry!: Flurry;
+  private sparks!: Sparks;
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3 }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
 
@@ -150,6 +161,20 @@ export class View {
     const glow = (geometry: THREE.BufferGeometry) =>
       new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }));
 
+    // Clear in the middle and bright around the edge, so a blast never hides what it hits.
+    const bubble = (geometry: THREE.BufferGeometry) => {
+      const mesh = glow(geometry);
+      mesh.material.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying float vFacing;')
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvFacing = abs(dot(normalize(normalMatrix * normal), normalize(mvPosition.xyz)));');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vFacing;')
+          .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= mix(1.0, 0.25, smoothstep(0.05, 0.75, vFacing));');
+      };
+      return mesh;
+    };
+
     this.avatars = game.players.map((p, i) => {
       const shield = add(glow(new THREE.SphereGeometry(1.1, 24, 16)));
       shield.material.color.set(0x7f9bff);
@@ -175,7 +200,7 @@ export class View {
     this.pads = game.room.pads.map((p) => at(buildPad(), p.pos));
 
     const ball = new THREE.SphereGeometry(0.06, 20, 14);
-    const puff = new THREE.IcosahedronGeometry(0.16, 1);
+    const puff = new THREE.SphereGeometry(0.16, 28, 18);
     const line = new THREE.CylinderGeometry(0.05, 0.007, 1, 10).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     this.shots = pool(SHOT_POOL, () => glow(ball)).map((core) => {
       const glow = add(glowSprite(0xffffff, 1));
@@ -184,9 +209,11 @@ export class View {
     });
     this.seeds = pool(SEED_POOL, () => carved(new THREE.OctahedronGeometry(0.2, 0).scale(0.8, 1.3, 0.8), HERO.gem, { glow: 0.9 }));
     this.rays = pool(RAY_POOL, () => glow(line)).map((mesh) => ({ mesh, age: Infinity }));
-    this.puffs = pool(PUFF_POOL, () => glow(puff)).map((mesh) => ({ mesh, age: Infinity }));
+    this.puffs = pool(PUFF_POOL, () => bubble(puff)).map((mesh) => ({ mesh, age: Infinity }));
     this.flurry = new Flurry();
     add(this.flurry.mesh);
+    this.sparks = new Sparks();
+    add(this.sparks.points);
     this.launches.clear();
     this.rayCasts = [];
 
@@ -239,9 +266,18 @@ export class View {
       if (e.type === 'fire') this.avatars[e.by]!.hunter.cast?.();
       // Drawn once this frame's hands are in place.
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
-      if (e.type === 'impact' || e.type === 'hit') this.puff(e.pos, 1, 0xbfd2ff);
+      if (e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) this.puff(e.pos, 1, 0xbfd2ff);
       if (e.type === 'destroyed') this.puff(e.pos, 6, e.victim === undefined ? GOLD : PLAYER_COLOURS[e.victim]!);
       if (e.type === 'blast') this.puff(e.pos, e.radius / 0.24, SPELL_COLOURS.ember);
+      if (e.type === 'blast' && e.burning) {
+        this.sparks.spray(70, e.pos, FIREBALL);
+        this.sparks.spray(1, e.pos, { ...FLASH, color: FIRE, size: 7 });
+      }
+      if (e.type === 'burst') {
+        this.puff(e.pos, 5, OVERCHARGED);
+        this.sparks.spray(45, e.pos, BURST);
+        this.sparks.spray(1, e.pos, { ...FLASH, color: OVERCHARGED });
+      }
       if (e.type === 'spawn') {
         // Your own puff would fill the screen in first person.
         const p = game.players[e.by]!;
@@ -320,7 +356,9 @@ export class View {
     this.arm.group.position.y -= this.formBlend * 0.35;
     this.world.updateMatrixWorld();
     for (const { by, to } of this.rayCasts.splice(0)) this.showRay(this.handOf(game.players[by]!), to);
-    this.updateShots(game, alpha);
+    this.updateShots(game, alpha, step);
+    for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
+    this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
     for (const ray of this.rays) {
@@ -361,7 +399,7 @@ export class View {
     this.camera.updateMatrixWorld();
     this.outside = true;
     for (const { hunter, form, shield } of this.avatars) hunter.group.visible = form.group.visible = shield.visible = false;
-    const still: Player = { ...you, pos, vel: vec(), health: MAX_HEALTH, inForm: false, grounded: true, charge: 0, spell: HUNTERS[you.hunter].spell };
+    const still: Player = { ...you, pos, vel: vec(), health: MAX_HEALTH, inForm: false, grounded: true, charge: 0, over: 0, burn: null, spell: HUNTERS[you.hunter].spell };
     this.updateAvatar(game, still, new THREE.Vector3().copy(pos), PORTRAIT_TURN, 0, dt);
   }
 
@@ -412,6 +450,11 @@ export class View {
     form.group.visible = alive && seen && animalShows(change);
     shield.visible = alive && p.shield > 0 && p.id !== 0;
 
+    // In first person your own flames would hide everything, so the life bar burns instead.
+    if (alive && p.burn && (p.id !== 0 || this.outside)) {
+      for (const { pos: middle } of bodySpheres(p)) this.sparks.spray(often(60, dt), middle, FLAME);
+    }
+
     if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     for (const figure of [hunter, form]) {
       if (!figure.group.visible) continue;
@@ -425,7 +468,7 @@ export class View {
     }
   }
 
-  private updateShots(game: Game, alpha: number): void {
+  private updateShots(game: Game, alpha: number, dt: number): void {
     const flying = new Set(game.shots.map((shot) => shot.id));
     for (const id of this.launches.keys()) if (!flying.has(id)) this.launches.delete(id);
 
@@ -440,21 +483,28 @@ export class View {
 
       // Leave from the hand, then join the true path further on.
       const joined = Math.min(1, place.distanceTo(launch.start) / JOIN_DISTANCE);
+      const flown = velocity.clone().multiplyScalar(-TICK * joined);
       const ahead = velocity.multiplyScalar(0.1).add(place);
       place.lerpVectors(launch.hand, place, joined);
       core.position.copy(place);
       core.lookAt(ahead);
       glow.position.copy(place);
-      core.material.color.set(SPELL_COLOURS[shot.kind]).lerp(WHITE, 0.45);
-      glow.material.color.set(SPELL_COLOURS[shot.kind]);
+      const color = shot.over ? OVERCHARGED : SPELL_COLOURS[shot.kind];
+      core.material.color.set(color).lerp(WHITE, shot.over || shot.burn ? 0.2 : 0.45);
+      glow.material.color.set(color);
+      if (shot.over) this.sparks.spray(often(320, dt), place, GLITTER, flown);
+      if (shot.burn) this.sparks.spray(often(130 * joined, dt), place, TAIL, flown);
       // Close to the eye a spell would look huge, so it grows to full size on the way.
       const grown = 0.17 + 0.83 * joined;
-      const size = (shot.kind === 'ember' ? 2.2 + Math.sin(this.time * 40 + i) * 0.3 : 0.6 + shot.size * 7) * grown;
+      const size = (shot.kind === 'ember' ? 0.8 + (1.4 * shot.size) / EMBER.size + Math.sin(this.time * 40 + i) * 0.3 : 0.6 + shot.size * 7) * grown;
       core.scale.set(size, size, shot.kind === 'ember' ? size : size + 3 * joined);
       glow.scale.setScalar(size * 0.7);
     });
   }
 }
+
+/** How many of something to add this frame, for so many a second. */
+const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random());
 
 const UP = new THREE.Vector3(0, 1, 0);
 const TOP = new THREE.Vector3();

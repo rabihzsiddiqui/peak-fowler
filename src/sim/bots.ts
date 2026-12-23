@@ -12,14 +12,15 @@ interface SkillNumbers {
   wobble: number; // radians of aiming error
   lead: number; // 0 to 1, how well they aim ahead of a moving target
   trigger: number; // share of the time they keep shooting
+  charge: number; // share of the time they would rather charge a spell than tap it
 }
 
 const TAP_TIME = 0.15; // seconds between a bot's quick casts
 
 const SKILLS: Record<Skill, SkillNumbers> = {
-  easy: { reaction: 0.9, turn: 2.2, wobble: 0.13, lead: 0.2, trigger: 0.45 },
-  medium: { reaction: 0.55, turn: 3.4, wobble: 0.08, lead: 0.65, trigger: 0.7 },
-  hard: { reaction: 0.25, turn: 6.5, wobble: 0.035, lead: 1, trigger: 0.95 },
+  easy: { reaction: 0.9, turn: 2.2, wobble: 0.13, lead: 0.2, trigger: 0.45, charge: 0.1 },
+  medium: { reaction: 0.55, turn: 3.4, wobble: 0.08, lead: 0.65, trigger: 0.7, charge: 0.25 },
+  hard: { reaction: 0.25, turn: 6.5, wobble: 0.035, lead: 1, trigger: 0.95, charge: 0.35 },
 };
 
 const FIELD_OF_VIEW = 1.9; // radians to either side
@@ -43,7 +44,8 @@ export class Bot {
   private stuckFor = 0;
   private wobble = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, timer: 0 };
   private sinceTap = 0;
-  private burst = { firing: true, timer: 0 };
+  private burst = { firing: true, charging: false, timer: 0 };
+  private holding = false; // a charge, until there is a good moment to let go
   private strafe = { side: 1, timer: 0 };
   private wantsForm = false;
   private formTimer = 0;
@@ -93,7 +95,9 @@ export class Bot {
     cmd.yaw = this.yaw;
     cmd.pitch = this.pitch;
 
+    if (me.inForm) this.holding = false;
     if (visible && this.seenFor > this.skill.reaction) this.attack(me, cmd, range, aim!);
+    else cmd.fire = this.holding;
 
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     cmd.moveX = move.x * cos - move.z * sin;
@@ -110,6 +114,7 @@ export class Bot {
     this.lostFor = Infinity;
     this.path = [];
     this.wantsForm = false;
+    this.holding = false;
   }
 
   private look(game: Game, me: Player): void {
@@ -131,7 +136,7 @@ export class Bot {
 
     // Being shot tells a bot roughly where to look.
     for (const e of game.events) {
-      if (e.type === 'hit' && e.victim === this.id && !best && this.lostFor > 0.5) {
+      if (e.type === 'hit' && e.victim === this.id && e.by !== this.id && !best && this.lostFor > 0.5) {
         this.lastSeen = { ...game.players[e.by]!.pos };
         this.lostFor = 0.5;
         this.goalTimer = 0;
@@ -165,6 +170,7 @@ export class Bot {
     wobble.pitch += (wobble.toPitch - wobble.pitch) * 0.1;
     if ((burst.timer -= TICK) <= 0) {
       burst.firing = this.random() < skill.trigger;
+      burst.charging = this.random() < skill.charge;
       burst.timer = 0.25 + this.random() * 0.4;
     }
     if ((strafe.timer -= TICK) <= 0) {
@@ -294,9 +300,23 @@ export class Bot {
     if (spell !== me.spell) cmd.select = spell;
     // Slow spells deserve a careful shot.
     const careful = SPELLS[me.spell].interval > 0.5 ? 0.12 : 0.25;
-    const tap = me.spell !== 'bolt' || (this.sinceTap += TICK) >= TAP_TIME;
-    cmd.fire = tap && this.burst.firing && off < Math.max(careful, 0.6 / Math.max(range, 1));
-    if (cmd.fire) this.sinceTap = 0;
+    const aimed = off < Math.max(careful, 0.6 / Math.max(range, 1));
+    const own = me.spell === HUNTERS[me.hunter].spell;
+    const chargeable = me.spell === 'bolt' || (me.spell === 'ember' && own);
+    if (this.holding && chargeable) {
+      // Let go at full strength with a clear aim, but not of a big blast at arm's length.
+      const full = me.spell === 'bolt' && own ? me.over >= 1 : me.charge >= 1;
+      cmd.fire = !(full && aimed && (me.spell === 'bolt' || range > EMBER.chargedRadius));
+      this.holding = cmd.fire;
+      return;
+    }
+    this.holding = false;
+    this.sinceTap += TICK;
+    const tap = !chargeable || (this.sinceTap >= TAP_TIME && (me.spell === 'bolt' || me.cooldown <= 0));
+    cmd.fire = tap && this.burst.firing && aimed;
+    if (!cmd.fire) return;
+    this.sinceTap = 0;
+    this.holding = chargeable && this.burst.charging && range > 5 && range < 18;
   }
 
   /** Repeatable random numbers, so matches can be replayed in tests. */
