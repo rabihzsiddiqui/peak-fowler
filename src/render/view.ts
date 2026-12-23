@@ -12,6 +12,7 @@ import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, HERO, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
+import { isKept } from './stonework';
 import { buildPad, buildPickup } from './props';
 import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
 import { Sparks, type Spray } from './sparks';
@@ -146,7 +147,7 @@ export class View {
     this.world.traverse((object) => {
       if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
       object.geometry.dispose();
-      if (!isShared(object.material.map)) object.material.map?.dispose();
+      if (!isShared(object.material.map) && !isKept(object.material.map)) object.material.map?.dispose();
       object.material.dispose();
     });
     this.world.clear();
