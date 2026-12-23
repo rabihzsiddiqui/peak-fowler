@@ -92,11 +92,11 @@ const CHARGED: Gesture = {
 
 /**
  * The same hand serves both hunters. Tusk's is heavier and darker, so each of his gestures is moved right, down and
- * away from the eye by `place` to keep the view clear.
+ * away from the eye by `place` to keep the view clear. `fan` spreads his thick fingers apart for Bolt, from the thumb on.
  */
-const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place: Record<SpellId, [number, number, number]> }> = {
-  kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0, 0, 0], ember: [0, 0, 0], ray: [0, 0, 0] } },
-  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] } },
+const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place: Record<SpellId, [number, number, number]>; fan: number[] }> = {
+  kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0, 0, 0], ember: [0, 0, 0], ray: [0, 0, 0] }, fan: [0, 0, 0, 0, 0] },
+  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] }, fan: [0.06, 0.18, 0.02, -0.17, -0.4] },
 };
 
 /** Sparks that circle the magic. An overcharge doubles them. */
@@ -121,6 +121,9 @@ export class CastingArm {
   private color = new THREE.Color();
   /** How far the magic has swelled into its overcharged state, and the burst of light as it does. */
   private swell = 0;
+  /** How far the fingertips have curled in to hold an overcharge. */
+  private clench = 0;
+  private fan = 0;
   private pop = 0;
   private time = 0;
 
@@ -189,6 +192,8 @@ export class CastingArm {
     if (over && this.swell === 0) this.pop = 1;
     this.pop *= Math.exp(-dt * 7);
     this.swell = over ? this.swell + (1 - this.swell) * (1 - Math.exp(-dt * 14)) : 0;
+    this.clench += ((over ? 1 : 0) - this.clench) * (1 - Math.exp(-dt * (over ? 9 : 22)));
+    this.fan += ((p.spell === 'bolt' ? 1 : 0) - this.fan) * (1 - Math.exp(-dt * 16));
     // The hand opens as Bolt charges, and closes again a moment after the charge is let go.
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * 6));
     const goal = p.spell === 'bolt' ? mix(GESTURES.bolt, CHARGED, this.opened) : GESTURES[p.spell];
@@ -210,13 +215,14 @@ export class CastingArm {
 
     const { cast } = pose;
     const breath = Math.sin(this.time * 1.7) * 0.003;
-    const shake = p.charge * 0.002 + this.swell * 0.0015;
+    const shake = p.charge * 0.002 + this.swell * 0.0045;
     this.group.position.set(
       0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake,
       -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake,
       -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03,
     );
-    this.group.rotation.set(pose.arm[0], pose.arm[1], 0);
+    const strain = this.swell * 0.014;
+    this.group.rotation.set(pose.arm[0] + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain, 0);
     this.hand.root.rotation.z = pose.roll;
     this.hand.palm.rotation.set(pose.wrist[0] + recoil * cast.tilt, pose.wrist[1], 0);
 
@@ -225,7 +231,10 @@ export class CastingArm {
       const idle = Math.sin(this.time * 2 + i * 0.8) * 0.03;
       // Cupped fingers give way as Ember's flame grows between them.
       const open = 1 - Math.max(recoil * cast.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8;
-      this.hand.bend(i, [f.curl[0] * open - idle, f.curl[1] * open, f.curl[2] * open], f.spread, f.twist);
+      // Straining to hold an overcharge, the fingertips hook in and tremble.
+      const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! * (1 + (Math.random() - 0.5) * 0.12);
+      const spread = f.spread + HANDS[this.hunter].fan[i]! * this.fan;
+      this.hand.bend(i, [f.curl[0] * open - idle, f.curl[1] * open + hook * 0.26, f.curl[2] * open + hook * 0.48], spread, f.twist);
     });
 
     const tip = new THREE.Vector3();
