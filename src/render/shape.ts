@@ -122,13 +122,22 @@ export interface Limb {
   from: THREE.Vector3;
   to: THREE.Vector3;
   radius: [number, number];
+  /** For a thigh: its turn, and where it ends at rest. Cloth hanging over it swings with it and falls again past the knee. */
+  swing?: { turn: THREE.Quaternion; rest: THREE.Vector3 };
 }
+
+const MOVED = new THREE.Vector3(), THIGH = new THREE.Vector3(), ON = new THREE.Vector3();
 
 /** A hanging piece of cloth that trails behind movement and stirs in the air. */
 export class Cloth {
   readonly mesh: THREE.Mesh;
   private rest: Float32Array;
   private wing?: Float32Array;
+  /** A stiff strip keeps its width: it moves as one across, and in the middle it hangs between the legs. */
+  stiff = false;
+  private middle = new THREE.Vector3();
+  private pushes = new Float32Array(13 * 21);
+  private most = new Float32Array(21);
   /** How far the cloth has turned into its wing, from 0 to 1, and how far the wing is swept forwards, as an angle. */
   unfolded = 0;
   sweep = 0;
@@ -143,6 +152,7 @@ export class Cloth {
   ) {
     const geometry = grid(12, 20, place);
     this.rest = Float32Array.from(geometry.getAttribute('position').array);
+    for (let i = 0; i < this.rest.length; i += 3) this.middle.x += this.rest[i]! / (this.rest.length / 3), this.middle.z += this.rest[i + 2]! / (this.rest.length / 3);
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     // Its points move every frame, so its first outline cannot be trusted for hiding it.
@@ -154,6 +164,29 @@ export class Cloth {
     const shape = grid(12, 20, place);
     this.wing = Float32Array.from(shape.getAttribute('position').array);
     shape.dispose();
+  }
+
+  /** Swings a point with the thighs that push against it from the inside. */
+  private ride(point: THREE.Vector3, outwards: THREE.Vector3, limbs: Limb[]): void {
+    let total = 0;
+    MOVED.set(0, 0, 0);
+    for (const { from, to, swing } of limbs) {
+      if (!swing) continue;
+      const pushed = outwards.x * (to.x - swing.rest.x) + outwards.z * (to.z - swing.rest.z);
+      const side = Math.sign(from.x);
+      const beside = this.stiff ? THREE.MathUtils.smoothstep(this.middle.x * side, 0.01, 0.07) : THREE.MathUtils.smoothstep(point.x * side, -0.05, 0.05);
+      const pull = beside * THREE.MathUtils.smoothstep(pushed, 0.02, 0.2);
+      if (!pull) continue;
+      THIGH.subVectors(swing.rest, from);
+      const length = THIGH.length();
+      ON.subVectors(point, from);
+      const past = Math.max(0, ON.dot(THIGH) / length - length);
+      ON.addScaledVector(THIGH, -past / length).applyQuaternion(swing.turn).add(from);
+      ON.y -= past;
+      MOVED.addScaledVector(ON.sub(point), pull);
+      total += pull;
+    }
+    if (total) point.addScaledVector(MOVED, 1 / Math.max(1, total));
   }
 
   /** `drift` is the wearer's velocity in their own space, in metres per second. The cloth is kept outside the given limbs. */
@@ -171,7 +204,10 @@ export class Cloth {
       const y = speed * 0.16 * loose - Math.max(-0.5, Math.min(0.5, drift.y * 0.04)) * loose;
       point.set(this.rest[i * 3]! + x, this.rest[i * 3 + 1]! + y, this.rest[i * 3 + 2]! + z);
       // Outwards from the body, which is the way a leg pushes the cloth.
-      outwards.set(this.rest[i * 3]!, 0, this.rest[i * 3 + 2]!).normalize();
+      if (this.stiff) outwards.copy(this.middle).normalize();
+      else outwards.set(this.rest[i * 3]!, 0, this.rest[i * 3 + 2]!).normalize();
+      let pushed = 0;
+      this.ride(point, outwards, limbs);
       for (const { from, to, radius } of limbs) {
         along.subVectors(to, from);
         offset.subVectors(point, from);
@@ -180,7 +216,15 @@ export class Cloth {
         const size = radius[0] + (radius[1] - radius[0]) * t + this.clearance;
         const out = offset.dot(outwards), beside = offset.lengthSq() - out * out;
         const needed = Math.sqrt(Math.max(0, size * size - beside));
-        if (needed > 0 && out < needed) point.addScaledVector(outwards, Math.min(0.3, needed - out));
+        if (needed <= 0 || out >= needed) continue;
+        const push = Math.min(0.3, needed - out);
+        point.addScaledVector(outwards, push);
+        pushed += push;
+      }
+      if (this.stiff) {
+        const row = Math.round(v * 20);
+        this.pushes[i] = pushed;
+        this.most[row] = i % 13 ? Math.max(this.most[row]!, pushed) : pushed;
       }
       if (this.wing && this.unfolded > 0) {
         const wx = this.wing[i * 3]!;
@@ -189,6 +233,17 @@ export class Cloth {
         point.lerp(offset, THREE.MathUtils.smoothstep(this.unfolded * 1.5 - v * 0.5, 0, 1));
       }
       position.setXYZ(i, point.x, point.y, point.z);
+    }
+    if (this.stiff) {
+      outwards.copy(this.middle).normalize();
+      // It bends over a knee in a curve, not in a step.
+      const { most } = this, bend = 0.03;
+      for (let row = 1; row <= 20; row++) most[row] = Math.max(most[row]!, most[row - 1]! - bend);
+      for (let row = 19; row > 0; row--) most[row] = Math.max(most[row]!, most[row + 1]! - bend);
+      for (let i = 0; i < position.count; i++) {
+        const more = this.most[Math.round(uv.getY(i) * 20)]! - this.pushes[i]!;
+        position.setXYZ(i, position.getX(i) + outwards.x * more, position.getY(i), position.getZ(i) + outwards.z * more);
+      }
     }
     position.needsUpdate = true;
     reshade(this.mesh.geometry);
