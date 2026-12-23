@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { Bot, type Skill } from '../src/sim/bots';
 import { createGame, KILLS_TO_WIN, MATCH_SECONDS, stepGame, TICK, type Game } from '../src/sim/game';
 import { findPath, navFor } from '../src/sim/nav';
-import { arena } from '../src/sim/room';
+import { arena, ARENAS, mews, type Room } from '../src/sim/room';
 
 describe('finding the way', () => {
-  it('connects every spawn point and pickup in the arena', () => {
-    const nav = navFor(arena);
-    const places = [...arena.spawns, ...arena.pickups].map((p) => nav.nearest(p.pos));
+  it.each(Object.entries(ARENAS))('connects every spawn point and pickup in the %s', (_, room) => {
+    const nav = navFor(room);
+    const places = [...room.spawns, ...room.pickups].map((p) => nav.nearest(p.pos));
     for (const from of places) {
       for (const to of places) expect(findPath(nav, from, to), `${from} to ${to}`).not.toBeNull();
     }
@@ -21,9 +21,9 @@ describe('finding the way', () => {
 });
 
 describe('bot matches', () => {
-  function playMatch(skills: Skill[], seed: number): Game {
+  function playMatch(skills: Skill[], seed: number, room: Room = arena): Game {
     const entrants = skills.map((name, i) => ({ name, hunter: i % 2 ? ('tusk' as const) : ('kestrel' as const) }));
-    const game = createGame(arena, entrants, true);
+    const game = createGame(room, entrants, true);
     const bots = skills.map((skill, i) => new Bot(game, i, skill, seed + i * 99));
     const standing = skills.map(() => 0);
     while (!game.match!.over) {
@@ -41,6 +41,11 @@ describe('bot matches', () => {
     const game = playMatch(['medium', 'medium', 'medium', 'medium'], seed);
     expect(Math.max(...game.players.map((p) => p.kills))).toBe(KILLS_TO_WIN);
     expect(game.match!.timeLeft).toBeLessThan(MATCH_SECONDS);
+    for (const p of game.players) expect(p.shots).toBeGreaterThan(10);
+  });
+
+  it.each([1, 2, 3])('plays a full match in the mews without getting stuck (seed %i)', (seed) => {
+    const game = playMatch(['medium', 'medium', 'medium', 'medium'], seed, mews);
     for (const p of game.players) expect(p.shots).toBeGreaterThan(10);
   });
 

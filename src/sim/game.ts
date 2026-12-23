@@ -187,7 +187,7 @@ export function createGame(room: Room, entrants: { name: string; hunter: HunterI
     shots: [],
     mines: [],
     targets: room.targets.map((pos) => ({ pos: { ...pos }, health: TARGET_HEALTH, respawn: 0, burn: null })),
-    pickups: room.pickups.map((p) => ({ kind: p.kind, pos: { ...p.pos }, respawn: 0 })),
+    pickups: room.pickups.filter((p) => entrants.length >= (p.crowd ?? 0)).map((p) => ({ kind: p.kind, pos: { ...p.pos }, respawn: 0 })),
     nextId: 1,
     destroyed: 0,
     events: [],

@@ -5,13 +5,13 @@ import { KILLS_TO_WIN, MATCH_SECONDS, ranking, type Game } from './sim/game';
 import { CHOICES, type Settings } from './settings';
 
 const LABELS: Record<string, string> = {
-  '1': '1 bot', '2': '2 bots', '3': '3 bots', none: 'Practice', easy: 'Easy', medium: 'Medium', hard: 'Hard',
+  '1': '1 bot', '2': '2 bots', '3': '3 bots', none: 'Practice', castle: 'The Castle', mews: 'The Mews', easy: 'Easy', medium: 'Medium', hard: 'Hard',
 };
 const PAGES = ['match', 'controls', 'settings'];
 
 /** Fills the menu's option groups and reports each change. */
 export function setupChoices(settings: Settings, changed: (key: keyof typeof CHOICES) => void): void {
-  for (const key of ['hunter', 'opponents', 'skill'] as const) {
+  for (const key of ['hunter', 'opponents', 'arena', 'skill'] as const) {
     const buttons = CHOICES[key].map((value) => {
       const button = element('button') as HTMLButtonElement;
       button.type = 'button';
@@ -36,7 +36,7 @@ export function setupChoices(settings: Settings, changed: (key: keyof typeof CHO
     const show = () => {
       for (const { value, button } of buttons) button.setAttribute('aria-checked', String(settings[key] === value));
       if (key === 'hunter') $('hunter-summary').textContent = HUNTERS[settings.hunter].summary;
-      if (key === 'opponents') $('skill-group').hidden = settings.opponents === 'none';
+      if (key === 'opponents') $('arena-group').hidden = $('skill-group').hidden = settings.opponents === 'none';
     };
     show();
   }
