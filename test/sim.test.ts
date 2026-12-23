@@ -90,6 +90,41 @@ describe('movement', () => {
     expect(peak([0, 20, 40])).toBeCloseTo(double);
   });
 
+  /** The highest point reached with jumps at some ticks and a change of form at others, all from the ground. */
+  function climb(hunter: HunterId, inForm: boolean, jumps: number[], changes: number[] = []) {
+    const game = createGame(testRoom, hunter);
+    if (inForm) stepGame(game, [{ ...idle, form: true }]);
+    let top = 0;
+    for (let i = 0; i < 180; i++) {
+      stepGame(game, [{ ...idle, jump: jumps.includes(i), form: changes.includes(i) }]);
+      top = Math.max(top, game.players[0]!.pos.y);
+    }
+    expect(game.players[0]!.grounded).toBe(true);
+    return top;
+  }
+
+  it('lets the bird jump three times, and only three', () => {
+    const [one, two, three] = [climb('kestrel', true, [2]), climb('kestrel', true, [2, 22]), climb('kestrel', true, [2, 22, 42])];
+    expect(two).toBeGreaterThan(one + 0.9);
+    expect(three).toBeGreaterThan(two + 0.9);
+    expect(climb('kestrel', true, [2, 22, 42, 62])).toBeCloseTo(three);
+    expect(climb('tusk', true, [2, 22, 42])).toBeCloseTo(climb('tusk', true, [2]));
+  });
+
+  it('counts jumps across a change of form in the air', () => {
+    const three = climb('kestrel', true, [2, 22, 42]);
+    // Two jumps as the hunter leave the bird one more, and three as the bird leave the hunter none.
+    expect(climb('kestrel', false, [2, 22, 42, 62], [30])).toBeCloseTo(three);
+    expect(climb('kestrel', true, [2, 22, 42, 62], [50])).toBeCloseTo(three);
+  });
+
+  it('cannot get over the outer walls', () => {
+    const game = at(0, 6.9, -15);
+    game.players[0]!.vel.y = 8;
+    run(game, 1, { moveY: 1 });
+    expect(game.players[0]!.pos.z).toBeGreaterThanOrEqual(-16 + PLAYER_RADIUS - 1e-6);
+  });
+
   it.each(['kestrel', 'tusk'] as const)('never puts %s inside a solid during a long random run', (hunter) => {
     let seed = 7;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

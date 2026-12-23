@@ -115,9 +115,11 @@ export class Hero implements Figure {
   update(p: Player, { time, dt, stride, drift, pitch, change }: Motion): void {
     // Turning into the bird: a dip with the arms gathered, then they sweep out and up, and beat down once.
     // Heading forwards it is a leap: one knee drives up, her chest lifts and her arms open early.
-    const { amount, leap } = change;
-    const dip = swell(amount, 0, lerp(0.24, 0.16, leap)) * lerp(1, 0.6, leap), glide = ease(amount, lerp(0.2, 0.3, leap), lerp(0.5, 0.56, leap));
-    const spread = ease(amount, lerp(0.1, 0.03, leap), lerp(0.38, 0.27, leap)), soar = leap * swell(amount, 0.05, 0.62), drive = leap * swell(amount, 0.02, 0.5);
+    // Coming out of the bird's dive she tucks up for the flip and opens again to land.
+    const { amount, dive } = change, leap = change.leap * (1 - dive);
+    const tuck = dive * swell(amount, 0.06, 0.6);
+    const dip = swell(amount, 0, lerp(0.24, 0.16, leap)) * lerp(1, 0.6, leap), glide = ease(amount, lerp(0.2, 0.3, leap), lerp(0.5, 0.56, leap)) * (1 - dive);
+    const spread = ease(amount, lerp(lerp(0.1, 0.03, leap), 0.34, dive), lerp(lerp(0.38, 0.27, leap), 0.56, dive)), soar = leap * swell(amount, 0.05, 0.62), drive = leap * swell(amount, 0.02, 0.5);
     const beat = 0.5 * swell(amount, 0.34, 0.6) - 0.45 * swell(amount, 0.12, 0.42);
     if (amount > 0) this.hold = 0;
     this.hold = p.charge > 0 ? 0.5 : this.hold - dt;
@@ -142,6 +144,8 @@ export class Hero implements Figure {
       knee = lerp(knee - dip * 1.15, side > 0 ? -0.45 : -0.2, glide);
       hip = lerp(hip, side > 0 ? 1.05 : -0.5, drive);
       knee = lerp(knee, side > 0 ? -1.25 : -0.35, drive);
+      hip = lerp(hip, side > 0 ? 1.55 : 1.35, tuck);
+      knee = lerp(knee, -1.9, tuck);
       bone(`thigh_${s}`).quaternion.copy(turn(hip, side * -0.05 * still, side * 0.03 * still));
       bone(`calf_${s}`).rotation.x = knee;
       bone(`foot_${s}`).rotation.x = p.grounded && !glide ? -(hip + knee) * still - Math.max(0, -knee - 0.4) * 0.35 : -0.35 - glide * 0.5;
@@ -152,10 +156,10 @@ export class Hero implements Figure {
     const sway = Math.sin(step) * speed;
     bone('pelvis').quaternion.copy(turn(0, sway * 0.12, 0.03 * still));
     bone('spine_01').quaternion.copy(turn(-0.02, -sway * 0.08, -0.03 * still));
-    bone('spine_02').quaternion.copy(turn(-0.02 + breath * 0.006 + soar * 0.16, -sway * 0.08, -0.015 * still));
-    bone('spine_03').quaternion.copy(turn(0.01 + breath * 0.008 + soar * 0.2, -sway * 0.06, 0.01 * still));
+    bone('spine_02').quaternion.copy(turn(-0.02 + breath * 0.006 + soar * 0.16 - tuck * 0.22, -sway * 0.08, -0.015 * still));
+    bone('spine_03').quaternion.copy(turn(0.01 + breath * 0.008 + soar * 0.2 - tuck * 0.22, -sway * 0.06, 0.01 * still));
     // Her eyes stay on where she is going as her body tips forwards.
-    bone('neck_01').rotation.x = pitch * 0.2 + speed * 0.04 + glide * 0.5;
+    bone('neck_01').rotation.x = pitch * 0.2 + speed * 0.04 + glide * 0.5 - tuck * 0.25;
     bone('head').quaternion.copy(turn(pitch * 0.3 + speed * 0.06 + glide * 0.55, 0, 0.02 * still * Math.sin(time * 0.5)));
 
     this.holdHand(p, dt);
@@ -164,9 +168,9 @@ export class Hero implements Figure {
       const swing = Math.sin(step + (side > 0 ? Math.PI : 0)) * 0.45 * speed * forward;
       const raise = side > 0 ? this.raised : 0;
       arm.pose(
-        lerp(lerp(swing - 0.04 + breath * 0.01, Math.PI / 2 + pitch - speed * 0.12, raise) + dip * 0.5, 0, spread),
+        lerp(lerp(swing - 0.04 + breath * 0.01, Math.PI / 2 + pitch - speed * 0.12, raise) + dip * 0.5 + tuck * 0.9, 0, spread),
         lerp(lerp(0.16 + speed * 0.1, 0.02, raise) - dip * 0.12, 1.62 + soar * 0.3, spread),
-        lerp(lerp(0.2 + speed * 0.55, 0.05, raise) + dip * 0.8, 0.06, spread),
+        lerp(lerp(0.2 + speed * 0.55, 0.05, raise) + dip * 0.8 + tuck * 1.1, 0.06, spread),
         spread > 0.3 ? HAND_POSES.wing : side > 0 ? this.pose : HAND_POSES.idle,
         beat * spread,
       );
@@ -183,7 +187,7 @@ export class Hero implements Figure {
     this.magic.scale.setScalar(this.raised * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35);
     const limbs = this.legs();
     for (const cloth of this.outfit.cape) {
-      cloth.unfolded = ease(amount, lerp(0.12, 0.05, leap), lerp(0.42, 0.32, leap));
+      cloth.unfolded = ease(amount, lerp(lerp(0.12, 0.05, leap), 0.3, dive), lerp(lerp(0.42, 0.32, leap), 0.56, dive));
       cloth.sweep = beat * spread;
       cloth.update(time, drift);
     }

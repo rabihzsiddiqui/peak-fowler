@@ -50,7 +50,8 @@ export function moveBody(body: Body, solids: Solid[], dt: number): void {
     pos[axis] += vel[axis] * dt;
     for (const s of solids) {
       if (!overlapsFootprint(s, pos.x, pos.z)) continue;
-      const blocks = topAt(s, pos.x, pos.z) > pos.y + step && s.min.y < pos.y + body.height - EPS;
+      // Outer walls have no top, so nobody can jump out.
+      const blocks = (s.style === 'wall' || topAt(s, pos.x, pos.z) > pos.y + step) && s.min.y < pos.y + body.height - EPS;
       if (!blocks) continue;
       if (s.rise) pos[axis] = before;
       else if (vel[axis] > 0) pos[axis] = Math.max(before, s.min[axis] - PLAYER_RADIUS);

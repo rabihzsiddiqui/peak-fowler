@@ -36,6 +36,15 @@ describe('changing form on the move', () => {
     expect(head.z).toBeCloseTo(0);
   });
 
+  it('turns once forwards out of a dive when Kestrel changes back in the air', () => {
+    const change = { ...newChange(), amount: 1 };
+    advance(change, 'kestrel', false, false, { x: 0, z: -8 }, open, 0.01);
+    const pitches = [1, 0.8, 0.6, 0.4, 0.2, 0].map((amount) => pathOf('kestrel', { ...change, amount }).pitch);
+    expect(pitches).toEqual([...pitches].sort((a, b) => b - a));
+    expect(pitches[0]).toBeCloseTo(-Math.PI / 2);
+    expect(pitches.at(-1)).toBeCloseTo(-Math.PI * 2);
+  });
+
   it('keeps going the same way when changing back', () => {
     const change = { ...newChange(), amount: 1 };
     advance(change, 'kestrel', false, true, { x: 8, z: 0 }, open, 0.01);

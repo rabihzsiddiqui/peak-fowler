@@ -18,7 +18,8 @@ const GROUND_ACCEL = 80;
 const AIR_ACCEL = 28;
 const GRAVITY = 20;
 const JUMP_SPEED = 7.2;
-const DOUBLE_JUMP_SPEED = 6.8;
+const AIR_JUMP_SPEED = 6.8;
+const HUNTER_JUMPS = 2; // in a row, counting the one from the ground
 const COYOTE_TIME = 0.1; // a jump still counts as a ground jump just after leaving a ledge
 const JUMP_BUFFER = 0.1; // a press just before landing still jumps
 
@@ -86,7 +87,8 @@ export interface Player extends Body {
   formHeld: boolean;
   jumpBuffer: number;
   coyote: number;
-  airJumpUsed: boolean;
+  /** Jumps made in the air since last touching the ground. */
+  airJumps: number;
 }
 
 export interface Shot {
@@ -151,7 +153,7 @@ function createPlayer(id: number, name: string, hunter: HunterId): Player {
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
     yaw: 0, pitch: 0, charge: 0, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], fireHeld: false, fireQueued: false,
-    jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumpUsed: false,
+    jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0,
   };
 }
 
@@ -293,16 +295,16 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
   p.jumpBuffer = cmd.jump && !p.jumpHeld ? JUMP_BUFFER : p.jumpBuffer - TICK;
   p.jumpHeld = cmd.jump;
   p.coyote = p.grounded ? COYOTE_TIME : p.coyote - TICK;
-  if (p.grounded) p.airJumpUsed = false;
+  if (p.grounded) p.airJumps = 0;
 
-  // Only the standing hunter can double jump. Forms trade it for speed and size.
-  const airJump = !p.inForm && !p.airJumpUsed;
+  // Jumps are counted across a change of form, so changing in the air never gives any back.
+  const airJump = p.airJumps < (p.inForm ? form.jumps : HUNTER_JUMPS) - 1;
   if (p.jumpBuffer > 0 && (p.coyote > 0 || airJump)) {
     if (p.coyote > 0) {
       p.vel.y = JUMP_SPEED;
     } else {
-      p.vel.y = DOUBLE_JUMP_SPEED;
-      p.airJumpUsed = true;
+      p.vel.y = AIR_JUMP_SPEED;
+      p.airJumps++;
     }
     p.jumpBuffer = 0;
     p.coyote = 0;

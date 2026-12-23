@@ -21,7 +21,7 @@ export const SPELLS: Record<SpellId, Spell> = {
 /** A hunter's own spell type hits harder in their hands. */
 export const OWN_SPELL_BONUS = 1.25;
 
-export const BOLT = { speed: 60, life: 1.2, chargeTime: 0.9, chargedDamage: 48, chargedSize: 0.3 };
+export const BOLT = { speed: 70, life: 1.2, chargeTime: 0.9, chargedDamage: 48, chargedSize: 0.3 };
 export const EMBER = { speed: 24, lift: 3, gravity: 16, life: 4, radius: 2.8 };
 export const RAY = { range: 80 };
 
@@ -30,6 +30,8 @@ export interface Form {
   height: number;
   speed: number;
   accel: number;
+  /** Jumps in a row, counting the one from the ground. */
+  jumps: number;
   attack: 'mine' | 'ram';
 }
 
@@ -44,17 +46,17 @@ export interface Hunter {
 export const HUNTERS: Record<HunterId, Hunter> = {
   kestrel: {
     name: 'Kestrel',
-    summary: 'Fast. Casts Bolt. Turns into a blue bird that skims the ground and drops bursting seeds.',
+    summary: 'Fast. Casts Bolt. Turns into a blue bird that skims the ground, jumps three times and drops bursting seeds.',
     spell: 'bolt',
     speed: 8.5,
-    form: { name: 'Bird', height: 0.7, speed: 13, accel: 32, attack: 'mine' },
+    form: { name: 'Bird', height: 0.7, speed: 13, accel: 32, jumps: 3, attack: 'mine' },
   },
   tusk: {
     name: 'Tusk',
     summary: 'Heavy. Casts Ember. Turns into a boar that charges through anyone in the way.',
     spell: 'ember',
     speed: 7.2,
-    form: { name: 'Boar', height: 1.1, speed: 9, accel: 45, attack: 'ram' },
+    form: { name: 'Boar', height: 1.1, speed: 9, accel: 45, jumps: 1, attack: 'ram' },
   },
 };
 

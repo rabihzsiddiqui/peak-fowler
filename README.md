@@ -25,7 +25,7 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | Other spells, or attack as an animal | Left button | Cast |
 | Animal form | Shift or F | Form |
 | Switch spell | 1, 2, 3 or the wheel | Spell |
-| Jump, twice to go higher | Space | Jump |
+| Jump, twice to go higher, or three times as the bird | Space | Jump |
 | See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | |
 
 ## Layout
