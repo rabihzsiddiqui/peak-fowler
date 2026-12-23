@@ -16,14 +16,17 @@ export class Hud {
 
   handle(game: Game): void {
     for (const e of game.events) {
+      if (e.type === 'burn' && e.victim === 0) this.hurtFlash = Math.max(this.hurtFlash, 0.4);
       if (e.type !== 'hit' && e.type !== 'destroyed') continue;
-      if (e.by === 0) this.hitFlash = 0.1;
+      if (e.by === 0 && e.victim !== 0) this.hitFlash = 0.1;
       if (e.victim === 0) {
         this.hurtFlash = 0.8;
         this.attacker = e.by;
       }
       if (e.type === 'destroyed' && e.victim !== undefined) {
-        const line = element('div', `${game.players[e.by]!.name} defeated ${game.players[e.victim]!.name}`);
+        const [by, victim] = [game.players[e.by]!.name, game.players[e.victim]!.name];
+        const own = e.victim === 0 ? 'You were caught in your own blast' : `${victim} was caught in their own blast`;
+        const line = element('div', e.by === e.victim ? own : `${by} defeated ${victim}`);
         if (e.by === 0 || e.victim === 0) line.className = 'mine';
         $('feed').append(line);
         while ($('feed').children.length > 4) $('feed').firstChild!.remove();
@@ -36,8 +39,9 @@ export class Hud {
     const p = game.players[0]!;
     this.hitFlash -= dt;
     this.hurtFlash -= dt;
-    this.reticle.update(p.spell, p.charge, this.hitFlash > 0, focal, dt);
+    this.reticle.update(p, this.hitFlash > 0, focal, dt);
     this.life.update(Math.max(0, p.health) / MAX_HEALTH, dt);
+    $('health').classList.toggle('burning', !!p.burn);
     this.spells.update(p);
     $('hurt').style.opacity = String(Math.max(0, this.hurtFlash) * 0.8);
 

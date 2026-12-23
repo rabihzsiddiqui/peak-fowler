@@ -6,7 +6,7 @@ import { Body } from './body';
 import { carryHunter, ease, pathOf, Shine, swell } from './change';
 import { openHand, type Figure, type Motion } from './figure';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
-import { BRUTE, css, glowSprite, painted, shaded, SPELL_COLOURS, surface } from './palette';
+import { BRUTE, css, glowSprite, magicColour, painted, shaded, SPELL_COLOURS, surface } from './palette';
 import { Cloth, type Limb } from './shape';
 
 const { lerp, smoothstep } = THREE.MathUtils;
@@ -246,7 +246,7 @@ export class Tusk implements Figure {
     carryHunter(this.figure, 'tusk', path, -speed * 0.1 * forward * (1 - busy), bob * (1 - busy));
     this.shine.set(path.shine);
     this.ember.update(time);
-    this.magic.material.color.set(SPELL_COLOURS[p.spell]);
+    magicColour(p, this.magic.material.color);
     this.magic.material.opacity = this.raised;
     this.magic.scale.setScalar(this.raised * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35);
     const limbs = this.legs();

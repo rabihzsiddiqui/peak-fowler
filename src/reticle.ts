@@ -1,6 +1,7 @@
-import { EMBER, type SpellId } from './sim/arsenal';
-import { TICK } from './sim/game';
-import { css, SPELL_COLOURS } from './render/palette';
+import * as THREE from 'three';
+import { magicColour } from './render/palette';
+import { EMBER } from './sim/arsenal';
+import { TICK, type Player } from './sim/game';
 import { n, svg } from './svg';
 
 /** One of the three floating lines, placed around the middle of the screen. Sizes are in pixels. */
@@ -33,16 +34,17 @@ const POINTS = 48; // a multiple of 12, so that the triangle's corners each get 
 const drop = (range: number) => (EMBER.gravity * (range / EMBER.speed + TICK)) / (2 * EMBER.speed) - EMBER.lift / EMBER.speed;
 
 /** The focal length turns slopes into pixels, so Ember's lines stay true at any window size. */
-function shapeOf(spell: SpellId, focal: number, charge: number): Shape {
+function shapeOf({ spell, charge, over }: Player, focal: number): Shape {
   if (spell === 'bolt') {
-    // Charging opens the whole thing up: a larger ring, with longer lines further out.
-    const line = (angle: number): Line => ({ angle, distance: 20 + charge * 15, length: 14 + charge * 20, width: 2.6 + charge * 0.8 });
-    return { ring: 10 + charge * 12, triangle: 0, gems: 0, dot: 2, lines: 1, line: [line(90), line(-45), line(-135)] };
+    // Charging opens the whole thing up: a larger ring, with longer lines further out. An overcharge opens it once more.
+    const more = over >= 1 ? 1 : 0;
+    const line = (angle: number): Line => ({ angle, distance: 20 + charge * 15 + more * 11, length: 14 + charge * 20 + more * 12, width: 2.6 + charge * 0.8 + more * 1.4 });
+    return { ring: 10 + charge * 12 + more * 7, triangle: 0, gems: more * 4, dot: 2 + more, lines: 1, line: [line(90), line(-45), line(-135)] };
   }
   if (spell === 'ember') {
     const line = (angle: number, i: number): Line => ({ angle, distance: drop(EMBER_RANGES[i]!) * focal, length: 36 - i * 9, width: 3 });
     // The upper two lines swing down around either side of the ring.
-    return { ring: Math.max(18, focal * 0.045), triangle: 0, gems: 4, dot: 2, lines: 1, line: [line(90, 2), line(90, 0), line(-270, 1)] };
+    return { ring: Math.max(18, focal * 0.045) * (1 + charge * 0.35), triangle: 0, gems: 4 + charge * 2.5, dot: 2, lines: 1, line: [line(90, 2), line(90, 0), line(-270, 1)] };
   }
   // The three lines close in and become the triangle's sides.
   const line = (angle: number): Line => ({ angle, distance: 4.5, length: 15, width: 1 });
@@ -81,6 +83,7 @@ function linePath({ length, width }: Line): string {
 export class Reticle {
   private shape?: Shape;
   private time = 0;
+  private color = new THREE.Color();
   private image: SVGSVGElement;
   private lines: SVGPathElement[];
   private rings: SVGPathElement[];
@@ -96,21 +99,22 @@ export class Reticle {
     this.dot = svg('circle', 'dot', this.image);
   }
 
-  update(spell: SpellId, charge: number, hit: boolean, focal: number, dt: number): void {
+  update(p: Player, hit: boolean, focal: number, dt: number): void {
     this.time += dt;
-    const goal = shapeOf(spell, focal, charge);
+    const goal = shapeOf(p, focal);
     const shape = (this.shape ??= goal);
     approach(shape, goal, 1 - Math.exp(-dt * 13));
 
     this.root.classList.toggle('hit', hit);
-    this.root.style.setProperty('--spell', css(SPELL_COLOURS[spell]));
+    this.root.classList.toggle('over', p.over >= 1);
+    this.root.style.setProperty('--spell', magicColour(p, this.color).getStyle());
     for (const ring of this.rings) ring.setAttribute('d', ringPath(shape));
     this.gems.setAttribute('d', gemsPath(shape));
     this.dot.setAttribute('r', n(shape.dot));
     this.lines.forEach((path, i) => {
       const line = shape.line[i]!;
       // Bolt's lines drift a little. Ember's stay put, since they mark distances.
-      const drift = spell === 'bolt' && !this.still.matches ? Math.sin(this.time * 2.4 + i * 2.1) * 0.8 : 0;
+      const drift = p.spell === 'bolt' && !this.still.matches ? Math.sin(this.time * 2.4 + i * 2.1) * 0.8 : 0;
       path.setAttribute('d', linePath(line));
       path.setAttribute('transform', `rotate(${n(line.angle - 90)}) translate(0 ${n(line.distance + drift)})`);
       path.style.opacity = n(shape.lines);

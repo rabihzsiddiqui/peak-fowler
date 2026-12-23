@@ -9,7 +9,7 @@ import { openHand, type Figure, type Motion } from './figure';
 import { buildHair } from './hair';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
-import { glowSprite, HERO, shaded, SPELL_COLOURS, surface } from './palette';
+import { glowSprite, HERO, magicColour, shaded, SPELL_COLOURS, surface } from './palette';
 import { grid, type Limb } from './shape';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
@@ -182,9 +182,9 @@ export class Hero implements Figure {
     const bob = p.grounded ? Math.abs(Math.sin(step)) * 0.035 * speed - 0.004 * still : 0;
     carryHunter(this.figure, 'kestrel', path, -speed * 0.12 * forward * (1 - glide), bob * (1 - glide));
     this.shine.set(path.shine);
-    this.magic.material.color.set(SPELL_COLOURS[p.spell]);
+    magicColour(p, this.magic.material.color);
     this.magic.material.opacity = this.raised;
-    this.magic.scale.setScalar(this.raised * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35);
+    this.magic.scale.setScalar(this.raised * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35 + (p.over >= 1 ? 0.3 + Math.sin(time * 34) * 0.05 : 0));
     const limbs = this.legs();
     for (const cloth of this.outfit.cape) {
       cloth.unfolded = ease(amount, lerp(lerp(0.12, 0.05, leap), 0.3, dive), lerp(lerp(0.42, 0.32, leap), 0.56, dive));

@@ -22,11 +22,14 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | Move | W A S D | Drag on the left half |
 | Aim | Mouse | Drag on the right half, or on a button |
 | Cast Bolt | Tap the left button. Hold to charge, let go to cast | Cast, tapped or held |
+| Cast Ember as Tusk | The same, held for a bigger blast that burns | The same |
 | Other spells, or attack as an animal | Left button | Cast |
 | Animal form | Shift or F | Form |
 | Switch spell | 1, 2, 3 or the wheel | Spell |
 | Jump, twice to go higher, or three times as the bird | Space | Jump |
 | See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | |
+
+Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. Ember hurts whoever casts it if they stand too close.
 
 ## Layout
 
@@ -43,6 +46,7 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. Opponents wear his design in their own colours.
     - `change.ts` has the move between hunter and animal, which tumbles the way they are going, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears.
+    - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.
     - `props.ts` has the pickups and the stand-in figure for opposing Kestrels.
     - `scenery.ts` has the arena's surfaces, lights and sky.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.

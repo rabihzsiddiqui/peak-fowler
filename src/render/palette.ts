@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HunterId, SpellId } from '../sim/arsenal';
+import type { Player } from '../sim/game';
 
 export const GOLD = 0xb98a45;
 export const LEATHER = 0x4a3230;
@@ -7,6 +8,11 @@ export const BONE = 0xd8cfc0;
 export const STONE = 0x6d6f80;
 
 export const SPELL_COLOURS: Record<SpellId, number> = { bolt: 0x5fa8ff, ember: 0xff7a35, ray: 0xc9b6ff };
+/** What Kestrel's Bolt turns to when it overcharges. */
+export const OVERCHARGED = 0xffb01c;
+const yellow = new THREE.Color(OVERCHARGED);
+/** The colour of the magic in a player's hand. It warms as an overcharge nears, then turns all at once. */
+export const magicColour = (p: Player, out: THREE.Color) => out.set(SPELL_COLOURS[p.spell]).lerp(yellow, p.over < 1 ? p.over * 0.4 : 1);
 /** You, then each opponent. */
 export const PLAYER_COLOURS = [0x2a3fc4, 0x8f2f33, 0x4d6b3a, 0x8a6a2f];
 
@@ -112,7 +118,7 @@ export function shaded<T extends THREE.Mesh>(mesh: T): T {
   return mesh;
 }
 
-let halo: THREE.Texture | undefined;
+let halo: THREE.Texture | undefined, flare: THREE.Texture | undefined;
 
 /** A soft light that always faces the camera. It stands in for the glow a real light has in dark air. */
 export function glowSprite(color: number, size: number, strength = 1): THREE.Sprite {
@@ -128,16 +134,41 @@ export function glowSprite(color: number, size: number, strength = 1): THREE.Spr
     c.fillRect(0, 0, 64, 64);
     halo = new THREE.CanvasTexture(canvas);
   }
+  return lightSprite(halo, color, size, strength);
+}
+
+/** Thin rays of light, uneven in length, that also always face the camera. */
+export function flareSprite(color: number, size: number, strength = 1): THREE.Sprite {
+  flare ??= painted(128, 128, (c) => {
+    c.translate(64, 64);
+    for (let i = 0; i < 12; i++) {
+      const length = [62, 34, 48, 28][i % 4]!;
+      const fade = c.createLinearGradient(0, 0, length, 0);
+      fade.addColorStop(0, 'rgb(255 255 255 / 0.9)');
+      fade.addColorStop(1, 'rgb(255 255 255 / 0)');
+      c.fillStyle = fade;
+      c.beginPath();
+      c.moveTo(0, -3.2);
+      c.lineTo(length, 0);
+      c.lineTo(0, 3.2);
+      c.fill();
+      c.rotate((Math.PI * 2) / 12);
+    }
+  });
+  return lightSprite(flare, color, size, strength);
+}
+
+function lightSprite(map: THREE.Texture, color: number, size: number, strength: number): THREE.Sprite {
   const material = new THREE.SpriteMaterial({
-    map: halo, color, opacity: strength, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    map, color, opacity: strength, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
   });
   const sprite = new THREE.Sprite(material);
   sprite.scale.setScalar(size);
   return sprite;
 }
 
-/** The halo is shared between games, so it must outlive any one of them. */
-export const isShared = (texture: THREE.Texture | null | undefined) => texture === halo;
+/** These are shared between games, so they must outlive any one of them. */
+export const isShared = (texture: THREE.Texture | null | undefined) => texture === halo || texture === flare;
 
 /** A tapered tube along z. `front` is the radius at the end facing forward (-z). */
 export const tube = (back: number, front: number, length: number, z = 0, sides = 8) =>

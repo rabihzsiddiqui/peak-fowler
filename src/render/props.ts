@@ -3,7 +3,7 @@ import type { SpellId } from '../sim/arsenal';
 import type { Pickup, Player } from '../sim/game';
 import { carryHunter, ease, pathOf, Shine, swell } from './change';
 import type { Figure, Motion } from './figure';
-import { BONE, carved, glowSprite, GOLD, LEATHER, SKIN, SPELL_COLOURS, STONE, tube } from './palette';
+import { BONE, carved, glowSprite, GOLD, LEATHER, magicColour, SKIN, SPELL_COLOURS, STONE, tube } from './palette';
 
 function place<T extends THREE.Object3D>(mesh: T, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): T {
   mesh.position.set(x, y, z);
@@ -131,7 +131,7 @@ export class Rival implements Figure {
       wing.rotation.y = (i ? 1 : -1) * stroke;
     });
     const magic = this.focus as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-    magic.material.color.set(SPELL_COLOURS[p.spell]);
-    magic.scale.setScalar((0.6 + p.charge * 1.2 + Math.sin(time * 20) * 0.08) * Math.max(0.01, walk));
+    magicColour(p, magic.material.color);
+    magic.scale.setScalar((0.6 + p.charge * 1.2 + (p.over >= 1 ? 1.1 : 0) + Math.sin(time * 20) * 0.08) * Math.max(0.01, walk));
   }
 }

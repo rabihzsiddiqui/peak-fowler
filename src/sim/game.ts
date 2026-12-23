@@ -1,5 +1,5 @@
 import {
-  RAY, HUNTERS, EMBER, MINE, OWN_SPELL_BONUS, BOLT, RAM, SPELL_ORDER, SPELLS, type HunterId, type SpellId,
+  BOLT, BURN, EMBER, HUNTERS, MINE, OVERCHARGE, OWN_SPELL_BONUS, RAM, RAY, SPELL_ORDER, SPELLS, type HunterId, type SpellId,
 } from './arsenal';
 import { fitsAt, firstSolidHit, moveBody, segmentVsSphere, type Body } from './collision';
 import type { Room } from './room';
@@ -57,6 +57,14 @@ export const IDLE: Command = {
   moveX: 0, moveY: 0, yaw: 0, pitch: 0, jump: false, fire: false, form: false, select: null, cycle: 0,
 };
 
+/** Fire that keeps hurting after a blast. */
+export interface Burn {
+  by: number;
+  left: number;
+  /** Seconds until it next hurts. */
+  next: number;
+}
+
 export interface Player extends Body {
   id: number; // index in game.players
   name: string;
@@ -76,6 +84,9 @@ export interface Player extends Body {
   yaw: number;
   pitch: number;
   charge: number; // 0 to 1
+  /** How close Kestrel's fully charged Bolt is to overcharging, from 0 to 1. At 1 it is ready. */
+  over: number;
+  burn: Burn | null;
   cooldown: number;
   ramTime: number;
   ramCooldown: number;
@@ -100,6 +111,12 @@ export interface Shot {
   life: number;
   damage: number;
   size: number;
+  /** Reach of the blast, for Ember. */
+  radius: number;
+  /** Seconds of burning it sets off. */
+  burn: number;
+  /** Whether it is an overcharged Bolt. */
+  over: boolean;
 }
 
 export interface Mine {
@@ -113,6 +130,7 @@ export interface Target {
   pos: Vec3;
   health: number;
   respawn: number;
+  burn: Burn | null;
 }
 
 export interface Pickup {
@@ -124,10 +142,15 @@ export interface Pickup {
 /** `by` is the player who caused the event. */
 export type GameEvent =
   | { type: 'jump' | 'land' | 'form' | 'switch' | 'pickup' | 'mine' | 'ram' | 'pad' | 'spawn'; by: number }
-  | { type: 'fire'; by: number; spell: SpellId; charge: number }
+  | { type: 'fire'; by: number; spell: SpellId; charge: number; over: boolean }
+  /** A hunter's own spell has reached its strongest charge. */
+  | { type: 'charged'; by: number; spell: SpellId }
   | { type: 'ray'; by: number; from: Vec3; to: Vec3 }
-  | { type: 'blast'; by: number; pos: Vec3; radius: number }
+  | { type: 'blast'; by: number; pos: Vec3; radius: number; burning: boolean }
   | { type: 'impact'; by: number; pos: Vec3 }
+  /** An overcharged Bolt has struck something. */
+  | { type: 'burst'; by: number; pos: Vec3 }
+  | { type: 'burn'; by: number; pos: Vec3; victim?: number }
   | { type: 'hit'; by: number; pos: Vec3; victim?: number }
   | { type: 'destroyed'; by: number; pos: Vec3; victim?: number };
 
@@ -152,7 +175,7 @@ function createPlayer(id: number, name: string, hunter: HunterId): Player {
     pos: vec(), vel: vec(), height: STAND_HEIGHT, grounded: true,
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
-    yaw: 0, pitch: 0, charge: 0, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], fireHeld: false, fireQueued: false,
+    yaw: 0, pitch: 0, charge: 0, over: 0, burn: null, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], fireHeld: false, fireQueued: false,
     jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0,
   };
 }
@@ -163,7 +186,7 @@ export function createGame(room: Room, entrants: { name: string; hunter: HunterI
     players: entrants.map((e, i) => createPlayer(i, e.name, e.hunter)),
     shots: [],
     mines: [],
-    targets: room.targets.map((pos) => ({ pos: { ...pos }, health: TARGET_HEALTH, respawn: 0 })),
+    targets: room.targets.map((pos) => ({ pos: { ...pos }, health: TARGET_HEALTH, respawn: 0, burn: null })),
     pickups: room.pickups.map((p) => ({ kind: p.kind, pos: { ...p.pos }, respawn: 0 })),
     nextId: 1,
     destroyed: 0,
@@ -202,6 +225,7 @@ export function stepGame(game: Game, commands: Command[]): void {
   }
   stepShots(game);
   stepMines(game);
+  stepBurns(game);
   for (const p of game.players) {
     if (p.health <= 0) {
       p.respawn -= TICK;
@@ -249,7 +273,7 @@ function switchForm(game: Game, p: Player, cmd: Command): void {
   p.inForm = !p.inForm;
   p.fireQueued = false;
   p.height = p.inForm ? HUNTERS[p.hunter].form.height : STAND_HEIGHT;
-  p.charge = 0;
+  p.charge = p.over = 0;
   p.ramTime = 0;
   game.events.push({ type: 'form', by: p.id });
 }
@@ -267,7 +291,7 @@ function switchSpell(game: Game, p: Player, cmd: Command): void {
 
 function equip(game: Game, p: Player, spell: SpellId): void {
   p.spell = spell;
-  p.charge = 0;
+  p.charge = p.over = 0;
   p.fireQueued = false;
   p.cooldown = Math.max(p.cooldown, 0.15);
   game.events.push({ type: 'switch', by: p.id });
@@ -329,16 +353,19 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
 function useSpell(game: Game, p: Player, cmd: Command): void {
   p.cooldown = Math.max(0, p.cooldown - TICK);
   const ready = p.cooldown < 1e-6;
+  const spell = p.spell;
+  const own = spell === HUNTERS[p.hunter].spell;
 
-  // Bolt casts on each press, then charges for as long as the press lasts. Letting go casts the charge.
-  // The other spells keep casting while held.
-  let charge = 0;
-  if (p.spell === 'bolt') {
+  // Spells that charge cast on each press, then charge for as long as the press lasts. Letting go casts the charge.
+  // The others keep casting while held. Anyone can charge Bolt, but only Tusk can charge Ember.
+  let charge = 0, over = false;
+  if (spell === 'bolt' || (spell === 'ember' && own)) {
     if (cmd.fire && !p.fireHeld) p.fireQueued = true;
-    if (cmd.fire && !p.fireQueued && ready) p.charge = Math.min(1, p.charge + TICK / BOLT.chargeTime);
+    if (cmd.fire && !p.fireQueued && ready) build(game, p, own);
     if (!cmd.fire) {
       if (p.charge >= MIN_CHARGE) charge = p.charge;
-      p.charge = 0;
+      over = p.over >= 1;
+      p.charge = p.over = 0;
     }
     if (!ready || !(p.fireQueued || charge)) return;
     p.fireQueued = false;
@@ -346,26 +373,31 @@ function useSpell(game: Game, p: Player, cmd: Command): void {
     return;
   }
 
-  const spell = p.spell;
-  const own = spell === HUNTERS[p.hunter].spell;
   const bonus = own ? OWN_SPELL_BONUS : 1;
   const damage = SPELLS[spell].damage;
   p.cooldown = SPELLS[spell].interval;
   p.shots++;
   p.shield = 0;
-  game.events.push({ type: 'fire', by: p.id, spell, charge });
+  game.events.push({ type: 'fire', by: p.id, spell, charge, over });
 
   const eye = eyeOf(p);
   const dir = lookDirection(p.yaw, p.pitch);
-  const push = (kind: Shot['kind'], speed: number, lift: number, life: number, dmg: number, size: number) =>
+  const push = (kind: Shot['kind'], speed: number, lift: number, life: number, dmg: number, size: number, radius = 0, burn = 0) =>
     game.shots.push({
-      id: game.nextId++, owner: p.id, kind, pos: eye, life, damage: dmg * bonus, size,
+      id: game.nextId++, owner: p.id, kind, pos: eye, life, damage: dmg * bonus, size, radius, burn, over,
       vel: { x: dir.x * speed, y: dir.y * speed + lift, z: dir.z * speed },
     });
   if (spell === 'bolt') {
-    push('bolt', BOLT.speed, 0, BOLT.life, damage + (BOLT.chargedDamage - damage) * charge, BOLT.chargedSize * charge);
+    push(
+      'bolt', BOLT.speed, 0, BOLT.life,
+      over ? OVERCHARGE.damage : between(damage, BOLT.chargedDamage, charge), over ? OVERCHARGE.size : BOLT.chargedSize * charge,
+    );
   } else if (spell === 'ember') {
-    push('ember', EMBER.speed, EMBER.lift, EMBER.life, damage, 0.12);
+    push(
+      'ember', EMBER.speed, EMBER.lift, EMBER.life,
+      between(damage, EMBER.chargedDamage, charge), between(EMBER.size, EMBER.chargedSize, charge),
+      between(EMBER.radius, EMBER.chargedRadius, charge), BURN.time * charge,
+    );
   } else {
     fireRay(game, p, eye, dir, damage * bonus);
   }
@@ -374,6 +406,22 @@ function useSpell(game: Game, p: Player, cmd: Command): void {
     p.ammo[spell] = (p.ammo[spell] ?? 0) - 1;
     if (!carries(p, spell)) equip(game, p, HUNTERS[p.hunter].spell);
   }
+}
+
+const between = (from: number, to: number, amount: number) => from + (to - from) * amount;
+
+/** Builds up the charge of a held spell. Kestrel's Bolt goes on past a full charge until it overcharges. */
+function build(game: Game, p: Player, own: boolean): void {
+  const before = p.charge, bolt = p.spell === 'bolt';
+  p.charge = Math.min(1, before + TICK / (bolt ? BOLT : EMBER).chargeTime);
+  if (!own) return;
+  let peaked = before < 1 && p.charge >= 1;
+  if (bolt) {
+    const wasOver = p.over;
+    if (before >= 1) p.over = Math.min(1, wasOver + TICK / OVERCHARGE.time);
+    peaked = wasOver < 1 && p.over >= 1;
+  }
+  if (peaked) game.events.push({ type: 'charged', by: p.id, spell: p.spell });
 }
 
 function fireRay(game: Game, p: Player, from: Vec3, dir: Vec3, damage: number): void {
@@ -434,13 +482,14 @@ function stepShots(game: Game): void {
     const hit = trace(game, shot.owner, from, to, shot.size);
     if (hit) {
       if (shot.kind === 'ember') {
-        if (blast(game, shot.owner, hit.pos, EMBER.radius, shot.damage)) game.players[shot.owner]!.hits++;
+        if (blast(game, shot.owner, hit.pos, shot.radius, shot.damage, EMBER.selfDamage, shot.burn)) game.players[shot.owner]!.hits++;
       } else if (hit.victim) {
         game.players[shot.owner]!.hits++;
         hurt(game, shot.owner, hit.victim, shot.damage, hit.pos);
       } else {
         game.events.push({ type: 'impact', by: shot.owner, pos: hit.pos });
       }
+      if (shot.over) game.events.push({ type: 'burst', by: shot.owner, pos: hit.pos });
       return false;
     }
     shot.pos = to;
@@ -459,6 +508,22 @@ function stepMines(game: Game): void {
     return false;
   });
   for (const mine of ready) blast(game, mine.owner, mine.pos, MINE.radius, MINE.damage);
+}
+
+/** Fire hurts at set moments rather than all the time, so each one can be seen and heard. */
+function stepBurns(game: Game): void {
+  for (const victim of victims(game)) {
+    const body = victim.player ?? victim.target!;
+    const { burn } = body;
+    if (!burn) continue;
+    burn.left -= TICK;
+    burn.next -= TICK;
+    if (burn.next < 1e-6) {
+      burn.next += BURN.interval;
+      hurt(game, burn.by, victim, BURN.damage, victim.spheres[0]!.pos, 'burn');
+    }
+    if (burn.left < 1e-6) body.burn = null;
+  }
 }
 
 function stepPickups(game: Game): void {
@@ -499,8 +564,8 @@ interface Victim {
   target?: Target;
 }
 
-/** Everything a player can damage: living opponents and practice targets. */
-function victims(game: Game, owner: number): Victim[] {
+/** Everything that can be damaged by `owner`: living opponents and practice targets. Without one, every player counts. */
+function victims(game: Game, owner?: number): Victim[] {
   const list: Victim[] = [];
   for (const player of game.players) {
     if (player.id !== owner && player.health > 0) list.push({ key: `p${player.id}`, spheres: bodySpheres(player), player });
@@ -533,21 +598,27 @@ function trace(game: Game, owner: number, from: Vec3, to: Vec3, size: number): {
   return { pos, victim };
 }
 
-/** Damages victims in range, weaker towards the edge, and pushes players. Returns whether it damaged anyone. */
-function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: number): boolean {
-  game.events.push({ type: 'blast', by: owner, pos, radius });
-  // Players do not hurt themselves, so mines and embers double as a way to climb.
+/**
+ * Damages victims in range, weaker towards the edge, and pushes players. `self` is the share of it that the owner takes,
+ * and `burn` how long everyone hurt goes on burning. Returns whether it damaged anyone else.
+ */
+function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: number, self = 0, burn = 0): boolean {
+  game.events.push({ type: 'blast', by: owner, pos, radius, burning: burn > 0 });
+  // Mines never hurt their owner, so they double as a way to climb. Embers do too, at a price.
   for (const p of game.players) if (p.health > 0) pushAway(game, p, pos, radius);
 
   let hit = false;
-  for (const victim of victims(game, owner)) {
+  for (const victim of victims(game, self ? undefined : owner)) {
+    const mine = victim.player?.id === owner;
     const gaps = victim.spheres
       .filter((s) => canReach(game, s.pos, pos))
       .map((s) => Math.max(0, distance(pos, s.pos) - s.radius));
     const gap = Math.min(Infinity, ...gaps);
     if (gap >= radius) continue;
-    hit = true;
-    hurt(game, owner, victim, damage * (1 - 0.6 * (gap / radius)), victim.spheres[0]!.pos);
+    if (!mine) hit = true;
+    const body = victim.player ?? victim.target!;
+    if (burn && !victim.player?.shield) body.burn = { by: owner, left: burn, next: BURN.interval };
+    hurt(game, owner, victim, damage * (mine ? self : 1) * (1 - 0.6 * (gap / radius)), victim.spheres[0]!.pos);
   }
   return hit;
 }
@@ -571,7 +642,7 @@ function canReach(game: Game, from: Vec3, blastPos: Vec3): boolean {
   return t === null || (1 - t) * distance(from, blastPos) < 0.15;
 }
 
-function hurt(game: Game, by: number, victim: Victim, damage: number, pos: Vec3): void {
+function hurt(game: Game, by: number, victim: Victim, damage: number, pos: Vec3, kind: 'hit' | 'burn' = 'hit'): void {
   const { player, target } = victim;
   if (player) {
     if (player.shield > 0) return;
@@ -581,16 +652,19 @@ function hurt(game: Game, by: number, victim: Victim, damage: number, pos: Vec3)
       player.health = 0;
       player.respawn = RESPAWN_SECONDS;
       player.deaths++;
-      game.players[by]!.kills++;
+      player.burn = null;
+      // Nobody scores for defeating themselves.
+      if (by !== player.id) game.players[by]!.kills++;
     }
-    game.events.push({ type: down ? 'destroyed' : 'hit', by, pos, victim: player.id });
+    game.events.push({ type: down ? 'destroyed' : kind, by, pos, victim: player.id });
   } else if (target) {
     target.health -= damage;
     const down = target.health <= 0;
     if (down) {
       target.respawn = TARGET_RESPAWN;
+      target.burn = null;
       game.destroyed++;
     }
-    game.events.push({ type: down ? 'destroyed' : 'hit', by, pos });
+    game.events.push({ type: down ? 'destroyed' : kind, by, pos });
   }
 }
