@@ -174,10 +174,11 @@ export class Hand {
 
 /**
  * How a heavy hand differs from the slender one. The first three are its size against the slender hand's. `fat` is how
- * many times as thick the thumb and fingers then grow around their bones, and `reach` how long they stay against the
- * palm. `wrist` is flesh added there, in metres, and `claw` the thickness of the claws.
+ * many times as thick each finger then grows around its bones, and `thumb` the same at its root, its knuckle, past the
+ * knuckle and its end. `reach` is how long the digits stay against the palm, and `claw` the thickness of the claws.
+ * `wrist` is flesh added there, in metres, starting `from` this far along the palm.
  */
-export const BROAD = { across: 1.22, deep: 1.3, long: 0.97, fat: [1.4, 1.22, 1.2, 1.22, 1.28], reach: 0.88, claw: 0.7, wrist: 0.009, relief: 0.6 };
+export const BROAD = { across: 1.22, deep: 1.3, long: 0.97, thumb: [0.7, 1.08, 1.6, 1.5], fat: [1.22, 1.2, 1.22, 1.28], reach: 0.88, claw: 0.7, wrist: 0.009, from: -0.06, relief: 0.6 };
 
 /**
  * The same hand built heavy. The palm widens along with the fingers and the bones move with it, so thick fingers
@@ -224,11 +225,11 @@ function broaden({ bones, skin }: HandModel): Pick<HandModel, 'bones' | 'skin'> 
       out.subVectors(p, from);
       const ahead = out.dot(along);
       out.addScaledVector(along, -ahead);
-      swell.addScaledVector(out, share * (BROAD.fat[Math.floor((bone - 1) / 3)]! - 1));
+      swell.addScaledVector(out, share * (fatness(bone, ahead / wide[bone]!.length!) - 1));
       swell.addScaledVector(drawn[bone]!, share).addScaledVector(along, share * Math.max(0, ahead) * (BROAD.reach - 1));
     }
     p.add(swell);
-    const wrist = BROAD.wrist * THREE.MathUtils.smoothstep(p.z, -0.072, 0.004) / Math.max(0.001, Math.hypot(p.x, p.y + 0.002));
+    const wrist = BROAD.wrist * THREE.MathUtils.smoothstep(p.z, BROAD.from, 0.004) / Math.max(0.001, Math.hypot(p.x, p.y + 0.002));
     p.set(p.x * (1 + wrist), p.y + (p.y + 0.002) * wrist, p.z);
     position.setXYZ(i, p.x, p.y, p.z);
     n.toArray(normals, i * 3);
@@ -240,6 +241,12 @@ function broaden({ bones, skin }: HandModel): Pick<HandModel, 'bones' | 'skin'> 
     length: b.length === undefined ? undefined : b.length * BROAD.reach,
   }));
   return { bones: bonesDrawn, skin: heavy };
+}
+
+/** How many times as thick a digit is, this far along one of its bones. The thumb changes smoothly from its root to its end. */
+function fatness(bone: number, along: number): number {
+  if (bone > 3) return BROAD.fat[Math.floor((bone - 4) / 3)]!;
+  return THREE.MathUtils.lerp(BROAD.thumb[bone - 1]!, BROAD.thumb[bone]!, THREE.MathUtils.smoothstep(along, 0, bone === 2 ? 0.55 : 1));
 }
 
 /** A claw that wraps the end of a finger and hooks down towards the palm. */
