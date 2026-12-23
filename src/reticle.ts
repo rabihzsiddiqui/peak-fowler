@@ -60,11 +60,14 @@ function approach<T extends object>(from: T, to: T, amount: number): void {
   }
 }
 
-function ringPath({ ring, triangle }: Shape): string {
+/** Kestrel's ring is round. Tusk's is cut with eight flat sides. */
+function ringPath({ ring, triangle }: Shape, cut: boolean): string {
   const points = Array.from({ length: POINTS }, (_, i) => {
     const angle = (i / POINTS) * Math.PI * 2 - Math.PI / 2;
     const fromSide = (((i / POINTS) * 3) % 1) * ((Math.PI * 2) / 3) - Math.PI / 3;
-    const radius = ring * (1 - triangle + (triangle * 0.5) / Math.cos(fromSide));
+    const fromFlat = ((((i / POINTS) * 8 + 0.5) % 1) - 0.5) * (Math.PI / 4);
+    const round = cut ? 0.95 / Math.cos(fromFlat) : 1;
+    const radius = ring * (round * (1 - triangle) + (triangle * 0.5) / Math.cos(fromSide));
     return `${n(Math.cos(angle) * radius)} ${n(Math.sin(angle) * radius)}`;
   });
   return `M${points.join('L')}Z`;
@@ -78,6 +81,12 @@ function linePath({ length, width }: Line): string {
   const half = length / 2;
   const bow = length * 0.14;
   return `M${n(-half)} 0Q0 ${n(bow + width)} ${n(half)} 0Q0 ${n(bow - width)} ${n(-half)} 0Z`;
+}
+
+/** Tusk's lines are chips of stone: straight, blunt and thicker. */
+function chipPath({ length, width }: Line): string {
+  const half = length / 2, thick = width * 0.85;
+  return `M${n(-half)} ${n(-thick)}L${n(half)} ${n(-thick)} ${n(half - thick * 1.6)} ${n(thick)} ${n(thick * 1.6 - half)} ${n(thick)}Z`;
 }
 
 export class Reticle {
@@ -101,6 +110,7 @@ export class Reticle {
 
   update(p: Player, hit: boolean, focal: number, dt: number): void {
     this.time += dt;
+    const heavy = p.hunter === 'tusk';
     const goal = shapeOf(p, focal);
     const shape = (this.shape ??= goal);
     approach(shape, goal, 1 - Math.exp(-dt * 13));
@@ -108,14 +118,14 @@ export class Reticle {
     this.root.classList.toggle('hit', hit);
     this.root.classList.toggle('over', p.over >= 1);
     this.root.style.setProperty('--spell', magicColour(p, this.color).getStyle());
-    for (const ring of this.rings) ring.setAttribute('d', ringPath(shape));
+    for (const ring of this.rings) ring.setAttribute('d', ringPath(shape, heavy));
     this.gems.setAttribute('d', gemsPath(shape));
     this.dot.setAttribute('r', n(shape.dot));
     this.lines.forEach((path, i) => {
       const line = shape.line[i]!;
       // Bolt's lines drift a little. Ember's stay put, since they mark distances.
       const drift = p.spell === 'bolt' && !this.still.matches ? Math.sin(this.time * 2.4 + i * 2.1) * 0.8 : 0;
-      path.setAttribute('d', linePath(line));
+      path.setAttribute('d', heavy ? chipPath(line) : linePath(line));
       path.setAttribute('transform', `rotate(${n(line.angle - 90)}) translate(0 ${n(line.distance + drift)})`);
       path.style.opacity = n(shape.lines);
     });

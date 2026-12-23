@@ -47,7 +47,7 @@ function newGame(): void {
   controls.yaw = game.players[0]!.yaw;
   controls.pitch = 0;
   view.load(game);
-  hud.clear();
+  hud.clear(settings.hunter);
   showMenu(game);
 }
 

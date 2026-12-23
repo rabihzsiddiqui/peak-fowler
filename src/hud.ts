@@ -1,14 +1,16 @@
 import { element, $ } from './dom';
 import { LifeBar } from './lifeBar';
 import { Reticle } from './reticle';
+import type { HunterId } from './sim/arsenal';
 import { MAX_HEALTH, ranking, type Game } from './sim/game';
 import { SpellWheel } from './spellWheel';
 
 /** Everything drawn over the game while playing. */
 export class Hud {
   private reticle = new Reticle($('crosshair'));
-  private life = new LifeBar($('health'));
-  private spells = new SpellWheel($('spells'));
+  private life!: LifeBar;
+  private spells!: SpellWheel;
+  private hunter?: HunterId;
   private hitFlash = 0;
   private hurtFlash = 0;
   private attacker = 0;
@@ -71,7 +73,13 @@ export class Hud {
     ['score-you', 'score-yours', 'clock', 'score-theirs', 'score-rival'].forEach((id, i) => ($(id).textContent = String(texts[i])));
   }
 
-  clear(): void {
+  /** Starts afresh for a new game, in the style of your hunter. */
+  clear(hunter: HunterId): void {
+    if (this.hunter !== hunter) {
+      this.hunter = document.body.dataset.hunter = hunter;
+      this.life = new LifeBar($('health'), hunter);
+      this.spells = new SpellWheel($('spells'), hunter);
+    }
     this.hitFlash = this.hurtFlash = this.attacker = this.slowTimer = 0;
     this.life.reset();
     $('feed').replaceChildren();

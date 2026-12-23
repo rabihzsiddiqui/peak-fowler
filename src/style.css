@@ -166,6 +166,86 @@ body {
   }
 }
 
+/* Tusk's: stone like his mantle, bronze, and his ember. */
+[data-hunter='tusk'] #hud {
+  --display: Grenze, Georgia, serif;
+}
+
+[data-hunter='tusk'] :is(#score b, #spells strong, #message strong) {
+  font-weight: 700;
+}
+
+.stone {
+  fill: #67707f;
+  stroke: #15171f;
+  stroke-width: 1.4;
+}
+
+.lit {
+  fill: #b3c0cc;
+}
+
+.dim {
+  fill: #434a59;
+}
+
+.bronze {
+  fill: url(#bronze);
+  stroke: #24130a;
+  stroke-width: 1.2;
+}
+
+.rivet {
+  fill: #ffdc9c;
+  stroke: #3d2210;
+  stroke-width: 0.8;
+}
+
+.tusk {
+  fill: url(#ivory);
+  stroke: #33230f;
+  stroke-width: 1.2;
+}
+
+.grain {
+  fill: none;
+  stroke: #7a5f3a;
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.groove {
+  fill: #2a150a;
+}
+
+[data-hunter='tusk'] #health .fill {
+  fill: #c8431a;
+}
+
+[data-hunter='tusk'] #health .shine {
+  fill: #ffb070;
+}
+
+[data-hunter='tusk'] #health .gem {
+  fill: #f0691c;
+}
+
+[data-hunter='tusk'] #health .facet {
+  fill: #ffd890;
+}
+
+[data-hunter='tusk'] #health.low .gem {
+  fill: #7c1f1a;
+}
+
+[data-hunter='tusk'] #health.burning .shine {
+  fill: #fff0b0;
+}
+
+[data-hunter='tusk'] #score #clock {
+  color: #ffc07a;
+}
+
 #score {
   position: absolute;
   top: calc(6px + var(--top) + var(--arch) * 0.155);
@@ -265,6 +345,11 @@ body {
   height: 220px;
   margin: -110px;
   opacity: 0;
+}
+
+[data-hunter='tusk'] #hurt-from .blade,
+[data-hunter='kestrel'] #hurt-from .chip {
+  display: none;
 }
 
 #hurt-from path {
@@ -467,6 +552,65 @@ body {
 
 #spells.in-form strong {
   color: var(--pale);
+}
+
+[data-hunter='tusk'] #spells {
+  .strap {
+    fill: #26305f;
+    stroke: #b98a45;
+    stroke-width: 1.5;
+  }
+
+  .ring {
+    stroke-width: 3.5;
+  }
+
+  .well {
+    fill: #15131a;
+  }
+
+  .tab {
+    fill: #2b170b;
+    stroke: #b98a45;
+  }
+
+  .current .stone {
+    fill: #a8773a;
+  }
+
+  .current .lit {
+    fill: #f2c987;
+  }
+
+  .current .well {
+    fill: color-mix(in srgb, var(--spell) 32%, #120c0c);
+  }
+
+  .pointer {
+    fill: url(#ivory);
+    stroke: #33230f;
+  }
+
+  .beast .plate {
+    fill: #1f110a;
+    stroke: #3d2210;
+  }
+
+  .beast {
+    color: #d9a25a;
+  }
+
+  &.in-form .beast {
+    color: white;
+  }
+
+  &.in-form .beast .plate {
+    fill: #b8431a;
+  }
+
+  div {
+    margin-left: 22px;
+  }
 }
 
 /* Touch controls */
