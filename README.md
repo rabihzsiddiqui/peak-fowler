@@ -52,7 +52,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. E
     - `props.ts` has the pickups and the jump pads.
     - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
-- `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, struck glass and echo, each to a set loudness.
+- `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
 - `tools/bake-bird.mjs` builds her bird, feather by feather. It needs no source files.
 - `tools/bake-tusk.mjs` builds Tusk from the same source files. `clay.mjs` is the sculpting kit, `sculpt-boar.mjs` the boar, `tusk-parts.mjs` their fur, horn and metal, and `mesh.mjs` what all the body tools share.
