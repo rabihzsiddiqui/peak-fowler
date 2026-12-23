@@ -20,6 +20,8 @@ export interface Pad {
 export interface Room {
   solids: Solid[];
   spawns: { pos: Vec3; yaw: number }[];
+  /** A high place in the moonlight where the menu shows your hunter. */
+  stage: Vec3;
   targets: Vec3[];
   pickups: { kind: SpellId | 'health'; pos: Vec3 }[];
   pads: Pad[];
@@ -61,6 +63,7 @@ export const testRoom: Room = {
     box(3, 3, -14, 5, 4, -12.5, 'crate'),
   ],
   spawns: [{ pos: { x: 0, y: 0, z: 13 }, yaw: 0 }],
+  stage: { x: 0, y: 1.8, z: 0 },
   pads: [],
   targets: [
     { x: -5, y: 1.4, z: 2 },
@@ -128,6 +131,7 @@ export const arena: Room = {
     box(-9, 0, 11, -7, 2, 14, 'crate'),
     box(7, 0, -14, 9, 2, -11, 'crate'),
   ],
+  stage: { x: 2.5, y: 3.2, z: 2.5 },
   spawns: [
     { pos: { x: 17, y: 0, z: 17 }, yaw: Math.PI / 4 },
     { pos: { x: -17, y: 0, z: -17 }, yaw: (-3 * Math.PI) / 4 },

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HUNTERS } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
-import { bodySpheres, EYE_HEIGHT, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
+import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { CastingArm } from './arm';
 import { advance, newChange, animalShows, hunterShows, type Change } from './change';
@@ -28,6 +28,9 @@ const FORM_CAMERA_DISTANCE = 4.2;
 const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
 const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its true path
 const SHADOW_REACH = 26;
+const PORTRAIT_FOV = 34;
+const PORTRAIT_DISTANCE = 3.9;
+const PORTRAIT_TURN = 0.35; // a little to one side, in radians
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
@@ -73,6 +76,9 @@ export class View {
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3 }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
 
+  /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
+  showcase = false;
+  private posing = false; // whether the last frame was drawn that way
   private outside = false; // whether your own hunter is in view
   private formBlend = 0; // 0 in first person, 1 behind the animal form
   private stride = 0;
@@ -197,7 +203,11 @@ export class View {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = this.armCamera.aspect = width / height;
     // Upright phones would otherwise see a very narrow slice of the arena.
-    this.camera.fov = width < height ? 85 : VERTICAL_FOV;
+    this.camera.fov = this.posing ? PORTRAIT_FOV : width < height ? 85 : VERTICAL_FOV;
+    // The menu covers the left side, or the bottom of an upright screen.
+    if (!this.posing) this.camera.clearViewOffset();
+    else if (width < height) this.camera.setViewOffset(width, height, 0, height * 0.2, width, height);
+    else this.camera.setViewOffset(width, height, -width * 0.2, 0, width, height);
     this.camera.updateProjectionMatrix();
     this.armCamera.updateProjectionMatrix();
   }
@@ -270,12 +280,19 @@ export class View {
   /** Draws the game `alpha` of the way from the previous tick's positions to the latest ones. */
   render(game: Game, previous: Vec3[], alpha: number, yaw: number, pitch: number, dt: number, playing: boolean): void {
     if (playing) this.adaptResolution(dt);
-    const step = playing ? dt : 0;
+    const step = playing || this.showcase ? dt : 0;
     this.time += step;
+    if (this.posing !== this.showcase) {
+      this.posing = this.showcase;
+      this.avatars[0]!.change.amount = 0;
+      this.formBlend = 0;
+      this.resize();
+    }
     const at = game.players.map((p, i) => new THREE.Vector3().copy(previous[i]!).lerp(new THREE.Vector3().copy(p.pos), alpha));
     const you = game.players[0]!;
     this.placeCamera(game, at[0]!, yaw, pitch, step);
-    game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
+    if (this.showcase) this.pose(game, you, step);
+    else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
     game.targets.forEach((target, i) => {
       this.targets[i]!.visible = target.health > 0;
@@ -325,6 +342,27 @@ export class View {
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
+  }
+
+  /** Has your hunter arrive in the menu by changing out of their animal form. */
+  introduce(): void {
+    this.posing = this.showcase = true;
+    this.avatars[0]!.change.amount = 1;
+    this.resize();
+  }
+
+  /** Stands your hunter on the room's stage, facing the moon and a camera that leaves room for the menu. */
+  private pose(game: Game, you: Player, dt: number): void {
+    const pos = game.room.stage;
+    const height = STAND_HEIGHT * 0.54;
+    // From knee height, so they stand tall against the walls and the sky.
+    this.camera.position.set(pos.x, pos.y + 0.45, pos.z - PORTRAIT_DISTANCE);
+    this.camera.lookAt(pos.x, pos.y + height, pos.z);
+    this.camera.updateMatrixWorld();
+    this.outside = true;
+    for (const { hunter, form, shield } of this.avatars) hunter.group.visible = form.group.visible = shield.visible = false;
+    const still: Player = { ...you, pos, vel: vec(), health: MAX_HEALTH, inForm: false, grounded: true, charge: 0, spell: HUNTERS[you.hunter].spell };
+    this.updateAvatar(game, still, new THREE.Vector3().copy(pos), PORTRAIT_TURN, 0, dt);
   }
 
   /** First person as a hunter, swinging out behind the body as an animal, and rising above it when defeated. */

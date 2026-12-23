@@ -3,6 +3,9 @@ import { aimSlowdown } from './input/aimHelp';
 import { Controls } from './input/controls';
 import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
+import { $ } from './dom';
+import { Hud } from './hud';
+import { inProgress, setupChoices, setupPages, showMenu } from './menu';
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
 import { View } from './render/view';
@@ -11,7 +14,6 @@ import { Bot } from './sim/bots';
 import { createGame, IDLE, stepGame, TICK, type Game } from './sim/game';
 import { arena, testRoom } from './sim/room';
 import type { Vec3 } from './sim/vec';
-import { $, Hud, setupChoices, showMenu } from './ui';
 
 const RIVALS = ['Shrike', 'Merlin', 'Rook'];
 const RESULT_DELAY = 1.5; // seconds to take in the final blow before the results
@@ -105,9 +107,11 @@ matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
   if (e.matches && touching) pause();
 });
 
-setupChoices(settings, () => {
+setupPages();
+setupChoices(settings, (key) => {
   saveSettings(settings);
   newGame();
+  if (key === 'hunter') view.introduce();
 });
 
 const sensitivity = $<HTMLInputElement>('sensitivity');
@@ -162,6 +166,8 @@ function frame(now: number): void {
     controls.touchSlowdown = settings.aimHelp && !game.players[0]!.inForm ? aimSlowdown(game, controls.yaw, controls.pitch) : 1;
     if (game.match?.over && (overFor += dt) > RESULT_DELAY) pause();
   }
+  // Between games the menu shows off your hunter. A paused game stays in sight.
+  view.showcase = !playing && !inProgress(game);
   view.render(game, previous, behind / TICK, controls.yaw, controls.pitch, dt, playing);
   $('crosshair').hidden = debugCamera.on;
   hud.update(game, controls.yaw, view.focalLength, view.fps, playing ? dt : 0);
