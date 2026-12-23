@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { EMBER, HUNTERS } from '../sim/arsenal';
+import { EMBER, HUNTERS, MINE } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { CastingArm } from './arm';
+import { Beam } from './beam';
+import { Blooms, seedTint } from './bloom';
 import { advance, newChange, animalShows, hunterShows, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import type { Figure } from './figure';
@@ -11,7 +13,7 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { carved, glowSprite, GOLD, HERO, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
+import { carved, glowSprite, GOLD, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
 import { growTogether } from './morph';
 import { isKept } from './stonework';
 import { buildPad, buildPickup } from './props';
@@ -21,11 +23,9 @@ import { Tusk } from './tusk';
 
 const VERTICAL_FOV = 68;
 const SHOT_POOL = 48;
-const SEED_POOL = 12;
 const RAY_POOL = 4;
 const PUFF_POOL = 24;
 const PUFF_TIME = 0.24;
-const RAY_TIME = 0.2;
 const FORM_SWITCH_TIME = 0.26;
 const FORM_CAMERA_DISTANCE = 4.2;
 const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
@@ -42,6 +42,10 @@ const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.
 const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
 const TAIL: Spray = { ...FLAME, spread: 0.2 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
+/** Light thrown back from where Ray strikes. */
+const GLINT: Spray = { color: SPELL_COLOURS.ray, spread: 0.05, speed: 4.5, life: 0.4, size: 0.12, weight: 2 };
+/** Motes that hang in the air after one of the bird's seeds bursts. */
+const STARDUST: Spray = { color: 0xffffff, spread: 0.3, speed: 6.5, life: 1.2, size: 0.13, weight: -0.7 };
 /** One big light that is gone in a moment. */
 const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5, weight: 0 };
 
@@ -82,8 +86,8 @@ export class View {
   private shots: ShotLook[] = [];
   private moon!: THREE.DirectionalLight;
   private scenery!: Scenery;
-  private seeds: THREE.Mesh[] = [];
-  private rays: { mesh: Glow; age: number }[] = [];
+  private blooms!: Blooms;
+  private rays: Beam[] = [];
   private puffs: { mesh: Glow; age: number }[] = [];
   /** Where each shot in the air left its caster's hand, and where it really started. */
   private flurry!: Flurry;
@@ -214,14 +218,15 @@ export class View {
 
     const ball = new THREE.SphereGeometry(0.06, 20, 14);
     const puff = new THREE.SphereGeometry(0.16, 28, 18);
-    const line = new THREE.CylinderGeometry(0.05, 0.007, 1, 10).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     this.shots = pool(SHOT_POOL, () => glow(ball)).map((core) => {
       const glow = add(glowSprite(0xffffff, 1));
       glow.visible = false;
       return { core, glow };
     });
-    this.seeds = pool(SEED_POOL, () => carved(new THREE.OctahedronGeometry(0.2, 0).scale(0.8, 1.3, 0.8), HERO.gem, { glow: 0.9 }));
-    this.rays = pool(RAY_POOL, () => glow(line)).map((mesh) => ({ mesh, age: Infinity }));
+    this.blooms = new Blooms();
+    add(this.blooms.group);
+    this.rays = Array.from({ length: RAY_POOL }, () => new Beam());
+    for (const ray of this.rays) add(ray.mesh);
     this.puffs = pool(PUFF_POOL, () => bubble(puff)).map((mesh) => ({ mesh, age: Infinity }));
     this.flurry = new Flurry();
     add(this.flurry.mesh);
@@ -281,7 +286,13 @@ export class View {
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
       if (e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) this.puff(e.pos, 1, 0xbfd2ff);
       if (e.type === 'destroyed') this.puff(e.pos, 6, e.victim === undefined ? GOLD : PLAYER_COLOURS[e.victim]!);
-      if (e.type === 'blast') this.puff(e.pos, e.radius / 0.24, SPELL_COLOURS.ember);
+      if (e.type === 'blast' && e.seed) {
+        const { deep, light } = seedTint(e.by);
+        this.blooms.burst(e.pos, e.radius, e.by);
+        this.sparks.spray(1, e.pos, { ...FLASH, color: light.getHex(), size: 3.2 });
+        this.sparks.spray(16, e.pos, { ...STARDUST, color: light.getHex() });
+        this.sparks.spray(14, e.pos, { ...STARDUST, color: deep.getHex(), size: 0.2 });
+      } else if (e.type === 'blast') this.puff(e.pos, e.radius / 0.24, SPELL_COLOURS.ember);
       if (e.type === 'blast' && e.burning) {
         this.sparks.spray(70, e.pos, FIREBALL);
         this.sparks.spray(1, e.pos, { ...FLASH, color: FIRE, size: 7 });
@@ -315,13 +326,10 @@ export class View {
   }
 
   private showRay(from: THREE.Vector3, to: Vec3): void {
-    const ray = this.rays.reduce((a, b) => (b.age > a.age ? b : a));
-    const end = new THREE.Vector3().copy(to);
-    ray.age = 0;
-    ray.mesh.material.color.set(SPELL_COLOURS.ray);
-    ray.mesh.position.copy(from);
-    ray.mesh.lookAt(end);
-    ray.mesh.scale.set(1, 1, from.distanceTo(end));
+    this.rays.reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to));
+    // Where the light lands, it scatters.
+    this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
+    this.sparks.spray(12, to, GLINT);
   }
 
   private puff(pos: Vec3, size: number, color: number): void {
@@ -361,13 +369,7 @@ export class View {
       item.position.y = 0.62 + Math.sin(this.time * 2.5 + i) * 0.05;
     });
     for (const pad of this.pads) pad.children[1]!.rotation.y = -this.time * 5;
-    this.seeds.forEach((mesh, i) => {
-      const seed = game.mines[i];
-      mesh.visible = !!seed;
-      if (!seed) return;
-      mesh.position.copy(seed.pos);
-      mesh.scale.setScalar(1 + 0.25 * Math.sin(20 / (seed.fuse + 0.3)));
-    });
+    this.blooms.update(step, game.mines, MINE.fuse);
     if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
     this.lastPos = at[0]!;
     this.arm.update(you, this.stride, this.camera.aspect, step);
@@ -381,11 +383,7 @@ export class View {
     this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
-    for (const ray of this.rays) {
-      ray.age += step;
-      ray.mesh.visible = ray.age < RAY_TIME;
-      ray.mesh.material.opacity = 1 - ray.age / RAY_TIME;
-    }
+    for (const ray of this.rays) ray.update(step);
     for (const puff of this.puffs) {
       puff.age += step;
       puff.mesh.visible = puff.age < PUFF_TIME;

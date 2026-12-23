@@ -3,6 +3,9 @@ import type { SpellId } from '../sim/arsenal';
 import type { Pickup } from '../sim/game';
 import { carved, glowSprite, GOLD, LEATHER, SPELL_COLOURS, STONE } from './palette';
 
+/** Ray's yellow, deep enough to stay yellow under the moon. */
+const SUN = 0xffc400;
+
 function place<T extends THREE.Object3D>(mesh: T, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): T {
   mesh.position.set(x, y, z);
   mesh.rotation.set(rx, ry, rz);
@@ -19,6 +22,21 @@ export function buildPickup(kind: Pickup['kind']): THREE.Group {
       place(carved(new THREE.CylinderGeometry(0.02, 0.03, 0.16, 5), LEATHER), 0, 0.26, 0, 0, 0, 0.2),
       place(carved(new THREE.OctahedronGeometry(0.11, 0).scale(1.2, 0.2, 0.6), 0x3d5a3c), 0.12, 0.3, 0, 0, 0, 0.3),
     );
+  } else if (kind === 'ray') {
+    // A little sun, so that its outline is nothing like Bolt's crystal.
+    item.add(carved(new THREE.IcosahedronGeometry(0.14, 1), SUN, { glow: 0.75, roughness: 0.4 }));
+    // Its rays point out through the corners of a twenty-sided solid, so it looks the same from every side.
+    const corners = new THREE.IcosahedronGeometry(1, 0).attributes.position!, up = new THREE.Vector3(0, 1, 0);
+    const ways: THREE.Vector3[] = [];
+    for (let i = 0; i < corners.count; i++) {
+      const way = new THREE.Vector3().fromBufferAttribute(corners, i);
+      if (!ways.some((other) => other.distanceTo(way) < 0.01)) ways.push(way);
+    }
+    for (const way of ways) {
+      const ray = carved(new THREE.ConeGeometry(0.035, 0.2, 5).translate(0, 0.24, 0), SUN, { glow: 0.6, roughness: 0.4 });
+      ray.quaternion.setFromUnitVectors(up, way);
+      item.add(ray);
+    }
   } else {
     item.add(carved(new THREE.OctahedronGeometry(0.24, 0).scale(0.8, 1.35, 0.8), SPELL_COLOURS[kind as SpellId], { glow: 0.7, roughness: 0.2 }));
   }

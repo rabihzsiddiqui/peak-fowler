@@ -340,10 +340,25 @@ const SOUNDS = [
     [air(0.6, 'band', slide(300, 1100), 0.9, swell(0.12, 0.42)), 1.3],
     ...[0, 0.11, 0.21, 0.3].map((at) => [thud(0.13, 130, 66, 0.02), 0.6, at]),
     [crackle(0.6, 30, 500, 2200, 0.007, 1), 0.45]), 0.3, 0.6)],
-  // A seed pressed into the ground.
-  ['mine', 2, -47, () => echo(mix(0.45,
-    [struck(0.3, [[610, 0.12, 1], [1380, 0.09, 0.5], [2500, 0.16, 0.25]], 0.002), 0.4],
-    [thud(0.1, 170, 80, 0.02), 0.7]), 0.4, 0.5)],
+  // The bird's seed: a breath of magic let go, which starts to wind itself up.
+  ['mine', 2, -45, () => echo(mix(0.7,
+    [thud(0.14, between(140, 155), 70, 0.03), 0.5],
+    [air(0.22, 'band', slide(1500, 500), 1, swell(0.02, 0.2)), 0.7],
+    [air(0.6, 'band', slide(420, between(1700, 2000)), 2.4, (t) => (t / 0.45) ** 2 * swell(0.45, 0.14)(t) * (0.6 + 0.4 * Math.sin(t * t * 190))), 1.1],
+    [surge(0.6, slide(98, 196), 6, (t) => swell(0.42, 0.16)(t)), 0.35]), 0.45, 0.7, 0.4)],
+  // The seed bursting open: a push of air, a chord of rough magic that swells and sinks, and light swirling away.
+  ['bloom', 3, -38, () => {
+    const root = between(0.97, 1.03), whirl = (t) => 0.55 + 0.45 * Math.sin(2 * Math.PI * (15 * t - 5 * t * t));
+    return echo(mix(1.6,
+      [air(0.03, 'band', () => 1500, 0.7, swell(0.0008, 0.03)), 0.9],
+      [thud(0.6, 175 * root, 44, 0.05), 1.1],
+      [surge(0.5, tear(760 * root, 98, 0.35), 7, swell(0.004, 0.55)), 0.75],
+      ...[147, 220, 294, 440].map((pitch, i) => [surge(1.3, slide(pitch * root * 1.5, pitch * root), 5, swell(0.05 + i * 0.03, 1.2 - i * 0.12)), 0.42 - i * 0.07, 0.015]),
+      [air(1.1, 'band', slide(700, 3600), 1.8, (t) => swell(0.09, 1.3)(t) * whirl(t)), 2],
+      [air(1.2, 'band', slide(5200, 2600), 1.2, (t) => swell(0.14, 1.4)(t) * whirl(t + 0.03)), 1],
+      // The ring of the gold Bolt's recording, higher and softer, because it is the same hunter's magic.
+      [grain(0.25, 1.4, 1.22 * root, swell(0.03, 1.8)), 2.2]), 0.7, 1.6, 0.6);
+  }],
 ];
 
 for (const [name, takes, target, recipe] of SOUNDS) {

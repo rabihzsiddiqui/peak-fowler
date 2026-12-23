@@ -121,7 +121,7 @@ export class Sound {
           if (e.victim === 0) this.loudness = 1;
           this.play('takedown');
           break;
-        case 'blast': this.play(e.burning ? 'blast-burning' : 'blast'); break;
+        case 'blast': this.play(e.seed ? 'bloom' : e.burning ? 'blast-burning' : 'blast'); break;
         case 'pad': this.play('pad'); break;
         case 'jump': if (yours) this.play('jump', weight); break;
         case 'land': if (yours) this.play('land', weight); break;

@@ -146,7 +146,8 @@ export type GameEvent =
   /** A hunter's own spell has reached its strongest charge. */
   | { type: 'charged'; by: number; spell: SpellId }
   | { type: 'ray'; by: number; from: Vec3; to: Vec3 }
-  | { type: 'blast'; by: number; pos: Vec3; radius: number; burning: boolean }
+  /** `seed` is one of the bird's going off, not an Ember. */
+  | { type: 'blast'; by: number; pos: Vec3; radius: number; burning: boolean; seed: boolean }
   | { type: 'impact'; by: number; pos: Vec3 }
   /** An overcharged Bolt has struck something. */
   | { type: 'burst'; by: number; pos: Vec3 }
@@ -507,7 +508,7 @@ function stepMines(game: Game): void {
     ready.push(mine);
     return false;
   });
-  for (const mine of ready) blast(game, mine.owner, mine.pos, MINE.radius, MINE.damage);
+  for (const mine of ready) blast(game, mine.owner, mine.pos, MINE.radius, MINE.damage, 0, 0, true);
 }
 
 /** Fire hurts at set moments rather than all the time, so each one can be seen and heard. */
@@ -602,8 +603,8 @@ function trace(game: Game, owner: number, from: Vec3, to: Vec3, size: number): {
  * Damages victims in range, weaker towards the edge, and pushes players. `self` is the share of it that the owner takes,
  * and `burn` how long everyone hurt goes on burning. Returns whether it damaged anyone else.
  */
-function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: number, self = 0, burn = 0): boolean {
-  game.events.push({ type: 'blast', by: owner, pos, radius, burning: burn > 0 });
+function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: number, self = 0, burn = 0, seed = false): boolean {
+  game.events.push({ type: 'blast', by: owner, pos, radius, burning: burn > 0, seed });
   // Mines never hurt their owner, so they double as a way to climb. Embers do too, at a price.
   for (const p of game.players) if (p.health > 0) pushAway(game, p, pos, radius);
 
