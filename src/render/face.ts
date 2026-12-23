@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Body } from './body';
-import { css, HERO, painted, surface } from './palette';
+import { css, HERO, painted, rehue, surface } from './palette';
 
 // Her face paint and eyes. Pictures are drawn as seen from the front and laid flat onto the head.
 
@@ -21,7 +21,7 @@ function project(geometry: THREE.BufferGeometry, place: (x: number, y: number, z
  * Skin with make-up. Units are those of tools/sculpt-face.mjs, about a millimetre, from the point between the
  * eyes, but with y pointing down. The eyelid lines match the ones there.
  */
-function faceTexture(): THREE.Texture {
+function faceTexture(cloth?: number): THREE.Texture {
   return painted(1024, 1024, (c) => {
     c.fillStyle = css(HERO.skin);
     c.fillRect(0, 0, 1024, 1024);
@@ -61,8 +61,8 @@ function faceTexture(): THREE.Texture {
       c.strokeStyle = 'rgb(30 24 62 / 0.75)';
       c.lineWidth = 1.2;
       c.stroke(new Path2D('M50 6.4 Q56 1.8 57.8 -2'));
-      // Slim blue brows, thickest at the inner end.
-      c.fillStyle = '#2f5ba8';
+      // Slim brows the colour of her hair, thickest at the inner end.
+      c.fillStyle = css(rehue(new THREE.Color(0x2f5ba8), cloth).getHex());
       c.fill(new Path2D('M17 -13.2 Q19 -16.8 24 -18.4 Q36 -21.8 59 -21 Q42 -19 31.5 -15.8 Q23.5 -13.8 17 -13.2 Z'));
       c.restore();
     }
@@ -115,12 +115,12 @@ function eyeTexture(): THREE.Texture {
   });
 }
 
-export function wearFace(body: Body): void {
+export function wearFace(body: Body, cloth?: number): void {
   const { head, eyes } = body.size;
   const shape = body.geometry('head');
   // The back of her head takes its colour from the plain lower edge, so the face does not show there too.
   project(shape, (x, y, z) => [0.5 - x / (HALF * 2), z > 0 ? 0.01 : 0.5 + (y - head.eyes) / (HALF * 2)]);
-  const skin = surface(0xffffff, { map: faceTexture(), roughness: 0.62, rim: 0.4 });
+  const skin = surface(0xffffff, { map: faceTexture(cloth), roughness: 0.62, rim: 0.4 });
   // Hair shades the whole face, so give it a little light of its own to stay readable.
   skin.emissive.set(0xffffff);
   skin.emissiveMap = skin.map;

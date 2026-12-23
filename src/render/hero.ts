@@ -9,7 +9,7 @@ import { openHand, type Figure, type Motion } from './figure';
 import { buildHair } from './hair';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
-import { dyes, glowSprite, HERO, magicColour, shaded, SPELL_COLOURS, surface } from './palette';
+import { dyes, glowSprite, HERO, magicColour, rehue, shaded, SPELL_COLOURS, surface } from './palette';
 import { grid, type Limb } from './shape';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
@@ -41,15 +41,15 @@ export class Hero implements Figure {
   private hold = 0;
   private shine: Shine;
 
-  /** Opponents wear her clothes in their own colour. */
+  /** Opponents have her hair and clothes in their own colour. */
   constructor(cloth?: number) {
     this.group.add(this.figure);
     shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));
-    wearFace(this.body);
+    wearFace(this.body, cloth);
     this.outfit = dress(this.body, dyes(cloth));
 
     const { head } = this.body.size;
-    const hair = buildHair();
+    const hair = buildHair(cloth);
     hair.position.set(0, head.eyes, (head.front + head.back) / 2);
     this.body.anchor('head').add(hair);
     // A head a little larger than life, as in an animated film.
@@ -58,7 +58,7 @@ export class Hero implements Figure {
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic);
     for (const arm of this.arms) this.addJewellery(arm);
-    this.shine = new Shine(this.figure, 0x3f6dff);
+    this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
   }
 
   /** What she wears on each hand: a bangle, with chains over the back of the hand to a gem and on to a ring. */

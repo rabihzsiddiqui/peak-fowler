@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { HunterId } from '../sim/arsenal';
-import { HERO, surface } from './palette';
+import { HERO, rehue, surface } from './palette';
 import { strand } from './shape';
 
 const COUNT = 72;
@@ -41,7 +41,8 @@ export class Flurry {
     this.update(0);
   }
 
-  burst(from: THREE.Vector3, hunter: HunterId, velocity: THREE.Vector3): void {
+  /** `cloth` is an opponent's colour, for their feathers. */
+  burst(from: THREE.Vector3, hunter: HunterId, velocity: THREE.Vector3, cloth?: number): void {
     const feathers = hunter === 'kestrel';
     const amount = feathers ? 22 : 24;
     for (let i = 0; i < amount; i++) {
@@ -64,7 +65,7 @@ export class Flurry {
       mote.size = feathers ? 0.09 + Math.random() * 0.07 : 0.04 + Math.random() * 0.06;
       mote.weight = feathers ? 1.6 : 12;
       const palette = COLOURS[hunter];
-      this.mesh.setColorAt(at, new THREE.Color(palette[i % palette.length]!));
+      this.mesh.setColorAt(at, rehue(new THREE.Color(palette[i % palette.length]!), feathers ? cloth : undefined));
     }
     this.mesh.instanceColor!.needsUpdate = true;
   }

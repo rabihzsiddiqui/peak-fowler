@@ -43,7 +43,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot. E
 - `src/glyphs.ts` holds the icons, and `src/style.css` the look of everything outside the 3D scene.
 - `src/render` draws the game with Three.js.
     - `hero.ts` moves the main character. Bodies and bones load in `body.ts` and arms are posed in `limbs.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
-    - `bird.ts` has her bird form, which flies in the open and runs with its wings tucked in where space is tight, and `palette.ts` the colours they share. Opposing birds wear their player colour.
+    - `bird.ts` has her bird form, which flies in the open and runs with its wings tucked in where space is tight, and `palette.ts` the colours they share. Opposing Kestrels and their birds have every blue turned into their player colour.
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. Opponents wear his design in their own colours.
     - `change.ts` has the move between hunter and animal, which tumbles the way they are going, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears.

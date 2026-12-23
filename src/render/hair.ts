@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { HERO, painted, shaded, surface } from './palette';
+import { HERO, painted, rehue, shaded, surface } from './palette';
 import { grid } from './shape';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -12,9 +12,8 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const PIXEL = 0.000714;
 const TOP = 203;
 
-const DARK = new THREE.Color(HERO.hair).multiplyScalar(0.42);
-const MAIN = new THREE.Color(HERO.hair).lerp(new THREE.Color(HERO.hairLight), 0.35);
-const BRIGHT = new THREE.Color(HERO.hairLight);
+// Set by buildHair for the head it is working on.
+const DARK = new THREE.Color(), MAIN = new THREE.Color(), BRIGHT = new THREE.Color();
 
 /** A smooth line through points given from the highest down: height, value. */
 function along(points: [number, number][]): (y: number) => number {
@@ -201,8 +200,12 @@ function strandTextures(): [THREE.Texture, THREE.Texture] {
 }
 
 /** The main character's angular bob: a V between the brows, long points beside the chin, shorter at the nape, spikes behind. */
-export function buildHair(): THREE.Mesh {
+export function buildHair(cloth?: number): THREE.Mesh {
   seed = 0;
+  const base = rehue(new THREE.Color(HERO.hair), cloth);
+  BRIGHT.copy(rehue(new THREE.Color(HERO.hairLight), cloth));
+  DARK.copy(base).multiplyScalar(0.42);
+  MAIN.copy(base).lerp(BRIGHT, 0.35);
   const parts: THREE.BufferGeometry[] = [];
   // A dark layer next to the head, which shows only between the locks.
   const START = 1.25;
