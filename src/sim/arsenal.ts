@@ -55,7 +55,7 @@ export interface Hunter {
 export const HUNTERS: Record<HunterId, Hunter> = {
   kestrel: {
     name: 'Kestrel',
-    summary: 'Fast. Casts Bolt, and can overcharge it until it turns gold. Turns into a blue bird that skims the ground, jumps three times and drops bursting seeds.',
+    summary: 'Fast. Casts Bolt, and can overcharge it to gold. Turns into a bird that jumps three times and drops bursting seeds.',
     spell: 'bolt',
     speed: 8.5,
     form: { name: 'Bird', height: 0.7, speed: 13, accel: 32, jumps: 3, attack: 'mine' },
