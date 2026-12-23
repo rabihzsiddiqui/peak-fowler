@@ -99,7 +99,7 @@ const HEAVY: Gesture = {
   wrist: [0.78, 0],
   roll: 0.15,
   offset: [0, -0.03, 0],
-  digits: [finger(0.2, 0.3, 0.3, -0.36, 0.3), finger(0.08, 0.62, 0.42, 0.2), finger(0.08, 0.66, 0.42, 0.04), finger(0.12, 0.7, 0.42, -0.13), finger(0.18, 0.7, 0.42, -0.3)],
+  digits: [finger(0.2, 0.5, 0.75, -0.36, 0.3), finger(0.08, 0.62, 0.42, 0.2), finger(0.08, 0.66, 0.42, 0.04), finger(0.12, 0.7, 0.42, -0.13), finger(0.18, 0.7, 0.42, -0.3)],
   focus: [-0.03, -0.05, -0.085],
   glow: 0.034,
   behind: 0.1,
@@ -111,10 +111,16 @@ const HEAVY_CHARGED: Gesture = {
   ...HEAVY,
   wrist: [0.98, 0],
   roll: 0.2,
-  digits: [finger(0.1, 0.12, 0.15, -0.26, 0.2), finger(0, 0.2, 0.2, 0.22), finger(-0.03, 0.18, 0.2, 0.04), finger(0.02, 0.22, 0.2, -0.14), finger(0.08, 0.28, 0.25, -0.32)],
+  digits: [finger(0.1, 0.35, 0.7, -0.26, 0.2), finger(0, 0.2, 0.2, 0.22), finger(-0.03, 0.18, 0.2, 0.04), finger(0.02, 0.22, 0.2, -0.14), finger(0.08, 0.28, 0.25, -0.32)],
   glow: 0.05,
   behind: 0.12,
   cast: { tilt: 0.12, push: 0.07, open: 0.3 },
+};
+
+/** Tusk's Ember, with the end of his thumb curled in over the flame. */
+const HEAVY_CUP: Gesture = {
+  ...GESTURES.ember,
+  digits: [finger(0.1, 0.4, 0.7, -0.1), ...GESTURES.ember.digits.slice(1)] as Gesture['digits'],
 };
 
 /** Tusk's Ray: turned back up, with the thick thumb held low so that the pointing finger stands clear. */
@@ -123,7 +129,7 @@ const HEAVY_POINT: Gesture = {
   arm: [0.36, 0.24],
   wrist: [0.12, 0],
   roll: 0.05,
-  digits: [finger(0.5, 0.35, 0.4, -0.3, 0.2), finger(-0.04, 0.08, 0.06, 0.04), finger(0.95, 1.2, 0.6, 0.02), finger(1.05, 1.25, 0.6, -0.04), finger(1.1, 1.25, 0.6, -0.1)],
+  digits: [finger(0.5, 0.5, 0.7, -0.3, 0.2), finger(-0.04, 0.08, 0.06, 0.04), finger(0.95, 1.2, 0.6, 0.02), finger(1.05, 1.25, 0.6, -0.04), finger(1.1, 1.25, 0.6, -0.1)],
 };
 
 /**
@@ -132,7 +138,7 @@ const HEAVY_POINT: Gesture = {
  */
 const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place: Record<SpellId, [number, number, number]>; gestures: Record<SpellId, Gesture>; charged: Gesture }> = {
   kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0, 0, 0], ember: [0, 0, 0], ray: [0, 0, 0] }, gestures: GESTURES, charged: CHARGED },
-  tusk: { size: 1.14, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] }, gestures: { ...GESTURES, bolt: HEAVY, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
+  tusk: { size: 1.14, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
 /** Sparks that circle the magic. An overcharge doubles them. */
