@@ -1,7 +1,7 @@
 // Builds the spell and movement sounds: node tools/bake-sounds.mjs
 // Each one is layered from filtered noise, rough tones, struck stone, and a short echo, because bare tones sound like beeps.
 // The four recordings (bolt-overcharge, bolt-release, ember-charged, takedown) are not made here.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const RATE = 32000;
 const OUT = new URL('../src/assets/sounds/', import.meta.url);
@@ -127,6 +127,29 @@ function gather(rise, hold) {
   return out;
 }
 
+/** Hits hard for `first` seconds, then leaves a tail at `rest` of that strength, so that quick shots stay apart. */
+const blow = (first, tail, rest) => (t) => (1 - rest) * swell(0.0015, first)(t) + rest * swell(0.0015, tail)(t);
+
+/** Falls from a to b fast and then slowly, as something shooting away does. `bend` below 1 falls faster at first. */
+const tear = (a, b, bend) => (u) => a * (b / a) ** (Math.min(1, u) ** bend);
+
+/** Pushes a sound against its limit, which thickens it and holds its body up behind the first hit. */
+function drive(sound, amount) {
+  const top = sound.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+  return sound.map((v) => Math.tanh((v / top) * amount * 2.2));
+}
+
+/** A piece of Rabih's recording of the gold Bolt, from `start` seconds in, played at another speed. */
+function grain(start, seconds, speed, shape) {
+  const file = readFileSync(new URL('bolt-release.wav', OUT)), rate = file.readUInt32LE(24);
+  const at = file.indexOf('data') + 8, step = (rate / RATE) * speed;
+  return make(seconds, (t) => {
+    const x = start * rate + t * RATE * step, i = Math.floor(x), f = x - i;
+    if (at + i * 2 + 3 >= file.length) return 0;
+    return ((file.readInt16LE(at + i * 2) * (1 - f) + file.readInt16LE(at + i * 2 + 2) * f) / 32768) * shape(t);
+  });
+}
+
 /** Scattered pops, like burning wood, falling grit or splintering glass. */
 function crackle(seconds, count, low, high, fade, spread = 1.7) {
   const out = silence(seconds);
@@ -208,20 +231,23 @@ function save(name, sound, target) {
 
 /** Name, how many takes, loudness to the ear, and the recipe. Sounds heard often get more takes. */
 const SOUNDS = [
-  // Bolt: raw force shoved out of the palm. A punch of air, a voice that drops, and a push you feel.
-  ['bolt', 4, -44, () => echo(mix(0.45,
-    [air(0.02, 'band', () => 1500, 0.8, swell(0.0008, 0.02)), 0.9],
-    [air(0.2, 'band', slide(between(1900, 2300), 260), 1.3, swell(0.004, 0.2)), 1],
-    [surge(0.22, slide(between(330, 370), 95), 5, swell(0.004, 0.22)), 0.55],
-    [thud(0.2, 230, 70, 0.025), 0.6]), 0.35, 0.5, 0.35)],
-  // The full charge let go: the same voice, much bigger, with a roar that rolls away.
-  ['bolt-full', 2, -37, () => echo(mix(1.3,
-    [air(0.035, 'band', () => 1300, 0.8, swell(0.0008, 0.035)), 1.2],
-    [air(0.6, 'band', slide(2800, 190), 1.1, swell(0.006, 0.65)), 1.1],
-    [surge(0.7, slide(between(300, 320), 52), 7, swell(0.006, 0.7)), 0.8],
-    [surge(0.5, slide(620, 120), 4, swell(0.012, 0.35)), 0.25],
-    [thud(0.7, 170, 40, 0.06), 0.9],
-    [flame(1.1, slide(1300, 170), swell(0.05, 1.3), 18), 1.1]), 0.5, 1.2, 0.35)],
+  // Bolt: a blast of raw magic. A crack as it leaves the palm, a kick in the chest, the bolt tearing away,
+  // and under it the grain of the gold Bolt's recording, so that they are plainly the same spell.
+  ['bolt', 5, -40.5, () => echo(drive(mix(0.7,
+    [air(0.014, 'high', () => 1300, 0.7, swell(0.0004, 0.014)), 1.2],
+    [thud(0.26, between(200, 225), 60, 0.03), 0.95],
+    [surge(0.34, tear(between(850, 1000), between(105, 120), 0.35), 8, blow(0.18, 0.42, 0.25)), 1.1],
+    [air(0.5, 'band', tear(5000, 750, 0.45), 0.8, blow(0.18, 0.6, 0.22)), 1.5],
+    [grain(between(0.05, 0.09), 0.5, between(0.78, 0.86), blow(0.2, 0.6, 0.25)), 3.6]), 0.9), 0.3, 0.6, 0.5)],
+  // The full charge let go: the same blast with far more behind it, and a roar that rolls away.
+  ['bolt-full', 2, -35.5, () => echo(drive(mix(1.7,
+    [air(0.025, 'high', () => 1200, 0.7, swell(0.0004, 0.025)), 1.4],
+    [thud(0.8, 210, 42, 0.05), 1.3],
+    [thud(0.4, 95, 38, 0.06), 0.7, 0.07],
+    [surge(0.9, tear(900, 55, 0.3), 9, swell(0.003, 1)), 0.8],
+    [air(1, 'band', tear(5600, 420, 0.45), 0.8, swell(0.003, 1.1)), 1.4],
+    [grain(0.04, 1.2, 0.72, swell(0.006, 1.4)), 3.8],
+    [flame(1.5, slide(2200, 220), swell(0.05, 1.7), 20), 1.1]), 1.5), 0.55, 1.5, 0.45)],
   // Bolt gathering in the palm: 0.9 s of rising, then a second that repeats while it is held.
   ['bolt-charge', 1, -35, () => gather(0.9, 1)],
   // Lightning: a crack, a tear through the air and a roll of thunder.
