@@ -234,9 +234,9 @@ export class Tusk implements Figure {
         lerp(lerp(0.4 + speed * 0.5, 0.12, raise), 0.25, busy),
         down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : side > 0 ? this.pose : HAND_POSES.idle,
       );
-      // The stone over each shoulder makes room for the arm.
-      const lifted = Math.max(raise * 0.35, up, down * 0.4);
-      bone(`mantle_${side > 0 ? 'r' : 'l'}`).quaternion.copy(turn(0, 0, side * (lifted * 0.55 + breath * 0.012)));
+      // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
+      const ahead = raise * (1 - busy), lifted = Math.max(ahead * 0.18, up, down * 0.4);
+      bone(`mantle_${side > 0 ? 'r' : 'l'}`).quaternion.copy(turn(ahead * 0.28, 0, side * (lifted * 0.55 + breath * 0.012)));
     }
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
     if (this.pose.palm > 0.5) this.focus.position.multiplyScalar(1.35);
