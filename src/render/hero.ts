@@ -9,7 +9,7 @@ import { openHand, type Figure, type Motion } from './figure';
 import { buildHair } from './hair';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
-import { glowSprite, HERO, magicColour, shaded, SPELL_COLOURS, surface } from './palette';
+import { dyes, glowSprite, HERO, magicColour, shaded, SPELL_COLOURS, surface } from './palette';
 import { grid, type Limb } from './shape';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
@@ -24,6 +24,8 @@ const HAND_POSES: Record<SpellId | 'charged' | 'idle' | 'wing', HandPose> = {
 
 const { lerp } = THREE.MathUtils;
 const HEAD = 1.2;
+/** Jewellery is too thin to cast a shadow that shows. */
+const fine = (mesh: THREE.Mesh) => Object.assign(mesh, { receiveShadow: true });
 
 export class Hero implements Figure {
   readonly group = new THREE.Group();
@@ -39,11 +41,12 @@ export class Hero implements Figure {
   private hold = 0;
   private shine: Shine;
 
-  constructor() {
+  /** Opponents wear her clothes in their own colour. */
+  constructor(cloth?: number) {
     this.group.add(this.figure);
     shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));
     wearFace(this.body);
-    this.outfit = dress(this.body);
+    this.outfit = dress(this.body, dyes(cloth));
 
     const { head } = this.body.size;
     const hair = buildHair();
@@ -63,7 +66,7 @@ export class Hero implements Figure {
     const s = arm.side > 0 ? 'r' : 'l';
     const rest = (name: string) => this.body.rest.get(`${name}_${s}`)!;
     const gold = surface(HERO.gold, { metalness: 0.9, roughness: 0.28 });
-    const band = (radius: number, thick: number, tall: number) => shaded(new THREE.Mesh(
+    const band = (radius: number, thick: number, tall: number) => fine(new THREE.Mesh(
       grid(32, 8, (u, v, out) => {
         const a = u * Math.PI * 2, b = v * Math.PI * 2;
         const r = radius + Math.cos(b) * thick;
@@ -87,9 +90,9 @@ export class Hero implements Figure {
     const { along, across, back } = arm;
     const on = (forward: number, aside: number, out: number) => wrist.clone().addScaledVector(along, forward).addScaledVector(across, aside).addScaledVector(back, out);
     const hand = this.body.anchor(`hand_${s}`);
-    const gem = shaded(new THREE.Mesh(new THREE.OctahedronGeometry(1), surface(HERO.gem, { roughness: 0.12, rim: 0.6 })));
+    const gem = fine(new THREE.Mesh(new THREE.OctahedronGeometry(1), surface(HERO.gem, { roughness: 0.12, rim: 0.6 })));
     gem.scale.set(0.006, 0.0095, 0.003);
-    const rim = shaded(new THREE.Mesh(new THREE.TorusGeometry(1, 0.13, 6, 4), gold));
+    const rim = fine(new THREE.Mesh(new THREE.TorusGeometry(1, 0.13, 6, 4), gold));
     rim.scale.set(0.0068, 0.0106, 0.004);
     const setting = new THREE.Group();
     setting.add(gem, rim);
@@ -103,7 +106,7 @@ export class Hero implements Figure {
         [on(-0.012, w * 0.019, 0.013), on(0.012, w * 0.011, 0.018), on(0.034, w * 0.001, 0.0175)],
         [on(0.05, w * 0.001, 0.0172), on(lerp(0.05, reach, 0.5), side / 2 + w * 0.004, 0.0165), on(reach + 0.012, side + w * 0.006, 0.0085)],
       ];
-      for (const path of chains) hand.add(shaded(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 12, 0.0008, 5), gold)));
+      for (const path of chains) hand.add(fine(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 12, 0.0008, 5), gold)));
     }
   }
 
@@ -112,7 +115,7 @@ export class Hero implements Figure {
     this.raised = 1;
   }
 
-  update(p: Player, { time, dt, stride, drift, pitch, change }: Motion): void {
+  update(p: Player, { time, dt, stride, drift, pitch, change, billow }: Motion): void {
     // Turning into the bird: a dip with the arms gathered, then they sweep out and up, and beat down once.
     // Heading forwards it is a leap: one knee drives up, her chest lifts and her arms open early.
     // Coming out of the bird's dive she tucks up for the flip and opens again to land.
@@ -177,7 +180,7 @@ export class Hero implements Figure {
     }
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
 
-    this.outfit.drape.follow(this.arms.map((arm) => arm.swing));
+    if (billow) this.outfit.drape.follow(this.arms.map((arm) => arm.swing));
     const path = pathOf('kestrel', change);
     const bob = p.grounded ? Math.abs(Math.sin(step)) * 0.035 * speed - 0.004 * still : 0;
     carryHunter(this.figure, 'kestrel', path, -speed * 0.12 * forward * (1 - glide), bob * (1 - glide));
@@ -189,9 +192,9 @@ export class Hero implements Figure {
     for (const cloth of this.outfit.cape) {
       cloth.unfolded = ease(amount, lerp(lerp(0.12, 0.05, leap), 0.3, dive), lerp(lerp(0.42, 0.32, leap), 0.56, dive));
       cloth.sweep = beat * spread;
-      cloth.update(time, drift);
+      if (billow) cloth.update(time, drift);
     }
-    for (const cloth of this.outfit.skirt) cloth.update(time, drift, limbs);
+    if (billow) for (const cloth of this.outfit.skirt) cloth.update(time, drift, limbs);
   }
 
   /** Where her thighs and calves are, measured from her hips, so that the skirt can lie over them. */

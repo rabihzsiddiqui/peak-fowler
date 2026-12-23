@@ -37,7 +37,9 @@ function newGame(): void {
   const you = { name: 'You', hunter: settings.hunter };
   const count = settings.opponents === 'none' ? 0 : Number(settings.opponents);
   const other = CHOICES.hunter.filter((h) => h !== settings.hunter);
-  const rivals = RIVALS.slice(0, count).map((name, i) => ({ name, hunter: i % 2 ? settings.hunter : other[0]! }));
+  // Tusk faces only Kestrels. Kestrel meets both hunters once there is more than one opponent.
+  const mixed = settings.hunter === 'kestrel';
+  const rivals = RIVALS.slice(0, count).map((name, i) => ({ name, hunter: mixed && i % 2 ? settings.hunter : other[0]! }));
   game = createGame(count ? ARENAS[settings.arena] : testRoom, [you, ...rivals], count > 0);
   bots = rivals.map((_, i) => new Bot(game, i + 1, settings.skill, 1 + Math.floor(Math.random() * 1e9)));
   previous = game.players.map((p) => ({ ...p.pos }));

@@ -16,6 +16,8 @@ export interface Motion {
   change: Change;
   /** Free space around an animal, for the parts that reach further than its body. */
   space: Space;
+  /** Whether loose cloth is worth moving this frame. It rests while out of view, and moves every other frame far away. */
+  billow: boolean;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */

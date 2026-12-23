@@ -4,7 +4,6 @@ import type { Player } from '../sim/game';
 
 export const GOLD = 0xb98a45;
 export const LEATHER = 0x4a3230;
-export const BONE = 0xd8cfc0;
 export const STONE = 0x6d6f80;
 
 export const SPELL_COLOURS: Record<SpellId, number> = { bolt: 0x5fa8ff, ember: 0xff7a35, ray: 0xc9b6ff };
@@ -29,6 +28,21 @@ export const HERO = {
   gold: 0xc79a55,
   gem: 0x2f6bff,
 };
+export interface Dyes {
+  blue: number;
+  navy: number;
+  violet: number;
+  /** Where the cape's tails lighten. */
+  bright: number;
+}
+
+/** The dyes in Kestrel's clothes: her own blues, or the same range of shades around an opponent's colour. */
+export function dyes(cloth?: number): Dyes {
+  if (cloth === undefined) return { blue: HERO.blue, navy: HERO.navy, violet: HERO.violet, bright: 0x7a3bd0 };
+  const shade = (hue: number, saturation: number, lightness: number) => new THREE.Color(cloth).offsetHSL(hue, saturation, lightness).getHex();
+  return { blue: shade(0, 0.12, 0), navy: shade(0, 0.05, -0.17), violet: shade(-0.03, 0.1, -0.08), bright: shade(0.02, 0.1, 0.06) };
+}
+
 /** Tusk's colours that are not stored in his model. */
 export const BRUTE = { skin: 0x88624a, gold: 0xc08a3a, ember: 0xff7a2a };
 export const SKIN: Record<HunterId, number> = { kestrel: HERO.skin, tusk: BRUTE.skin };
@@ -170,9 +184,6 @@ function lightSprite(map: THREE.Texture, color: number, size: number, strength: 
 /** These are shared between games, so they must outlive any one of them. */
 export const isShared = (texture: THREE.Texture | null | undefined) => texture === halo || texture === flare;
 
-/** A tapered tube along z. `front` is the radius at the end facing forward (-z). */
-export const tube = (back: number, front: number, length: number, z = 0, sides = 8) =>
-  new THREE.CylinderGeometry(front, back, length, sides).rotateX(-Math.PI / 2).translate(0, 0, z);
 
 export const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 

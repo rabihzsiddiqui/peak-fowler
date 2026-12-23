@@ -12,7 +12,7 @@ import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, HERO, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
-import { buildPad, buildPickup, Rival } from './props';
+import { buildPad, buildPickup } from './props';
 import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
 import { Sparks, type Spray } from './sparks';
 import { Tusk } from './tusk';
@@ -90,6 +90,8 @@ export class View {
   /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
   showcase = false;
   private posing = false; // whether the last frame was drawn that way
+  private frustum = new THREE.Frustum();
+  private frame = 0;
   private outside = false; // whether your own hunter is in view
   private formBlend = 0; // 0 in first person, 1 behind the animal form
   private stride = 0;
@@ -185,9 +187,10 @@ export class View {
       const shield = add(glow(new THREE.SphereGeometry(1.1, 24, 16)));
       shield.material.color.set(0x7f9bff);
       shield.material.opacity = 0.16;
-      // Opposing Kestrels keep a simple stand-in figure until they get their own design.
       const cloth = PLAYER_COLOURS[i]!;
-      const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : i === 0 ? [new Hero(), new Bird()] : [new Rival(cloth), new Bird(cloth)];
+      // You play as Kestrel in her own blues.
+      const hers = i === 0 ? undefined : cloth;
+      const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : [new Hero(hers), new Bird(hers)];
       add(hunter.group);
       add(form.group);
       return { hunter, form, shield, stride: 0, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
@@ -332,6 +335,7 @@ export class View {
     }
     const at = game.players.map((p, i) => new THREE.Vector3().copy(previous[i]!).lerp(new THREE.Vector3().copy(p.pos), alpha));
     const you = game.players[0]!;
+    this.frame++;
     this.placeCamera(game, at[0]!, yaw, pitch, step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
@@ -461,12 +465,17 @@ export class View {
       for (const { pos: middle } of bodySpheres(p)) this.sparks.spray(often(60, dt), middle, FLAME);
     }
 
+    this.frustum.setFromProjectionMatrix(VIEW.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    REACH.center.copy(pos).y += 0.9;
+    const near = this.camera.position.distanceTo(pos) < 12;
+    const billow = this.frustum.intersectsSphere(REACH) && (near || (this.frame + p.id) % 2 === 0);
+
     if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     for (const figure of [hunter, form]) {
       if (!figure.group.visible) continue;
       figure.group.position.copy(pos);
       figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space });
+      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow });
     }
     if (shield.visible) {
       const spheres = bodySpheres(p);
@@ -514,6 +523,9 @@ const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random()
 
 const UP = new THREE.Vector3(0, 1, 0);
 const TOP = new THREE.Vector3();
+const VIEW = new THREE.Matrix4();
+/** Everything a hunter's cape can reach. */
+const REACH = new THREE.Sphere(new THREE.Vector3(), 1.7);
 const WHITE = new THREE.Color(0xffffff);
 
 /** A dim night to reflect in gold and gems: blue all round, with a bright patch for the moon and a warm one opposite. */
