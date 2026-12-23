@@ -85,7 +85,7 @@ const bone = (name) => { const b = bones.find((x) => x.name === name); return { 
 Object.assign(bones[bone('head').index], { position: [0, 1.56, -0.05], end: [0, 1.8, -0.1] });
 Object.assign(bones[bone('neck_01').index], { position: [0, 1.46, 0], end: [0, 1.56, -0.05] });
 // The two halves of his collar lift out of the way of his arms.
-for (const [s, side] of [['l', -1], ['r', 1]]) bones.push({ name: `mantle_${s}`, parent: bone('spine_03').index, position: [side * 0.15, 1.6, 0], end: [side * 0.45, 1.54, 0] });
+for (const [s, side] of [['l', -1], ['r', 1]]) bones.push({ name: `mantle_${s}`, parent: bone('spine_03').index, position: [side * 0.15, 1.56, 0], end: [side * 0.45, 1.47, 0] });
 for (const b of bones) for (const k of ['position', 'end']) b[k] = b[k].map((x) => +x.toFixed(5));
 const only = (name, amount = 1) => new Map([[bone(name).index, amount]]);
 const between = (a, b, t) => new Map([[bone(a).index, 1 - t], [bone(b).index, t]]);
@@ -121,7 +121,7 @@ const head = press(0.004,
   pair(path([[0.062, 1.65, -0.27, 0.004], [0.098, 1.625, -0.232, 0.005], [0.112, 1.592, -0.2, 0.004]])),
   pair(path([[0, 1.772, -0.215, 0.003], [0.04, 1.768, -0.209, 0.003], [0.075, 1.775, -0.18, 0.002]])),
 );
-const headMesh = clip(clay(head, [-0.27, 1.38, -0.37], [0.27, 1.83, 0.19], 0.007), (p) => p.y - 1.4);
+const headMesh = clip(clay(head, [-0.27, 1.34, -0.37], [0.27, 1.83, 0.19], 0.007), (p) => p.y - 1.365);
 normals(headMesh);
 for (const v of headMesh.verts) {
   v.w = v.p.y > 1.56 ? only('head') : between('spine_03', v.p.y > 1.5 ? 'head' : 'neck_01', smoothstep(v.p.y, 1.4, v.p.y > 1.5 ? 1.52 : 1.5));
@@ -291,11 +291,12 @@ const turn = new THREE.Quaternion().setFromUnitVectors(V(0, 0, -1), facing);
 for (const v of setting.verts) { v.p.applyQuaternion(turn).add(jewel.p).addScaledVector(facing, 0.008); v.n.applyQuaternion(turn); v.w = only('spine_03'); }
 gold.push(setting);
 
-// Two slabs of cut stone over his shoulders, open at the throat and down the spine.
+// Two slabs of cut stone resting on his shoulders, open at the throat and down the spine. Their edges sink into him a
+// little, so no gap shows.
 for (const [s, side] of [['r', 1], ['l', -1]]) {
-  const inner = [[0.082, 1.575, -0.185], [0.15, 1.655, -0.06], [0.16, 1.655, 0.06], [0.105, 1.6, 0.185]];
-  const ridge = [[0.165, 1.535, -0.255], [0.27, 1.605, -0.085], [0.275, 1.6, 0.075], [0.18, 1.545, 0.225]];
-  const outer = [[0.122, 1.39, -0.315], [0.2, 1.475, -0.27], [0.285, 1.455, -0.215], [0.345, 1.51, -0.13], [0.485, 1.54, 0.0], [0.345, 1.51, 0.13], [0.24, 1.475, 0.225], [0.115, 1.42, 0.25]];
+  const inner = [[0.085, 1.53, -0.195], [0.14, 1.61, -0.07], [0.145, 1.615, 0.05], [0.1, 1.575, 0.135]];
+  const ridge = [[0.165, 1.49, -0.235], [0.265, 1.54, -0.085], [0.27, 1.54, 0.06], [0.18, 1.505, 0.15]];
+  const outer = [[0.122, 1.36, -0.295], [0.2, 1.42, -0.25], [0.285, 1.4, -0.19], [0.35, 1.432, -0.115], [0.45, 1.45, 0.0], [0.35, 1.43, 0.1], [0.24, 1.4, 0.16], [0.115, 1.345, 0.185]];
   const top = [...inner, ...ridge, ...outer].map((p) => V(...p));
   const I = (i) => i, R = (i) => 4 + i, O = (i) => 8 + i;
   const faces = [
