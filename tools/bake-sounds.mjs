@@ -64,6 +64,12 @@ const flame = (seconds, centre, shape, speed = 26) => {
   return air(seconds, 'low', centre, 0.8, (t) => shape(t) * (0.35 + 0.65 * waver(t)));
 };
 
+/** A flame that burns evenly, for endings: strong wavering there gurgles, and pops ring like dripping water. */
+const roar = (seconds, centre, shape) => {
+  const waver = flicker(seconds, 7);
+  return air(seconds, 'low', centre, 0.7, (t) => shape(t) * (0.8 + 0.2 * waver(t)));
+};
+
 /** Something struck: a set of ringing notes, each [pitch, seconds to fade, volume]. */
 function struck(seconds, notes, soften = 0.001) {
   const parts = notes.map(([pitch, fade, volume]) => [pitch * between(0.985, 1.015) * 2 * Math.PI, fade * between(0.8, 1.2), volume, between(0, 6)]);
@@ -139,9 +145,9 @@ function drive(sound, amount) {
   return sound.map((v) => Math.tanh((v / top) * amount * 2.2));
 }
 
-/** A piece of Rabih's recording of the gold Bolt, from `start` seconds in, played at another speed. */
-function grain(start, seconds, speed, shape) {
-  const file = readFileSync(new URL('bolt-release.wav', OUT)), rate = file.readUInt32LE(24);
+/** A piece of one of Rabih's recordings, the gold Bolt unless told otherwise, from `start` seconds in, played at another speed. */
+function grain(start, seconds, speed, shape, recording = 'bolt-release') {
+  const file = readFileSync(new URL(`${recording}.wav`, OUT)), rate = file.readUInt32LE(24);
   const at = file.indexOf('data') + 8, step = (rate / RATE) * speed;
   return make(seconds, (t) => {
     const x = start * rate + t * RATE * step, i = Math.floor(x), f = x - i;
@@ -257,29 +263,29 @@ const SOUNDS = [
     [crackle(0.5, 40, 1800, 6500, 0.012, 2.4), 0.6],
     [thud(0.6, 150, 46, 0.04), 0.45],
     [flame(1.1, slide(1500, 260), swell(0.05, 1.5), 14), 1.3]), 0.75, 1.8)],
-  // A ball of fire thrown from the hand.
-  ['ember', 3, -41, () => echo(mix(0.9,
-    [flame(0.7, slide(2300, 480), swell(0.035, 0.95)), 1.6],
+  // A ball of fire thrown from the hand. All of Ember's fires fade as smoothly as Rabih's recording of the charged one.
+  ['ember', 3, -41, () => echo(mix(1,
+    [flame(0.3, slide(2300, 900), swell(0.03, 0.4)), 0.9],
+    [roar(0.95, slide(2000, 260), swell(0.04, 1.15)), 1.1],
     [air(0.3, 'band', slide(500, 1500), 1.1, swell(0.09, 0.22)), 0.5],
-    [crackle(0.6, 16, 1300, 4200, 0.014), 0.3],
-    [thud(0.3, 130, 60, 0.05), 0.35]), 0.5, 1)],
+    [grain(0.12, 0.9, between(1.1, 1.2), swell(0.03, 1), 'ember-charged'), 1.6],
+    [thud(0.3, 130, 60, 0.05), 0.35]), 0.4, 0.9, 0.4)],
   // Fire gathering in Tusk's fist until it catches.
   ['ember-ready', 1, -38, () => echo(mix(1.3,
     [flame(0.5, slide(200, 1600), (t) => (t / 0.5) ** 2, 34), 1.4],
-    [flame(0.8, slide(2600, 300), swell(0.01, 0.75), 30), 1.6, 0.46],
-    [crackle(0.9, 34, 1100, 5000, 0.014, 1.2), 0.4, 0.3],
+    [roar(0.8, slide(2600, 300), swell(0.01, 0.8)), 1.3, 0.46],
     [thud(0.4, 110, 50, 0.06), 0.5, 0.46]), 0.4, 0.9)],
-  ['blast', 3, -39, () => echo(mix(1.3,
+  ['blast', 3, -39, () => echo(mix(1.5,
     [air(0.06, 'low', slide(5000, 1200), 0.8, swell(0.001, 0.06)), 1.2],
-    [flame(0.9, slide(2100, 220), swell(0.005, 1.3), 20), 2.2],
-    [thud(0.6, 120, 44, 0.06), 0.7],
-    [crackle(0.9, 30, 700, 3200, 0.012), 0.35]), 0.5, 1.1)],
-  ['blast-burning', 2, -35, () => echo(mix(2,
+    [roar(1.4, slide(2100, 150), swell(0.005, 1.5)), 1.5],
+    [grain(0.1, 1.3, between(0.88, 0.96), swell(0.01, 1.5), 'ember-charged'), 2],
+    [thud(0.6, 120, 44, 0.06), 0.7]), 0.4, 1.1, 0.35)],
+  ['blast-burning', 2, -35, () => echo(mix(2.2,
     [air(0.09, 'low', slide(6000, 900), 0.8, swell(0.001, 0.09)), 1.4],
-    [flame(1.6, slide(2600, 220), swell(0.008, 2.2), 22), 2.6],
+    [roar(2.1, slide(2600, 140), swell(0.008, 2.4)), 1.8],
+    [grain(0.1, 1.9, 0.78, swell(0.01, 2.3), 'ember-charged'), 2.4],
     [thud(1, 105, 36, 0.1), 0.9],
-    [thud(0.4, 70, 34, 0.08), 0.5, 0.11],
-    [crackle(1.6, 80, 700, 4200, 0.014), 0.45]), 0.55, 1.5)],
+    [thud(0.4, 70, 34, 0.08), 0.5, 0.11]), 0.45, 1.5, 0.35)],
   // The strongest Bolt going off: the air is punched in, then roars back out.
   ['burst', 2, -35, () => echo(mix(1.4,
     [air(0.05, 'band', () => 1700, 0.7, swell(0.0006, 0.05)), 1.5],
@@ -287,9 +293,10 @@ const SOUNDS = [
     [air(0.7, 'band', slide(3200, 240), 1, swell(0.004, 0.75)), 1.1],
     [thud(0.8, 190, 38, 0.06), 1],
     [flame(1.2, slide(1700, 200), swell(0.03, 1.5), 24), 1.4]), 0.55, 1.4, 0.4)],
-  ['burn', 3, -49, () => mix(0.35,
-    [air(0.33, 'band', slide(3600, 1900), 0.8, swell(0.02, 0.3)), 0.5],
-    [crackle(0.33, 12, 1800, 5600, 0.01, 1.1), 0.8])],
+  // Still alight: a short lick of flame.
+  ['burn', 3, -49, () => mix(0.45,
+    [roar(0.43, slide(between(1900, 2300), 600), swell(0.06, 0.4)), 1],
+    [air(0.4, 'band', slide(2600, 1300), 0.8, swell(0.05, 0.34)), 0.35])],
   // Magic striking a body: a dull, heavy smack, something wet under it, and the spell bursting on the skin.
   ['hit', 4, -41, () => echo(mix(0.4,
     [air(0.05, 'low', slide(between(2200, 2700), 420), 0.8, swell(0.0008, 0.05)), 1.5],
