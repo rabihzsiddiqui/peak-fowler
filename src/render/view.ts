@@ -12,6 +12,7 @@ import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, HERO, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
+import { growTogether } from './morph';
 import { isKept } from './stonework';
 import { buildPad, buildPickup } from './props';
 import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
@@ -480,11 +481,17 @@ export class View {
     const billow = this.frustum.intersectsSphere(REACH) && (near || (this.frame + p.id) % 2 === 0);
 
     if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
+    const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible);
     for (const figure of [hunter, form]) {
-      if (!figure.group.visible) continue;
+      // During a change both are posed, because each takes its proportions partly from the other.
+      if (!figure.group.visible && !changing) continue;
       figure.group.position.copy(pos);
       figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow });
+      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible });
+    }
+    if (hunter.group.visible || form.group.visible) {
+      growTogether(hunter.morph, form.morph, change);
+      hunter.settle?.(change);
     }
     if (hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
       this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);

@@ -219,6 +219,8 @@ export class Drape {
 }
 
 export interface Outfit {
+  /** What the skirt hangs from. */
+  hips: THREE.Group;
   drape: Drape;
   skirt: Cloth[];
   cape: Cloth[];
@@ -298,5 +300,5 @@ export function dress(body: Body, dyes: Dyes): Outfit {
     chest.add(tail.mesh);
     return tail;
   });
-  return { drape, skirt, cape };
+  return { hips, drape, skirt, cape };
 }

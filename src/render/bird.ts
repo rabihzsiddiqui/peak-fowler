@@ -3,9 +3,11 @@ import birdData from '../assets/bird/bird.bin?inline';
 import type { Space } from '../sim/collision';
 import type { Player } from '../sim/game';
 import { Body } from './body';
-import { carryAnimal, ease, pathOf, Shine } from './change';
+import { animalGone, carryAnimal, ease, pathOf, Shine } from './change';
 import type { Figure, Motion } from './figure';
+import { type Anatomy, blendOf, Morph, type PartName } from './morph';
 import { pendant } from './outfit';
+import { BIRD_FEATHER } from './plumage';
 import { HERO, painted, rehue, shaded, surface } from './palette';
 
 const { lerp, clamp, degToRad } = THREE.MathUtils;
@@ -50,6 +52,24 @@ function recoloured(shape: THREE.BufferGeometry, cloth?: number): THREE.BufferGe
   }
   return copy;
 }
+
+/** Its parts, matched with Kestrel's in hero.ts. */
+const ANATOMY: Anatomy = {
+  torso: { bone: 'body', at: [0, 0, 0], size: [0.24, 0.47, 0.21], tilt: -Math.PI / 2 },
+  head: { bone: 'head', at: [0, 0.045, -0.315], size: [0.17, 0.2, 0.22] },
+  tail: { bone: 'tail', at: [0, 0.01, 0.42], size: [0.24, 0.36, 0.06], tilt: -Math.PI / 2 },
+};
+for (const [s, side] of [['l', -1], ['r', 1]] as const) {
+  ANATOMY[`upper_${s}`] = { bone: `arm_${s}`, from: [side * 0.09, 0.047, -0.115], to: [side * 0.205, 0.056, -0.04], size: [0.08, 0.055], flat: true };
+  ANATOMY[`fore_${s}`] = { bone: `fore_${s}`, from: [side * 0.205, 0.056, -0.04], to: [side * 0.385, 0.056, -0.15], size: [0.07, 0.045], flat: true };
+  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.385, 0.056, -0.15], to: [side * 0.5, 0.05, -0.118], size: [0.06, 0.035], flat: true };
+  ANATOMY[`thigh_${s}`] = { bone: `drum_${s}`, from: [side * 0.051, -0.035, 0.055], to: [side * 0.051, -0.16, 0.055], size: [0.07, 0.08] };
+  ANATOMY[`shin_${s}`] = { bone: `shank_${s}`, from: [side * 0.051, -0.16, 0.055], to: [side * 0.051, -0.285, 0.055], size: [0.025, 0.03] };
+  ANATOMY[`foot_${s}`] = { bone: `foot_${s}`, from: [side * 0.051, -0.285, 0.055], to: [side * 0.051, -0.285, -0.02], size: [0.08, 0.03] };
+}
+const PARTS: Record<string, PartName> = { body: 'torso', head: 'head', tail: 'tail' };
+for (const s of ['l', 'r'] as const) Object.assign(PARTS, { [`arm_${s}`]: `upper_${s}`, [`fore_${s}`]: `fore_${s}`, [`hand_${s}`]: `hand_${s}`, [`drum_${s}`]: `thigh_${s}`, [`shank_${s}`]: `shin_${s}`, [`foot_${s}`]: `foot_${s}` });
+const partOf = (bone: string) => PARTS[bone];
 
 interface Wing {
   side: number;
@@ -129,6 +149,7 @@ export class Bird implements Figure {
   /** How far a wing tip reaches from the middle at each step from open to folded. */
   private reach: number[] = [];
   private shine: Shine;
+  readonly morph = new Morph(this.body, ANATOMY, partOf);
   private legs: Leg[];
   /** How far it is on foot, from 0 in flight to 1 on the ground. */
   private onFoot = new Eased(19);
@@ -275,7 +296,11 @@ export class Bird implements Figure {
     const bend = lerp(-0.05 + stroke * 0.55, -0.1 + Math.sin(this.beat - 0.9) * swing * 0.92, settled) * (1 - stoop);
     // On foot they lie against its sides, and shake a little as it runs.
     const jog = Math.sin(this.step * 2) * 0.03 * pace;
-    for (const wing of this.wings) this.poseWing(wing, fold, lerp(raise, TUCK_ROLL + jog, foot), bend * (1 - foot));
+    for (const wing of this.wings) {
+      this.poseWing(wing, fold, lerp(raise, TUCK_ROLL + jog, foot), bend * (1 - foot));
+      // Its feathers start as long as the ones her cape turned into.
+      for (const { bone: feather } of wing.feathers) feather.scale.setScalar(lerp(1 / BIRD_FEATHER, 1, blendOf(change)));
+    }
 
     const path = pathOf('kestrel', change);
     this.step += dt * Math.min(speed / STEP.swing, 32);
@@ -295,6 +320,8 @@ export class Bird implements Figure {
     const cocked = this.cocked.to((1 - clamp((space.behind - 0.8) / 0.6, 0, 1)) * change.amount, dt);
     bone('tail').rotation.set(-cocked * 1.3 - (lean + 0.06) * foot + effort * 0.12 * settled + Math.sin(time * 2.4 - 0.6) * 0.03, clamp(drift.x * 0.025, -0.3, 0.3) * (1 - foot * 0.5), 0);
     for (const [name, side] of [['l', -1], ['r', 1]] as const) {
+      // The streamers grow out of the hem of her skirt.
+      bone(`stream0_${name}`).scale.setScalar(lerp(0.15, 1, ease(change.amount, 0.44, 0.94)));
       for (let i = 0; i < 5; i++) {
         const wave = Math.sin(time * 5.2 - i * 0.9 + side * 0.5) * (0.05 + i * 0.022) * (1 - foot * 0.55);
         bone(`stream${i}_${name}`).rotation.set(-cocked * 0.1 - foot * 0.02 + wave + clamp(drift.y * 0.012, -0.12, 0.12), side * 0.03 * i * (1 - pace) * (1 - foot) - clamp(drift.x * 0.012, -0.12, 0.12) * (1 - foot * 0.6), 0);
@@ -303,6 +330,6 @@ export class Bird implements Figure {
 
     // Its head stays level while its body tips.
     bone('head').rotation.set(clamp(pitch * 0.35 - lean * lerp(0.6, 0.95, foot), -0.6, 0.4) * settled + Math.sin(time * 1.3) * 0.02, clamp(-drift.x * 0.03, -0.25, 0.25) + Math.sin(time * 0.7) * 0.08 * (1 - pace) * settled, 0);
-    this.shine.set(path.shine);
+    this.shine.set(path.shine, animalGone(change));
   }
 }

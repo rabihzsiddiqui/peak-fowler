@@ -3,12 +3,13 @@ import tuskData from '../assets/tusk/tusk.bin?inline';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
-import { carryHunter, ease, pathOf, Shine, swell } from './change';
+import { carryHunter, ease, hunterGone, pathOf, Shine, swell } from './change';
 import { Fighter, type Style } from './fighter';
 import { Flame } from './flame';
 import { openHand, type Figure, type Motion } from './figure';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { atPeak, BRUTE, css, glowSprite, magicColour, painted, shaded, SPELL_COLOURS, surface } from './palette';
+import { type Anatomy, hunterPart, Morph } from './morph';
 import { Cloth, type Limb } from './shape';
 
 const { lerp, smoothstep } = THREE.MathUtils;
@@ -57,6 +58,20 @@ const STYLE: Style = {
 };
 
 const STILL = new THREE.Quaternion();
+
+/** His parts, matched with the boar's in boar.ts. His arms become its front legs. */
+const ANATOMY: Anatomy = {
+  torso: { bone: 'spine_02', at: [0, 1.17, -0.05], size: [0.52, 0.68, 0.42] },
+  head: { bone: 'head', at: [0, 1.655, -0.09], size: [0.29, 0.36, 0.48] },
+};
+for (const [s, side] of [['l', -1], ['r', 1]] as const) {
+  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.285, 1.4, -0.015], to: [side * 0.472, 1.185, -0.013], size: [0.2, 0.2] };
+  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.472, 1.185, -0.013], to: [side * 0.608, 1.055, -0.206], size: [0.15, 0.15] };
+  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.608, 1.055, -0.206], to: [side * 0.66, 0.97, -0.33], size: [0.13, 0.12] };
+  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.135, 0.93, -0.01], to: [side * 0.19, 0.5, -0.035], size: [0.25, 0.27] };
+  ANATOMY[`shin_${s}`] = { bone: `calf_${s}`, from: [side * 0.19, 0.5, -0.035], to: [side * 0.235, 0.1, 0.005], size: [0.17, 0.18] };
+  ANATOMY[`foot_${s}`] = { bone: `foot_${s}`, from: [side * 0.235, 0.1, 0.005], to: [side * 0.25, 0.02, -0.2], size: [0.16, 0.1] };
+}
 
 interface Facts {
   /** The outline of his hips under the belt, from the front towards his right. */
@@ -183,6 +198,7 @@ export class Tusk implements Figure {
   private flash = 0;
   private fighter = new Fighter(this.body, STYLE);
   private shine: Shine;
+  readonly morph = new Morph(this.body, ANATOMY, hunterPart);
 
   constructor(cloth: number) {
     this.group.add(this.figure);
@@ -267,14 +283,17 @@ export class Tusk implements Figure {
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
-      this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!.quaternion.copy(turn(ahead * 0.28, 0, side * lifted * 0.5));
+      const stone = this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!;
+      stone.quaternion.copy(turn(ahead * 0.28, 0, side * lifted * 0.5));
+      // The boar's stone plates are smaller.
+      stone.scale.setScalar(lerp(1, 0.42, ease(amount, 0.18, 0.6)));
     });
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
     if (this.pose.palm > 0.5) this.focus.position.multiplyScalar(1.35);
 
     const path = pathOf('tusk', change);
     carryHunter(this.figure, 'tusk', path);
-    this.shine.set(path.shine);
+    this.shine.set(path.shine, hunterGone(change));
     // His fire: it grows with the charge, flares up when it is ready and then blazes on.
     const fed = p.spell === 'ember' && !taken ? p.charge : 0, peak = atPeak(p);
     if (peak && this.blaze === 0) this.flash = 1;
@@ -289,7 +308,12 @@ export class Tusk implements Figure {
     this.magic.material.opacity = lit;
     this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35 + blaze * 0.25 + flash * 0.9);
     const limbs = this.legs();
-    if (billow) for (const cloth of this.skirt) cloth.update(time, drift, limbs);
+    if (!billow) return;
+    for (const cloth of this.skirt) {
+      // The boar has no skirt, so its strips are drawn up under the belt.
+      cloth.gathered = ease(amount, 0.16, 0.5);
+      cloth.update(time, drift, limbs);
+    }
   }
 
   /** Where his thighs are, so that the skirt can lie over them. */

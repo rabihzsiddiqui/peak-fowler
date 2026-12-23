@@ -2,12 +2,29 @@ import * as THREE from 'three';
 import boarData from '../assets/tusk/boar.bin?inline';
 import type { Player } from '../sim/game';
 import { Body } from './body';
-import { carryAnimal, ease, pathOf, Shine, swell } from './change';
+import { animalGone, carryAnimal, ease, pathOf, Shine, swell } from './change';
 import type { Figure, Motion } from './figure';
+import { type Anatomy, Morph, type PartName } from './morph';
 import { BRUTE } from './palette';
 import { Ember, wearHide } from './tusk';
 
 const { lerp, clamp } = THREE.MathUtils;
+
+/** Its parts, matched with Tusk's in tusk.ts. */
+const ANATOMY: Anatomy = {
+  torso: { bone: 'body', at: [0, 0.6, 0.13], size: [0.68, 0.94, 0.6], tilt: -Math.PI / 2 },
+  head: { bone: 'head', at: [0, 0.59, -0.55], size: [0.42, 0.48, 0.56], tilt: -0.3 },
+};
+const PARTS: Record<string, PartName> = { head: 'head' };
+for (const [s, side] of [['l', -1], ['r', 1]] as const) {
+  ANATOMY[`upper_${s}`] = { bone: `f${s}_upper`, from: [side * 0.2, 0.46, -0.14], to: [side * 0.2, 0.24, -0.14], size: [0.22, 0.3] };
+  ANATOMY[`fore_${s}`] = { bone: `f${s}_lower`, from: [side * 0.2, 0.24, -0.14], to: [side * 0.2, 0.08, -0.14], size: [0.14, 0.15] };
+  ANATOMY[`hand_${s}`] = { bone: `f${s}_lower`, from: [side * 0.2, 0.08, -0.14], to: [side * 0.2, 0, -0.17], size: [0.13, 0.14] };
+  ANATOMY[`thigh_${s}`] = { bone: `b${s}_upper`, from: [side * 0.2, 0.46, 0.47], to: [side * 0.2, 0.24, 0.57], size: [0.22, 0.3] };
+  ANATOMY[`shin_${s}`] = { bone: `b${s}_lower`, from: [side * 0.2, 0.24, 0.57], to: [side * 0.2, 0.08, 0.5], size: [0.13, 0.15] };
+  ANATOMY[`foot_${s}`] = { bone: `b${s}_lower`, from: [side * 0.2, 0.08, 0.5], to: [side * 0.2, 0, 0.42], size: [0.13, 0.12] };
+  Object.assign(PARTS, { [`f${s}_upper`]: `upper_${s}`, [`f${s}_lower`]: `fore_${s}`, [`b${s}_upper`]: `thigh_${s}`, [`b${s}_lower`]: `shin_${s}` });
+}
 
 /** Tusk's boar: the same mane, tusks, stone and ember on four legs. */
 export class Boar implements Figure {
@@ -16,6 +33,7 @@ export class Boar implements Figure {
   private body = new Body(this.animal, boarData);
   private ember: Ember;
   private shine: Shine;
+  readonly morph = new Morph(this.body, ANATOMY, (name) => PARTS[name]);
 
   constructor(cloth: number) {
     this.group.add(this.animal);
@@ -63,7 +81,7 @@ export class Boar implements Figure {
     const bob = Math.abs(Math.sin(step)) * lerp(0.05, 0.11, charge) * speed;
     const lean = p.grounded ? Math.sin(step + 0.8) * lerp(0.02, 0.09, charge) * speed : clamp(drift.y * 0.04, -0.35, 0.35) * settled;
     carryAnimal(this.animal, path, 0.55, lean, bob - squash * 0.5);
-    this.shine.set(path.shine);
+    this.shine.set(path.shine, animalGone(change));
     this.ember.update(time);
   }
 }

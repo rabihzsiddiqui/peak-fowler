@@ -22,9 +22,9 @@ export interface Change {
 export const newChange = (): Change => ({ amount: 0, air: 0, tumble: { x: 0, z: 0 }, leap: 0, dive: 0 });
 
 /** Seconds to turn into the animal, and back. Kestrel's take a little longer, so her feathers can be seen to open one by one. */
-const INTO: Record<HunterId, number> = { kestrel: 0.74, tusk: 0.62 }, BACK: Record<HunterId, number> = { kestrel: 0.58, tusk: 0.5 }, LEAP = 0.8, DIVE = 0.74;
-/** Both are drawn for a moment around the middle, hidden in the light. */
-const HUNTER_UNTIL = 0.56, ANIMAL_FROM = 0.5;
+const INTO: Record<HunterId, number> = { kestrel: 0.74, tusk: 0.7 }, BACK: Record<HunterId, number> = { kestrel: 0.58, tusk: 0.56 }, LEAP = 0.8, DIVE = 0.74;
+/** Both are drawn for a moment around the middle, one crumbling away while the other forms. */
+const HUNTER_UNTIL = 0.66, ANIMAL_FROM = 0.4;
 
 /** A smooth step from 0 to 1 while t goes between two values. */
 export const ease = (t: number, from: number, to: number) => THREE.MathUtils.smoothstep(t, from, to);
@@ -33,6 +33,9 @@ export const swell = (t: number, from: number, to: number) => Math.sin(THREE.Mat
 
 export const hunterShows = (change: Change) => change.amount < HUNTER_UNTIL;
 export const animalShows = (change: Change) => change.amount > ANIMAL_FROM;
+/** How much of each has crumbled away, 0 to 1. The new shape is nearly whole before the old one starts to go. */
+export const hunterGone = (change: Change) => ease(change.amount, 0.48, HUNTER_UNTIL);
+export const animalGone = (change: Change) => 1 - ease(change.amount, ANIMAL_FROM, 0.58);
 
 /** Slower than this, they change without a tumble. */
 const TUMBLE_SPEED = 2;
@@ -92,7 +95,7 @@ const MIDDLE: Record<HunterId, { hunter: number; animal: number }> = {
 export function pathOf(hunter: HunterId, { amount: t, air, tumble, leap, dive }: Change): Path {
   const { lerp } = THREE.MathUtils;
   const from = MIDDLE[hunter].hunter, to = MIDDLE[hunter].animal;
-  const shine = Math.max(0, 1 - Math.abs(t - 0.53) / 0.2) ** 1.4;
+  const shine = 0.55 * Math.max(0, 1 - Math.abs(t - 0.53) / 0.24) ** 1.2;
   // Turning about this axis tips the head over in the direction of travel: a somersault ahead or back, a cartwheel to the side.
   // Kestrel never flips forwards. Heading diagonally ahead, her leap turns into a roll to that side.
   const leaps = hunter === 'kestrel' && leap > 0;
@@ -163,11 +166,25 @@ export function carryAnimal(group: THREE.Object3D, path: Path, middle: number, l
   group.position.y += path.height + bob;
 }
 
-/** Makes everything in a group shine in one colour, whatever its own surfaces look like. */
+// Cells of a few centimetres in the body's own rest shape, so the pattern stays on the body while it moves.
+const MELT = /* glsl */ `
+uniform float uMelt;
+uniform vec3 uMeltColor;
+varying vec3 vMelt;
+float meltHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float meltNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(meltHash(i), meltHash(i + vec3(1, 0, 0)), f.x), mix(meltHash(i + vec3(0, 1, 0)), meltHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(meltHash(i + vec3(0, 0, 1)), meltHash(i + vec3(1, 0, 1)), f.x), mix(meltHash(i + vec3(0, 1, 1)), meltHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`;
+
+/** Makes everything in a group shine in one colour, whatever its own surfaces look like, and crumble away in patches. */
 export class Shine {
   private surfaces: { material: THREE.MeshStandardMaterial; color: THREE.Color; strength: number }[] = [];
   private color: THREE.Color;
   private shown = 0;
+  private melt = { value: 0 };
 
   constructor(group: THREE.Object3D, color: number) {
     this.color = new THREE.Color(color);
@@ -177,10 +194,42 @@ export class Shine {
       if (!(material instanceof THREE.MeshStandardMaterial) || seen.has(material)) return;
       seen.add(material);
       this.surfaces.push({ material, color: material.emissive.clone(), strength: material.emissiveIntensity });
+      this.crumble(material);
     });
   }
 
-  set(amount: number): void {
+  private crumble(material: THREE.MeshStandardMaterial): void {
+    const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+    material.onBeforeCompile = (shader, renderer) => {
+      before.call(material, shader, renderer);
+      shader.uniforms.uMelt = this.melt;
+      shader.uniforms.uMeltColor = { value: this.color };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMelt;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vMelt = position;
+          #ifdef USE_INSTANCING
+            vMelt += float(gl_InstanceID) * vec3(0.37, 0.61, 0.23);
+          #endif`,
+        );
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}`).replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (uMelt > 0.0) {
+          float left = meltNoise(vMelt * 30.0) * 0.6 + meltNoise(vMelt * 75.0) * 0.4 - (uMelt * 1.1 - 0.05);
+          if (left < 0.0) discard;
+          totalEmissiveRadiance += uMeltColor * 1.6 * (1.0 - smoothstep(0.0, 0.09, left));
+        }`,
+      );
+    };
+    material.customProgramCacheKey = () => `${key} melt`;
+  }
+
+  /** `gone` is how much has crumbled away. */
+  set(amount: number, gone = 0): void {
+    this.melt.value = gone;
     if (amount === this.shown) return;
     this.shown = amount;
     for (const { material, color, strength } of this.surfaces) {
