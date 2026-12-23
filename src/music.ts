@@ -1,5 +1,5 @@
-import match from './assets/music/match.m4a?inline';
-import menu from './assets/music/menu.m4a?inline';
+import match from './assets/music/match.mp3?inline';
+import menu from './assets/music/menu.mp3?inline';
 import { decode } from './audio';
 
 /**
