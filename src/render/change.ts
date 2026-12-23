@@ -170,7 +170,8 @@ export function carryAnimal(group: THREE.Object3D, path: Path, middle: number, l
 const MELT = /* glsl */ `
 uniform float uMelt;
 uniform vec3 uMeltColor;
-varying vec3 vMelt;
+uniform vec4 uWound;
+varying vec3 vMelt, vMeltSeen;
 float meltHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float meltNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p);
@@ -184,9 +185,13 @@ export class Shine {
   private surfaces: { material: THREE.MeshStandardMaterial; color: THREE.Color; strength: number }[] = [];
   private color: THREE.Color;
   private shown = 0;
+  /** What stopped casting a shadow because most of the body is gone. */
+  private shadows?: THREE.Object3D[];
   private melt = { value: 0 };
+  /** Where a final blow landed, as seen from the camera. The last number is 1 while there is one. */
+  private wound = { value: new THREE.Vector4() };
 
-  constructor(group: THREE.Object3D, color: number) {
+  constructor(private group: THREE.Object3D, color: number) {
     this.color = new THREE.Color(color);
     const seen = new Set<THREE.Material>();
     group.traverse((object) => {
@@ -203,9 +208,11 @@ export class Shine {
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
       shader.uniforms.uMelt = this.melt;
+      shader.uniforms.uWound = this.wound;
       shader.uniforms.uMeltColor = { value: this.color };
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vMelt;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMelt, vMeltSeen;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvMeltSeen = mvPosition.xyz;')
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
@@ -218,18 +225,34 @@ export class Shine {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (uMelt > 0.0) {
-          float left = meltNoise(vMelt * 30.0) * 0.6 + meltNoise(vMelt * 75.0) * 0.4 - (uMelt * 1.1 - 0.05);
+          float patches = meltNoise(vMelt * 30.0) * 0.6 + meltNoise(vMelt * 75.0) * 0.4;
+          float left = patches - (uMelt * 1.1 - 0.05);
+          // After a final blow a hole opens there and spreads, until it has reached everything within two metres.
+          if (uWound.w > 0.0) left = patches * 0.3 + min(2.0, distance(vMeltSeen, uWound.xyz)) * 0.5 - uMelt * 1.31;
           if (left < 0.0) discard;
-          totalEmissiveRadiance += uMeltColor * 1.6 * (1.0 - smoothstep(0.0, 0.09, left));
+          totalEmissiveRadiance += uMeltColor * (1.6 + uWound.w) * (1.0 - smoothstep(0.0, 0.09 + uWound.w * 0.07, left));
         }`,
       );
     };
     material.customProgramCacheKey = () => `${key} melt`;
   }
 
-  /** `gone` is how much has crumbled away. */
-  set(amount: number, gone = 0): void {
+  private dropShadow(drop: boolean): void {
+    for (const object of this.shadows ?? []) object.castShadow = true;
+    this.shadows = drop ? [] : undefined;
+    this.group.traverse((object) => {
+      if (!drop || !object.castShadow) return;
+      object.castShadow = false;
+      this.shadows!.push(object);
+    });
+  }
+
+  /** `gone` is how much has crumbled away, all over or outwards from `wound`, which is a place as seen from the camera. */
+  set(amount: number, gone = 0, wound?: THREE.Vector3): void {
+    if (wound) this.wound.value.set(wound.x, wound.y, wound.z, 1);
+    else this.wound.value.w = 0;
     this.melt.value = gone;
+    if (gone > 0.7 !== !!this.shadows) this.dropShadow(gone > 0.7);
     if (amount === this.shown) return;
     this.shown = amount;
     for (const { material, color, strength } of this.surfaces) {

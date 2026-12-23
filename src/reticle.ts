@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { atPeak, magicColour } from './render/palette';
-import { EMBER } from './sim/arsenal';
+import { EMBER, type HunterId } from './sim/arsenal';
 import { TICK, type Player } from './sim/game';
 import { n, svg } from './svg';
 
@@ -91,6 +91,16 @@ function chipPath({ length, width }: Line): string {
   return `M${n(-half)} ${n(-thick)}L${n(half)} ${n(-thick)} ${n(half - thick * 1.6)} ${n(thick)} ${n(thick * 1.6 - half)} ${n(thick)}Z`;
 }
 
+const FADE: Keyframe[] = [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }];
+const SPRING: Keyframe[] = [
+  { opacity: 0, transform: 'translateY(8px) scale(0.6)' },
+  { opacity: 1, transform: 'translateY(30px) scale(1.25)', offset: 0.14 },
+  { opacity: 1, transform: 'translateY(26px)', offset: 0.6 },
+  { opacity: 0, transform: 'translateY(34px) scale(0.8)' },
+];
+/** Four blades that spring out from around the ring when you defeat someone. Tusk's are blunt, like his lines. */
+const TAKEDOWN = [45, 135, 225, 315];
+
 export class Reticle {
   private shape?: Shape;
   private time = 0;
@@ -100,6 +110,7 @@ export class Reticle {
   private rings: SVGPathElement[];
   private gems: SVGPathElement;
   private dot: SVGCircleElement;
+  private blades: SVGPathElement[];
   private still = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private root: HTMLElement) {
@@ -108,6 +119,16 @@ export class Reticle {
     this.rings = ['ring-edge', 'ring'].map((name) => svg('path', name, this.image));
     this.gems = svg('path', 'gems', this.image);
     this.dot = svg('circle', 'dot', this.image);
+    this.blades = TAKEDOWN.map((angle) => svg('path', '', svg('g', 'takedown', this.image, { transform: `rotate(${angle})` })));
+  }
+
+  /** Marks that you have just defeated someone. */
+  takedown(hunter: HunterId): void {
+    for (const blade of this.blades) {
+      blade.setAttribute('d', hunter === 'tusk' ? 'M-4 0L4 0 3 13-3 13Z' : 'M0 -3Q4.5 7 0 20Q-4.5 7 0 -3Z');
+      for (const animation of blade.getAnimations()) animation.cancel();
+      blade.animate(this.still.matches ? FADE : SPRING, { duration: 700, easing: 'ease-out' });
+    }
   }
 
   update(p: Player, hit: boolean, focal: number, dt: number): void {

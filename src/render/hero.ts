@@ -91,7 +91,7 @@ export class Hero implements Figure {
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private fighter = new Fighter(this.body, STYLE);
-  private shine: Shine;
+  readonly shine: Shine;
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
   private wings = { open: 0, beat: 0 };

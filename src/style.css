@@ -529,6 +529,12 @@ body {
   transition: none;
 }
 
+/* Out of sight until you defeat someone. */
+#crosshair .takedown path {
+  fill: #ffd977;
+  opacity: 0;
+}
+
 #crosshair.hit svg {
   transform: scale(1.35);
   transform-origin: 0 0;

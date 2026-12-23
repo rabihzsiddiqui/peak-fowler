@@ -8,6 +8,7 @@ import { Beam } from './beam';
 import { Blooms, seedTint } from './bloom';
 import { advance, newChange, animalShows, hunterShows, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
+import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
 import type { Figure } from './figure';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
@@ -46,6 +47,8 @@ const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0
 const GLINT: Spray = { color: SPELL_COLOURS.ray, spread: 0.05, speed: 4.5, life: 0.4, size: 0.12, weight: 2 };
 /** Motes that hang in the air after one of the bird's seeds bursts. */
 const STARDUST: Spray = { color: 0xffffff, spread: 0.3, speed: 6.5, life: 1.2, size: 0.13, weight: -0.7 };
+/** Pieces of a defeated body, rising as light. */
+const ASH: Spray = { color: 0xffffff, spread: 0.34, speed: 0.8, life: 1.1, size: 0.12, weight: -2.6 };
 /** One big light that is gone in a moment. */
 const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5, weight: 0 };
 
@@ -58,6 +61,8 @@ interface Avatar {
   shield: THREE.Mesh;
   stride: number;
   change: Change;
+  /** Set from the final blow until they come back. */
+  fall?: Fall;
 }
 
 type Glow = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -87,6 +92,7 @@ export class View {
   private moon!: THREE.DirectionalLight;
   private scenery!: Scenery;
   private blooms!: Blooms;
+  private downfalls!: Downfalls;
   private rays: Beam[] = [];
   private puffs: { mesh: Glow; age: number }[] = [];
   /** Where each shot in the air left its caster's hand, and where it really started. */
@@ -225,6 +231,8 @@ export class View {
     });
     this.blooms = new Blooms();
     add(this.blooms.group);
+    this.downfalls = new Downfalls();
+    add(this.downfalls.group);
     this.rays = Array.from({ length: RAY_POOL }, () => new Beam());
     for (const ray of this.rays) add(ray.mesh);
     this.puffs = pool(PUFF_POOL, () => bubble(puff)).map((mesh) => ({ mesh, age: Infinity }));
@@ -240,6 +248,8 @@ export class View {
     this.armScene.add(this.arm.group);
     this.formBlend = 0;
     this.lastPos = { ...game.players[0]!.pos };
+    // Otherwise the game would pause for a moment whenever something is first seen.
+    this.renderer.compile(this.scene, this.camera);
   }
 
   resize(): void {
@@ -285,7 +295,8 @@ export class View {
       // Drawn once this frame's hands are in place.
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
       if (e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) this.puff(e.pos, 1, 0xbfd2ff);
-      if (e.type === 'destroyed') this.puff(e.pos, 6, e.victim === undefined ? GOLD : PLAYER_COLOURS[e.victim]!);
+      if (e.type === 'destroyed' && e.victim === undefined) this.puff(e.pos, 6, GOLD);
+      else if (e.type === 'destroyed') this.defeat(game.players[e.victim!]!, game.players[e.by]!, new THREE.Vector3().copy(e.pos));
       if (e.type === 'blast' && e.seed) {
         const { deep, light } = seedTint(e.by);
         this.blooms.burst(e.pos, e.radius, e.by);
@@ -310,10 +321,39 @@ export class View {
       }
       if (e.type === 'spawn') {
         // Your own puff would fill the screen in first person.
-        const p = game.players[e.by]!;
+        const p = game.players[e.by]!, avatar = this.avatars[e.by]!;
+        avatar.fall = undefined;
+        avatar.change = newChange();
         if (e.by !== 0 || this.outside) this.puff({ ...p.pos, y: p.pos.y + 0.7 }, 5, 0x7f8dff);
       }
     }
+  }
+
+  /** Begins someone's fall, from the place where the final blow landed. */
+  private defeat(p: Player, by: Player, wound: THREE.Vector3): void {
+    const push = new THREE.Vector3().subVectors(p.pos, by.pos).setY(0);
+    this.avatars[p.id]!.fall = new Fall(wound, push.normalize());
+    const color = lightOf(p), yours = by.id === 0 && p.id !== 0;
+    this.downfalls.show(new THREE.Vector3().copy(p.pos), wound, yours, color);
+    this.sparks.spray(1, wound, { ...FLASH, color: yours ? GOLD_LIGHT : color, size: 4 });
+    this.sparks.spray(18, wound, { ...BURST, color: yours ? GOLD_LIGHT : color, size: 0.14 });
+  }
+
+  /** Light rises from a falling body, and as the last of it goes, feathers or earth fly from where it stood. */
+  private scatterFall(p: Player, fall: Fall, dt: number): void {
+    const before = fall.age, color = lightOf(p);
+    fall.age += dt;
+    if (before < CRUMBLE) {
+      for (const { pos } of bodySpheres(p)) {
+        this.sparks.spray(often(38, dt), pos, { ...ASH, color });
+        this.sparks.spray(often(14, dt), pos, { ...ASH, size: 0.08 });
+      }
+    }
+    if (before >= SHAFT_AT || fall.age < SHAFT_AT) return;
+    const middle = new THREE.Vector3().copy(p.pos);
+    middle.y += 0.9;
+    this.sparks.spray(1, middle, { ...FLASH, color, size: 3.4 });
+    this.flurry.burst(middle, p.hunter, new THREE.Vector3(0, 2, 0), p.id ? PLAYER_COLOURS[p.id] : undefined);
   }
 
   /** Where a player's spells appear to come from. The rules start every spell at the eye. */
@@ -370,6 +410,7 @@ export class View {
     });
     for (const pad of this.pads) pad.children[1]!.rotation.y = -this.time * 5;
     this.blooms.update(step, game.mines, MINE.fuse);
+    this.downfalls.update(step);
     if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
     this.lastPos = at[0]!;
     this.arm.update(you, this.stride, this.camera.aspect, step);
@@ -456,16 +497,18 @@ export class View {
   private updateAvatar(game: Game, p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const avatar = this.avatars[p.id]!;
     const { hunter, form, shield, change } = avatar;
-    const alive = p.health > 0;
+    const alive = p.health > 0, { fall } = avatar;
+    if (fall) this.scatterFall(p, fall, dt);
+    // The body stays as it was at the final blow while it crumbles.
+    const shown = alive || (!!fall && !fall.over);
     const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
     const space = spaceAround(game.room.solids, pos, p.vel, yaw);
-    if (!alive) change.amount = p.inForm ? 1 : 0;
-    else if (advance(change, p.hunter, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel), p.id ? PLAYER_COLOURS[p.id] : undefined);
+    if (alive && advance(change, p.hunter, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel), p.id ? PLAYER_COLOURS[p.id] : undefined);
     // In first person you see yourself only once the camera is clear of your body. A wall close behind can stop it
     // from ever getting clear.
     const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > (p.hunter === 'tusk' ? 1.7 : 1.1));
-    hunter.group.visible = alive && seen && hunterShows(change);
-    form.group.visible = alive && seen && animalShows(change);
+    hunter.group.visible = shown && seen && hunterShows(change);
+    form.group.visible = shown && seen && animalShows(change);
     shield.visible = alive && p.shield > 0 && p.id !== 0;
 
     // In first person your own flames would hide everything, so the life bar burns instead.
@@ -478,20 +521,23 @@ export class View {
     const near = this.camera.position.distanceTo(pos) < 12;
     const billow = this.frustum.intersectsSphere(REACH) && (near || (this.frame + p.id) % 2 === 0);
 
-    if (p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
+    if (alive && p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible);
     for (const figure of [hunter, form]) {
       // During a change both are posed, because each takes its proportions partly from the other.
       if (!figure.group.visible && !changing) continue;
       figure.group.position.copy(pos);
       figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(p, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible });
+      figure.update(alive ? p : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible });
+      if (!fall) continue;
+      fall.carry(figure.group);
+      figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));
     }
     if (hunter.group.visible || form.group.visible) {
       growTogether(hunter.morph, form.morph, change);
       hunter.settle?.(change);
     }
-    if (hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
+    if (alive && hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
       this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);
     }
     if (shield.visible) {
@@ -534,6 +580,9 @@ export class View {
     });
   }
 }
+
+/** The light that a defeated body turns into: Kestrel's blue, Tusk's ember, or the magic of an opponent's colour. */
+const lightOf = (p: Player) => (p.id === 0 && p.hunter === 'tusk' ? FIRE : seedTint(p.id).light.getHex());
 
 /** How many of something to add this frame, for so many a second. */
 const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random());

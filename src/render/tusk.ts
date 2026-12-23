@@ -197,7 +197,7 @@ export class Tusk implements Figure {
   private blaze = 0;
   private flash = 0;
   private fighter = new Fighter(this.body, STYLE);
-  private shine: Shine;
+  readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, hunterPart);
 
   constructor(cloth: number) {

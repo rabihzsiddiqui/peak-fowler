@@ -26,6 +26,7 @@ export class Hud {
         this.attacker = e.by;
       }
       if (e.type === 'destroyed' && e.victim !== undefined) {
+        if (e.by === 0 && e.victim !== 0) this.reticle.takedown(game.players[0]!.hunter);
         const [by, victim] = [game.players[e.by]!.name, game.players[e.victim]!.name];
         const own = e.victim === 0 ? 'You were caught in your own blast' : `${victim} was caught in their own blast`;
         const line = element('div', e.by === e.victim ? own : `${by} defeated ${victim}`);
