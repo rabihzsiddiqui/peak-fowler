@@ -11,6 +11,7 @@ import { buildHair } from './hair';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
 import { dyes, glowSprite, HERO, magicColour, rehue, shaded, SPELL_COLOURS, surface } from './palette';
+import { Plumage } from './plumage';
 import { grid, type Limb } from './shape';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'wing', HandPose> = {
@@ -68,6 +69,7 @@ export class Hero implements Figure {
   private figure = new THREE.Group();
   private body = new Body(this.figure, bodyData);
   private outfit: Outfit;
+  private plumage: Plumage;
   private arms = [-1, 1].map((side) => new Arm(this.body, side));
   private pose = { ...HAND_POSES.bolt };
   private opened = 0;
@@ -81,6 +83,8 @@ export class Hero implements Figure {
     shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));
     wearFace(this.body, cloth);
     this.outfit = dress(this.body, dyes(cloth));
+    this.plumage = new Plumage(this.body, dyes(cloth));
+    this.figure.add(this.plumage.mesh);
 
     const { head } = this.body.size;
     const hair = buildHair(cloth);
@@ -206,10 +210,13 @@ export class Hero implements Figure {
     const lit = Math.max(raised, 0.45 * (1 - taken));
     this.magic.material.opacity = lit;
     this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35 + (p.over >= 1 ? 0.3 + Math.sin(time * 34) * 0.05 : 0));
+    // Her cape is drawn up as feathers drop from under it, one after another out to her fingertips.
+    const starts = lerp(lerp(0.05, 0.02, leap), 0.3, dive), ends = lerp(lerp(0.46, 0.42, leap), 0.56, dive);
+    const open = THREE.MathUtils.clamp((amount - starts) / (ends - starts), 0, 1);
+    this.plumage.update(open, beat * spread);
     const limbs = this.legs();
     for (const cloth of this.outfit.cape) {
-      cloth.unfolded = ease(amount, lerp(lerp(0.12, 0.05, leap), 0.3, dive), lerp(lerp(0.42, 0.32, leap), 0.56, dive));
-      cloth.sweep = beat * spread;
+      cloth.gathered = ease(open, 0.04, 0.6);
       if (billow) cloth.update(time, drift);
     }
     if (billow) for (const cloth of this.outfit.skirt) cloth.update(time, drift, limbs);

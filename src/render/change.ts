@@ -21,8 +21,8 @@ export interface Change {
 
 export const newChange = (): Change => ({ amount: 0, air: 0, tumble: { x: 0, z: 0 }, leap: 0, dive: 0 });
 
-/** Seconds to turn into the animal, and back. A leap and a dive take a little longer, so they can be seen. */
-const INTO = 0.62, BACK = 0.5, LEAP = 0.72, DIVE = 0.7;
+/** Seconds to turn into the animal, and back. Kestrel's take a little longer, so her feathers can be seen to open one by one. */
+const INTO: Record<HunterId, number> = { kestrel: 0.74, tusk: 0.62 }, BACK: Record<HunterId, number> = { kestrel: 0.58, tusk: 0.5 }, LEAP = 0.8, DIVE = 0.74;
 /** Both are drawn for a moment around the middle, hidden in the light. */
 const HUNTER_UNTIL = 0.56, ANIMAL_FROM = 0.5;
 
@@ -64,7 +64,7 @@ export function advance(change: Change, hunter: HunterId, inForm: boolean, groun
   }
   // Jumping just after pressing the button still counts as being in the air.
   if (!grounded && Math.abs(before - goal) > 0.7) change.air += (1 - change.air) * (1 - Math.exp(-dt * 20));
-  change.amount = inForm ? Math.min(1, before + dt / (change.leap && hunter === 'kestrel' ? LEAP : INTO)) : Math.max(0, before - dt / (change.dive && hunter === 'kestrel' ? DIVE : BACK));
+  change.amount = inForm ? Math.min(1, before + dt / (change.leap && hunter === 'kestrel' ? LEAP : INTO[hunter])) : Math.max(0, before - dt / (change.dive && hunter === 'kestrel' ? DIVE : BACK[hunter]));
   const middle = (HUNTER_UNTIL + ANIMAL_FROM) / 2;
   return before < middle !== change.amount < middle;
 }
