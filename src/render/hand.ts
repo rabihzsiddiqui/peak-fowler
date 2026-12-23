@@ -174,9 +174,10 @@ export class Hand {
 
 /**
  * How a heavy hand differs from the slender one. The first three are its size against the slender hand's. `fat` is how
- * many times as thick the thumb and fingers then grow around their bones, and `wrist` is flesh added there, in metres.
+ * many times as thick the thumb and fingers then grow around their bones, and `reach` how long they stay against the
+ * palm. `wrist` is flesh added there, in metres, and `claw` the thickness of the claws.
  */
-export const BROAD = { across: 1.22, deep: 1.3, long: 0.97, fat: [1.85, 1.57, 1.53, 1.57, 1.66], wrist: 0.009, relief: 0.6 };
+export const BROAD = { across: 1.22, deep: 1.3, long: 0.97, fat: [1.4, 1.22, 1.2, 1.22, 1.28], reach: 0.88, claw: 0.7, wrist: 0.009, relief: 0.6 };
 
 /**
  * The same hand built heavy. The palm widens along with the fingers and the bones move with it, so thick fingers
@@ -197,6 +198,14 @@ function broaden({ bones, skin }: HandModel): Pick<HandModel, 'bones' | 'skin'> 
     };
   });
 
+  // Each digit draws in towards its own knuckle.
+  const drawn = wide.map((b, i) => {
+    const joint = (i - 1) % 3;
+    if (i < 1 || i > DIGITS.length * 3) return new THREE.Vector3();
+    const knuckle = new THREE.Vector3(...wide[i - joint]!.position);
+    return new THREE.Vector3(...b.position).sub(knuckle).multiplyScalar(BROAD.reach - 1);
+  });
+
   const heavy = skin.clone();
   const position = heavy.getAttribute('position'), normal = heavy.getAttribute('normal');
   const joint = heavy.getAttribute('skinIndex'), weight = heavy.getAttribute('skinWeight');
@@ -213,8 +222,10 @@ function broaden({ bones, skin }: HandModel): Pick<HandModel, 'bones' | 'skin'> 
       if (!share || bone < 1 || bone >= axes.length) continue;
       const { from, along } = axes[bone]!;
       out.subVectors(p, from);
-      out.addScaledVector(along, -out.dot(along));
-      swell.addScaledVector(out, share * (BROAD.fat[Math.floor((bone - 1) / 3)]! * [0.92, 1.05, 1.16][(bone - 1) % 3]! - 1));
+      const ahead = out.dot(along);
+      out.addScaledVector(along, -ahead);
+      swell.addScaledVector(out, share * (BROAD.fat[Math.floor((bone - 1) / 3)]! - 1));
+      swell.addScaledVector(drawn[bone]!, share).addScaledVector(along, share * Math.max(0, ahead) * (BROAD.reach - 1));
     }
     p.add(swell);
     const wrist = BROAD.wrist * THREE.MathUtils.smoothstep(p.z, -0.072, 0.004) / Math.max(0.001, Math.hypot(p.x, p.y + 0.002));
@@ -223,14 +234,19 @@ function broaden({ bones, skin }: HandModel): Pick<HandModel, 'bones' | 'skin'> 
     n.toArray(normals, i * 3);
   }
   heavy.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  return { bones: wide, skin: heavy };
+  const bonesDrawn = wide.map((b, i) => ({
+    ...b,
+    position: new THREE.Vector3(...b.position).add(drawn[i]!).toArray(),
+    length: b.length === undefined ? undefined : b.length * BROAD.reach,
+  }));
+  return { bones: bonesDrawn, skin: heavy };
 }
 
 /** A claw that wraps the end of a finger and hooks down towards the palm. */
 function claw(length: number, thumb: boolean): THREE.BufferGeometry {
-  const size = thumb ? 1.35 : 1.3, end = -length, lift = thumb ? -0.001 : 0;
+  const size = (thumb ? 1.35 : 1.3) * BROAD.claw, end = -length, lift = thumb ? -0.001 : 0;
   return strand(
-    [[0, 0.0015 + lift, end + 0.015], [0, 0.0085 + lift, end - 0.003], [0, 0.0025 + lift, end - 0.021], [0, -0.0085 + lift, end - 0.032]],
+    [[0, 0.0015 + lift, end + 0.015], [0, 0.0085 + lift, end - 0.003], [0, 0.0025 + lift, end - 0.018], [0, -0.0075 + lift, end - 0.0275]],
     0.0082 * size, 0.0068 * size, [1, 0, 0], 0.3, 0.8,
   );
 }
