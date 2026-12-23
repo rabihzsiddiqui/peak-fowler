@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { Space } from '../sim/collision';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
-import type { Change } from './change';
+import type { Change, Shine } from './change';
 import type { Morph } from './morph';
 
 /** What a moving figure needs to know to pose itself for a frame. */
@@ -32,6 +32,8 @@ export interface Figure {
   update(p: Player, motion: Motion): void;
   /** The parts of its body, for growing into its other form. */
   morph: Morph;
+  /** Makes it glow and crumble away. */
+  shine: Shine;
   /** Called after the two forms have been drawn together, for what has to follow its limbs. */
   settle?(change: Change): void;
 }

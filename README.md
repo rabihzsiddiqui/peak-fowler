@@ -52,6 +52,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `flame.ts` is the fire in Tusk's hand, which grows as he charges Ember.
     - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.
     - `props.ts` has the pickups and the jump pads.
+    - `downfall.ts` is what is seen when someone is defeated.
     - `bloom.ts` draws the bird's seeds and the burst they open into, and `beam.ts` draws Ray.
     - `morph.ts` makes a hunter and their animal grow into each other: head to head, arm to wing or front leg, each part moves, turns and resizes until the two match.
     - `plumage.ts` is the feathers Kestrel's cape turns into, which open one after another along her arms.

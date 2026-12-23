@@ -148,7 +148,7 @@ export class Bird implements Figure {
   private tail: { bone: THREE.Bone; turn: number }[] = [];
   /** How far a wing tip reaches from the middle at each step from open to folded. */
   private reach: number[] = [];
-  private shine: Shine;
+  readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, partOf);
   private legs: Leg[];
   /** How far it is on foot, from 0 in flight to 1 on the ground. */

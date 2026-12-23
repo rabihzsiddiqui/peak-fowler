@@ -32,7 +32,7 @@ export class Boar implements Figure {
   private animal = new THREE.Group();
   private body = new Body(this.animal, boarData);
   private ember: Ember;
-  private shine: Shine;
+  readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, (name) => PARTS[name]);
 
   constructor(cloth: number) {

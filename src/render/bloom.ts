@@ -32,7 +32,8 @@ float cloud(vec2 p) {
 }`;
 
 type Uniforms = Record<string, THREE.IUniform>;
-const light = (uniforms: Uniforms, vertexShader: string, fragmentShader: string, side: THREE.Side = THREE.FrontSide) =>
+/** A material that only adds light. */
+export const light = (uniforms: Uniforms, vertexShader: string, fragmentShader: string, side: THREE.Side = THREE.FrontSide) =>
   new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
 
 const SEED_VERTEX = `
@@ -72,7 +73,7 @@ const SEED_FRAGMENT = `
   }`;
 
 /** How far a burst has opened, from 0 to 1: nearly all of it at once, and the rest slowly. */
-const OPEN = 'float open(float t) { return 1.0 - pow(1.0 - clamp(t, 0.0, 1.0), 3.5); }';
+export const OPEN = 'float open(float t) { return 1.0 - pow(1.0 - clamp(t, 0.0, 1.0), 3.5); }';
 
 const SHELL_VERTEX = `
   uniform float age, radius;
