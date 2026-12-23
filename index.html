@@ -7,7 +7,51 @@
     <title>Peak Fowler</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body class="paused">
+  <body class="paused loading">
+    <div id="loading" role="progressbar" aria-label="Loading Peak Fowler">
+      <div class="emblem" aria-hidden="true">
+        <svg class="ring" viewBox="-60 -60 120 120"><circle r="50" /><circle class="marks" r="55" pathLength="96" /><path d="M0-57L5-50 0-43-5-50ZM0 57L5 50 0 43-5 50ZM-57 0L-50 5-43 0-50-5ZM57 0L50 5 43 0 50-5Z" /></svg>
+        <svg class="wing" viewBox="-13 -13 26 26"><path fill-rule="evenodd" d="M11.4-11.2C4-11.6-4.6-9-8.4-1.6C-9.8 1.2-10.4 5-11.4 9.4C-8.8 8.2-6.8 6.6-5.4 4.6C-5.8 6.8-6.2 8.4-7 10.4C-3.4 9.2-1 6.8.2 3.8C.2 5.4 0 6.8-.6 8.6C2.8 6.8 4.6 4.2 5 .8C5.4 1.8 5.4 2.8 5.2 4C9.4-.2 11-5 11.4-11.2ZM8-8.4C6.6-4.4 3-1.6-2-1.2C-4.4-1-6-.2-7 1.2C-5.6-4.6.4-8 8-8.4Z" /></svg>
+        <svg class="wing lit" viewBox="-13 -13 26 26"><path fill-rule="evenodd" d="M11.4-11.2C4-11.6-4.6-9-8.4-1.6C-9.8 1.2-10.4 5-11.4 9.4C-8.8 8.2-6.8 6.6-5.4 4.6C-5.8 6.8-6.2 8.4-7 10.4C-3.4 9.2-1 6.8.2 3.8C.2 5.4 0 6.8-.6 8.6C2.8 6.8 4.6 4.2 5 .8C5.4 1.8 5.4 2.8 5.2 4C9.4-.2 11-5 11.4-11.2ZM8-8.4C6.6-4.4 3-1.6-2-1.2C-4.4-1-6-.2-7 1.2C-5.6-4.6.4-8 8-8.4Z" /></svg>
+      </div>
+      <p class="name">Peak Fowler</p>
+      <p class="state">Loading</p>
+      <p class="tip"></p>
+    </div>
+    <script>
+      // Runs before the rest of the page has arrived. src/loading.ts takes over once the game's code starts.
+      (() => {
+        const screen = document.getElementById('loading');
+        const tips = [
+          'As Kestrel, keep holding Bolt past a full charge until it turns gold.',
+          'As Tusk, hold Ember for a bigger blast that burns.',
+          'Only animals fit through the tunnels.',
+          'The bird can jump three times in a row.',
+          'Ember can hurt you too, so throw it from a distance.',
+          'Ray strikes the moment you cast it.',
+        ];
+        screen.querySelector('.tip').textContent = tips[Math.floor(Math.random() * tips.length)];
+        // When the whole game is one file, its code streams into the page, and data-size says how long it will be.
+        const timer = setInterval(() => {
+          if ('running' in screen.dataset) return clearInterval(timer);
+          const size = Number(screen.dataset.size), code = document.querySelector('script[type=module]');
+          if (!size || !code) return;
+          let arrived = 0;
+          for (const text of code.childNodes) arrived += text.length;
+          screen.style.setProperty('--loaded', String(Math.min(1, arrived / size) * 0.7));
+        }, 150);
+        const failed = (e) => {
+          if (!document.body.classList.contains('loading') || (e.type === 'error' && !(e instanceof ErrorEvent) && e.target.tagName !== 'SCRIPT')) return;
+          clearInterval(timer);
+          screen.classList.add('failed');
+          screen.querySelector('.state').textContent = 'The game could not start';
+          screen.querySelector('.tip').textContent = 'Reload the page to try again. If that does not help, try another browser.';
+        };
+        addEventListener('error', failed, true);
+        addEventListener('unhandledrejection', failed);
+      })();
+    </script>
+
     <canvas id="view"></canvas>
 
     <div id="hud">

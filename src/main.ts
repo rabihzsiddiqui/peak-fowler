@@ -5,6 +5,7 @@ import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
 import { Hud } from './hud';
+import { finishLoading, showLoading } from './loading';
 import { Music } from './music';
 import { inProgress, setupChoices, setupPages, showMenu } from './menu';
 import { DebugCamera } from './render/debugCamera';
@@ -19,11 +20,14 @@ import type { Vec3 } from './sim/vec';
 const RIVALS = ['Shrike', 'Merlin', 'Rook'];
 const PREVIEW = 4; // seconds of music after moving its slider in a paused game
 const RESULT_DELAY = 1.5; // seconds to take in the final blow before the results
+const PATIENCE = 2500; // milliseconds that the loading screen waits for drawing to become smooth
 
 const canvas = $<HTMLCanvasElement>('view');
 const settings = loadSettings();
 const controls = new Controls(settings);
+await showLoading(0);
 await loadHand();
+await showLoading(0.2);
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera);
 const sound = new Sound();
@@ -212,8 +216,30 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+await showLoading(0.4);
 newGame();
+await showLoading(0.7);
+await warmUp();
+finishLoading();
+last = performance.now();
 requestAnimationFrame(frame);
+
+/** Draws the menu's scene behind the loading screen until it no longer stutters, as the first frames take the longest. */
+async function warmUp(): Promise<void> {
+  const draw = () => view.render(game, previous, 0, controls.yaw, controls.pitch, 0, false);
+  view.showcase = true;
+  draw();
+  await showLoading(1);
+  // Your hunter arrives out of their animal form as the screen fades, so get that ready too.
+  view.introduce();
+  const start = performance.now();
+  for (let before = start, smooth = 0; smooth < 3 && before - start < PATIENCE; ) {
+    draw();
+    const now = await new Promise(requestAnimationFrame);
+    smooth = now - before < 50 ? smooth + 1 : 0;
+    before = now;
+  }
+}
 
 // Most browsers hold the menu music back until the first click.
 menuMusic();
