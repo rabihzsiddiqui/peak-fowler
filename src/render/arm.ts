@@ -163,7 +163,7 @@ export class CastingArm {
   private color = new THREE.Color();
   /** How far the magic has swelled into its overcharged state, and the burst of light as it does. */
   private swell = 0;
-  /** How far the fingertips have curled in to hold an overcharge. */
+  /** How far Kestrel's fingertips have curled in to hold a full charge. An overcharge forces them straight. */
   private clench = 0;
   private pop = 0;
   private time = 0;
@@ -233,9 +233,10 @@ export class CastingArm {
     if (over && this.swell === 0) this.pop = 1;
     this.pop *= Math.exp(-dt * 7);
     this.swell = over ? this.swell + (1 - this.swell) * (1 - Math.exp(-dt * 14)) : 0;
-    this.clench += ((over ? 1 : 0) - this.clench) * (1 - Math.exp(-dt * (over ? 9 : 22)));
     // The hand opens as Bolt charges, and closes again a moment after the charge is let go.
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * 6));
+    const holding = this.hunter === 'kestrel' && p.spell === 'bolt' && p.charge > 0 && !over;
+    this.clench += ((holding ? this.opened : 0) - this.clench) * (1 - Math.exp(-dt * (over ? 16 : 22)));
     const { gestures, charged } = HANDS[this.hunter];
     const goal = p.spell === 'bolt' ? mix(gestures.bolt, charged, this.opened) : gestures[p.spell];
     const ease = 1 - Math.exp(-dt * 16);
@@ -272,8 +273,8 @@ export class CastingArm {
       const idle = Math.sin(this.time * 2 + i * 0.8) * 0.03;
       // Cupped fingers give way as Ember's flame grows between them.
       const open = 1 - Math.max(recoil * cast.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8;
-      // Straining to hold an overcharge, the fingertips hook in and tremble.
-      const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! * (1 + (Math.random() - 0.5) * 0.12);
+      // The fingertips hook in around a charge. An overcharge pushes them out straight, trembling.
+      const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! + this.swell * (Math.random() - 0.5) * 0.12;
       this.hand.bend(i, [f.curl[0] * open - idle, f.curl[1] * open + hook * 0.26, f.curl[2] * open + hook * 0.48], f.spread, f.twist);
     });
 
