@@ -3,6 +3,7 @@ import type { Space } from '../sim/collision';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change } from './change';
+import type { Morph } from './morph';
 
 /** What a moving figure needs to know to pose itself for a frame. */
 export interface Motion {
@@ -29,6 +30,10 @@ export interface Figure {
   /** Called when the player casts, so the arm can strike. */
   cast?(spell: SpellId, charge: number): void;
   update(p: Player, motion: Motion): void;
+  /** The parts of its body, for growing into its other form. */
+  morph: Morph;
+  /** Called after the two forms have been drawn together, for what has to follow its limbs. */
+  settle?(change: Change): void;
 }
 
 /** How far the hand has opened for a charge, from 0 to 1. A quick tap barely moves it. */

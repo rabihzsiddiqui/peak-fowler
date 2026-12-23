@@ -22,6 +22,8 @@ interface Quill {
 
 /** How long the last feather waits for the first, compared with the time one takes to open. */
 const LAG = 1.5;
+/** The length of the bird's feathers compared with these. */
+export const BIRD_FEATHER = 0.6;
 
 function quills(): Quill[] {
   const list: Quill[] = [];
@@ -89,8 +91,8 @@ export class Plumage {
     });
   }
 
-  /** `open` is how far the wings have opened, from 0 as a cape to 1. `beat` bends the outer feathers against the stroke. */
-  update(open: number, beat: number): void {
+  /** `open` is how far the wings have opened, from 0 as a cape to 1. `beat` bends the outer feathers against the stroke, and `blend` takes their size to that of the bird's. */
+  update(open: number, beat: number, blend: number): void {
     this.mesh.visible = open > 0;
     if (!open) return;
     const space = this.mesh.parent!;
@@ -113,6 +115,7 @@ export class Plumage {
     }
 
     const root = new THREE.Vector3(), way = new THREE.Vector3(), out = new THREE.Vector3(), trail = new THREE.Vector3(), face = new THREE.Vector3(), hang = new THREE.Vector3(), across = new THREE.Vector3();
+    const scale = lerp(1, BIRD_FEATHER, blend);
     const place = new THREE.Matrix4(), size = new THREE.Vector3(), roll = new THREE.Matrix4();
     this.quills.forEach(({ side, at, turn, length, width, row, order }, i) => {
       const { points } = this.joints[side > 0 ? 1 : 0]!;
@@ -139,7 +142,7 @@ export class Plumage {
       across.crossVectors(way, face);
       root.addScaledVector(face, 0.012 + row * 0.014 - (at + 1) * 0.004);
       place.makeBasis(across, way, face).multiply(roll.makeRotationY(side * 0.2));
-      size.set(width * lerp(0.4, 1, grown), length * lerp(0.3, 1, grown), length).multiplyScalar(mine > 0 ? 1 : 0);
+      size.set(width * lerp(0.4, 1, grown), length * lerp(0.3, 1, grown), length).multiplyScalar(mine > 0 ? scale : 0);
       this.mesh.setMatrixAt(i, place.scale(size).setPosition(root));
     });
     this.mesh.instanceMatrix.needsUpdate = true;

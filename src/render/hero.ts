@@ -3,7 +3,7 @@ import bodyData from '../assets/body/body.bin?inline';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
-import { carryHunter, ease, pathOf, Shine, swell } from './change';
+import { carryHunter, type Change, ease, hunterGone, pathOf, Shine, swell } from './change';
 import { wearFace } from './face';
 import { Fighter, type Style } from './fighter';
 import { openHand, type Figure, type Motion } from './figure';
@@ -12,6 +12,7 @@ import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
 import { dyes, glowSprite, HERO, magicColour, rehue, shaded, SPELL_COLOURS, surface } from './palette';
 import { Plumage } from './plumage';
+import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import { grid, type Limb } from './shape';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'wing', HandPose> = {
@@ -63,6 +64,21 @@ const HEAD = 1.2;
 /** Jewellery is too thin to cast a shadow that shows. */
 const fine = (mesh: THREE.Mesh) => Object.assign(mesh, { receiveShadow: true });
 
+/** Her parts, matched with the falcon's in bird.ts. Her hair counts as part of her head, and her skirt becomes the tail. */
+const ANATOMY: Anatomy = {
+  torso: { bone: 'spine_02', at: [0, 1.15, -0.03], size: [0.26, 0.6, 0.2] },
+  head: { bone: 'head', at: [0, 1.625, -0.04], size: [0.2, 0.24, 0.23] },
+  tail: { bone: 'pelvis', at: [0, 0.66, 0.08], size: [0.5, 0.8, 0.46] },
+};
+for (const [s, side] of [['l', -1], ['r', 1]] as const) {
+  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.148, 1.37, -0.02], to: [side * 0.301, 1.206, -0.024], size: [0.075, 0.075], flat: true };
+  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.301, 1.206, -0.024], to: [side * 0.408, 1.088, -0.156], size: [0.055, 0.055], flat: true };
+  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.408, 1.088, -0.156], to: [side * 0.46, 1.0, -0.27], size: [0.06, 0.035], flat: true };
+  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.072, 0.964, -0.013], to: [side * 0.066, 0.581, -0.046], size: [0.13, 0.14] };
+  ANATOMY[`shin_${s}`] = { bone: `calf_${s}`, from: [side * 0.066, 0.581, -0.046], to: [side * 0.055, 0.133, -0.023], size: [0.08, 0.09] };
+  ANATOMY[`foot_${s}`] = { bone: `foot_${s}`, from: [side * 0.055, 0.133, -0.023], to: [side * 0.061, 0.01, -0.16], size: [0.08, 0.07] };
+}
+
 export class Hero implements Figure {
   readonly group = new THREE.Group();
   readonly focus = new THREE.Object3D();
@@ -76,6 +92,9 @@ export class Hero implements Figure {
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private fighter = new Fighter(this.body, STYLE);
   private shine: Shine;
+  readonly morph: Morph;
+  /** How far her wings have opened, and how hard they beat. */
+  private wings = { open: 0, beat: 0 };
 
   /** Opponents have her hair and clothes in their own colour. */
   constructor(cloth?: number) {
@@ -96,6 +115,7 @@ export class Hero implements Figure {
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic);
     for (const arm of this.arms) this.addJewellery(arm);
+    this.morph = new Morph(this.body, ANATOMY, hunterPart, [{ node: this.outfit.hips, part: 'tail' }]);
     this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
   }
 
@@ -204,7 +224,7 @@ export class Hero implements Figure {
     if (billow) this.outfit.drape.follow(this.arms.map((arm) => arm.swing));
     const path = pathOf('kestrel', change);
     carryHunter(this.figure, 'kestrel', path);
-    this.shine.set(path.shine);
+    this.shine.set(path.shine, hunterGone(change));
     magicColour(p, this.magic.material.color);
     // A little magic stays in her hand between casts.
     const lit = Math.max(raised, 0.45 * (1 - taken));
@@ -213,13 +233,17 @@ export class Hero implements Figure {
     // Her cape is drawn up as feathers drop from under it, one after another out to her fingertips.
     const starts = lerp(lerp(0.05, 0.02, leap), 0.3, dive), ends = lerp(lerp(0.46, 0.42, leap), 0.56, dive);
     const open = THREE.MathUtils.clamp((amount - starts) / (ends - starts), 0, 1);
-    this.plumage.update(open, beat * spread);
+    this.wings = { open, beat: beat * spread };
     const limbs = this.legs();
     for (const cloth of this.outfit.cape) {
       cloth.gathered = ease(open, 0.04, 0.6);
       if (billow) cloth.update(time, drift);
     }
     if (billow) for (const cloth of this.outfit.skirt) cloth.update(time, drift, limbs);
+  }
+
+  settle(change: Change): void {
+    this.plumage.update(this.wings.open, this.wings.beat, blendOf(change));
   }
 
   /** Where her thighs and calves are, measured from her hips, so that the skirt can lie over them. */
