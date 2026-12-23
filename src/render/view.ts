@@ -366,7 +366,7 @@ export class View {
     const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
     const space = spaceAround(game.room.solids, pos, p.vel, yaw);
     if (!alive) change.amount = p.inForm ? 1 : 0;
-    else if (advance(change, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel));
+    else if (advance(change, p.hunter, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel));
     // In first person you see yourself only once the camera is clear of your body. A wall close behind can stop it
     // from ever getting clear.
     const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > (p.hunter === 'tusk' ? 1.7 : 1.1));
