@@ -55,7 +55,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     focus: [-0.032, -0.028, -0.073],
     glow: 0.034,
     behind: 0.1,
-    cast: { slide: 0.035, back: 0, lift: 0, flick: 0.06, open: 0.6 },
+    cast: { slide: 0.032, back: 0, lift: 0, flick: 0.03, open: 0.5 },
   },
   // The palm turns up and cups a flame.
   ember: {
@@ -112,7 +112,7 @@ const HEAVY: Gesture = {
   focus: [-0.03, -0.047, -0.07],
   glow: 0.034,
   behind: 0.1,
-  cast: { slide: 0.04, back: 0, lift: 0, flick: 0.05, open: 0.55 },
+  cast: { slide: 0.035, back: 0, lift: 0, flick: 0.03, open: 0.45 },
 };
 
 /** The same at full charge: the hand comes up and opens. */
@@ -168,10 +168,10 @@ const SPRINGS: Record<SpellId, { speed: number; damping: number }> = {
 };
 
 /**
- * How fast each finger opens as a spell leaves the hand, the thumb first. The later ones follow a moment behind, so the
- * hand opens like a wave. Between rapid shots the fingers never close all the way, which keeps them from fluttering.
+ * Quick Bolts brace the fingers open. They stay that way until this many seconds after the last one, and only then
+ * relax, slowly. Moving them with every shot looks like squeezing.
  */
-const RIPPLE = [42, 50, 38, 29, 23];
+const BRACED = 0.7;
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -196,11 +196,12 @@ export class CastingArm {
   private jolt = 0;
   private jolting = 0;
   private lean = 0;
-  /** The push of the last spell on the fingers, and how far open each of them is from it. */
-  private burst = 0;
-  private flung = RIPPLE.map(() => 0);
+  /** Seconds since the last cast, and how far the fingers are braced for the next. */
+  private since = Infinity;
+  private firm = 0;
   private along = new THREE.Vector3(); // the forearm, towards the elbow
   private flash = 0;
+  private spin = 0; // which way the star of the last cast points
   /** Seconds since Ember was thrown, and how far the hand was drawn back at the time and is now. */
   private thrown = Infinity;
   private from = 0;
@@ -277,7 +278,8 @@ export class CastingArm {
     const far = 0.35 + strength * 0.65 + this.swell * 0.3;
     this.jolting += far * speed * Math.exp((damping / loose) * Math.acos(damping));
     this.lean = (Math.random() * 2 - 1) * strength;
-    this.burst = 1;
+    this.since = 0;
+    this.spin = Math.random() * Math.PI;
   }
 
   /** Lets the spring pull the hand back. In small steps, so that it moves the same at any frame rate. */
@@ -300,8 +302,8 @@ export class CastingArm {
     this.settle(p.spell, dt);
     this.kick *= Math.exp(-dt * 11);
     this.recoil += (this.kick - this.recoil) * (1 - Math.exp(-dt * 30));
-    this.burst *= Math.exp(-dt * 12);
-    this.flung = this.flung.map((open, i) => open + (this.burst - open) * (1 - Math.exp(-dt * RIPPLE[i]!)));
+    this.since += dt;
+    this.firm += this.since < BRACED ? (1 - this.firm) * (1 - Math.exp(-dt * 26)) : -this.firm * (1 - Math.exp(-dt * 4));
     this.flash *= Math.exp(-dt * 16);
     if (this.thrown < LOB.release && this.thrown + dt >= LOB.release) this.flash = 1;
     this.thrown += dt;
@@ -372,13 +374,12 @@ export class CastingArm {
       const open = 1 - Math.max(lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + Math.max(0, making.gather * (1 - making.flame)) * 0.35;
       // The fingertips hook in around a charge. An overcharge pushes them out straight, trembling.
       const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! + this.swell * (Math.random() - 0.5) * 0.12;
-      // Each cast pushes the fingers apart and nearly straight, and they curl back in after it.
-      const flung = this.flung[i]! * cast.open;
+      const firm = this.firm * cast.open;
       this.hand.bend(i, [
-        f.curl[0] * open - idle - flung * 0.16,
-        f.curl[1] * open * (1 - flung) + hook * 0.26,
-        f.curl[2] * open * (1 - flung) + hook * 0.48,
-      ], f.spread * (1 + flung * 0.7), f.twist);
+        f.curl[0] * open - idle * (1 - this.firm) - firm * 0.12,
+        f.curl[1] * open * (1 - firm) + hook * 0.26,
+        f.curl[2] * open * (1 - firm) + hook * 0.48,
+      ], f.spread * (1 + firm * 0.7), f.twist);
     });
 
     const tip = new THREE.Vector3();
@@ -406,11 +407,13 @@ export class CastingArm {
     this.core.position.copy(this.halo.position);
     this.halo.scale.setScalar(size * 2.4 * further);
     this.core.scale.setScalar(size * 0.9 * further);
-    this.flare.visible = this.swell > 0;
+    // Every Bolt leaves a short star of light in the palm. An overcharge holds one that turns.
+    const star = p.spell === 'bolt' ? this.flash : 0;
+    this.flare.visible = this.swell > 0 || star > 0.02;
     this.flare.material.color.copy(color);
-    this.flare.material.rotation = this.time * 1.8;
+    this.flare.material.rotation = this.swell > 0 ? this.time * 1.8 : this.spin;
     this.flare.position.copy(this.halo.position);
-    this.flare.scale.setScalar(size * (2 + Math.sin(this.time * 31) * 0.2 + this.pop) * this.swell * further);
+    this.flare.scale.setScalar((size * (2 + Math.sin(this.time * 31) * 0.2 + this.pop) * this.swell + star * 0.42) * further);
     // The flames climb out of Tusk's palm as he feeds them, leap up when they are ready, and stay high.
     // A new one starts thin and white hot.
     const burning = ember ? Math.max(0, making.flame) : 0;
