@@ -480,6 +480,24 @@ describe('space around an animal', () => {
     expect(across.headroom).toBeCloseTo(1.25);
   });
 
+  it('does not take a slope or a ceiling high over the floor for a tunnel', () => {
+    for (const { solids } of [arena, mews]) {
+      for (const slope of solids.filter((s) => s.rise)) {
+        const [x, z] = [(slope.min.x + slope.max.x) / 2, (slope.min.z + slope.max.z) / 2], y = topAt(slope, x, z);
+        if (firstSolidHit({ x, y: y + 0.1, z }, { x, y: y + 4, z }, solids) !== null) continue;
+        for (const [side, up] of [['x', '+x'], ['x', '-x'], ['z', '+z'], ['z', '-z']] as const) {
+          const uphill = { ...still, [side]: up[0] === '+' ? 13 : -13 };
+          expect(spaceAround(solids, { x, y, z }, uphill, 0).headroom).toBeGreaterThan(2);
+        }
+      }
+    }
+    const floor: Solid[] = [
+      { min: { x: -5, y: -1, z: -5 }, max: { x: 5, y: 0, z: 5 }, style: 'floor' },
+      { min: { x: -5, y: 4, z: -5 }, max: { x: 5, y: 5, z: 5 }, style: 'floor' },
+    ];
+    expect(spaceAround(floor, { x: 0, y: 3, z: 0 }, still, 0).headroom).toBeGreaterThan(2);
+  });
+
   it('sees a tunnel coming at full speed', () => {
     const at = { x: 17.6, y: 0, z: 13.5 };
     expect(spaceAround(arena.solids, at, still, 0).right).toBe(SPACE_REACH);
