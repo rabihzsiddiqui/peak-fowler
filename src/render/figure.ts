@@ -27,6 +27,8 @@ export interface Figure {
   group: THREE.Group;
   /** Where spells leave from. */
   focus?: THREE.Object3D;
+  /** Between a hunter's eyes, for your view to leave from and return to. */
+  eyes?: THREE.Object3D;
   /** Called when the player casts, so the arm can strike. */
   cast?(spell: SpellId, charge: number): void;
   update(p: Player, motion: Motion): void;

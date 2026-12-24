@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EMBER, HUNTERS, MINE } from '../sim/arsenal';
+import { EMBER, HUNTERS, MINE, type HunterId } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
@@ -8,7 +8,7 @@ import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
 import { Blooms } from './bloom';
-import { advance, animalShows, ease, hunterShows, newChange, type Change } from './change';
+import { advance, animalShows, ease, hunterShows, newChange, untilHunter, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
@@ -34,8 +34,13 @@ const SHOT_POOL = 48;
 const RAY_POOL = 4;
 const PUFF_POOL = 24;
 const PUFF_TIME = 0.24;
-/** The way between your eyes and the place behind your animal: seconds out and back, and how much wider the view gets on the way, in degrees. */
-const FLIGHT = { out: 0.42, back: 0.34, wide: 17 };
+/**
+ * The way between your eyes and the place behind your animal: the least seconds it takes out and back, how far the change
+ * back has to be before the view sets off, how long after it the view arrives, and how much wider it gets, in degrees.
+ */
+const FLIGHT = { out: 0.42, back: 0.34, from: 0.55, after: 0.07, wide: 17 };
+/** Metres behind the eyes where the back of the head is. Any closer, and the view is inside it. */
+const HEAD: Record<HunterId, number> = { kestrel: 0.3, tusk: 0.38 };
 const FORM_CAMERA_DISTANCE = 4.2;
 const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
 const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its true path
@@ -134,6 +139,11 @@ export class View {
   private outside = false; // whether your own hunter is in view
   private fov = VERTICAL_FOV;
   private formBlend = 0; // 0 in first person, 1 behind the animal form
+  private landing = FLIGHT.back; // seconds for the way back into your eyes
+  private away = 0; // metres from your eyes to the view
+  private within = true; // whether the view is inside your hunter's head
+  private through = 0; // how much the view is passing through your eyes
+  private lowered = 0; // how far the hand has sunk out of view, from 0 to 1
   private stride = 0;
   private lastPos = vec();
   private time = 0;
@@ -309,7 +319,7 @@ export class View {
     if (this.arm) this.armScene.remove(this.arm.group);
     this.arm = new CastingArm(game.players[0]!.hunter);
     this.armScene.add(this.arm.group);
-    this.formBlend = 0;
+    this.formBlend = this.through = this.lowered = 0;
     this.lastPos = { ...game.players[0]!.pos };
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
@@ -368,7 +378,7 @@ export class View {
 
   /** From 0 to 1, how much your view is passing through your eyes, on its way out or back in. */
   get passing(): number {
-    return this.outside ? 0 : Math.sin(Math.PI * Math.min(1, this.formBlend * 1.6) ** 0.45);
+    return this.outside ? 0 : this.through;
   }
 
   /** Turns a slope away from the aim into pixels on the screen. */
@@ -500,7 +510,7 @@ export class View {
     if (this.posing !== this.showcase) {
       this.posing = this.showcase;
       this.avatars[0]!.change.amount = 0;
-      this.formBlend = 0;
+      this.formBlend = this.through = this.lowered = 0;
       this.resize();
     }
     const at = game.players.map((p, i) => new THREE.Vector3().copy(previous[i]!).lerp(new THREE.Vector3().copy(p.pos), alpha));
@@ -529,9 +539,10 @@ export class View {
     if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
     this.lastPos = at[0]!;
     this.arm.update(this.seenAs(you), this.stride, this.camera.aspect, step);
-    // The hand swings out of view as the change begins, and comes back up after it.
-    this.arm.group.position.x += this.formBlend * 0.25;
-    this.arm.group.position.y -= this.formBlend * 0.35;
+    // Back in your eyes, the hand comes up into view.
+    this.lowered = this.within ? this.lowered * Math.exp(-step * 13) : 1;
+    this.arm.group.position.x += this.lowered * 0.1;
+    this.arm.group.position.y -= this.lowered * 0.3;
     this.world.updateMatrixWorld();
     for (const { by, to } of this.rayCasts.splice(0)) this.showRay(this.handOf(game.players[by]!), to);
     this.updateShots(game, alpha, step);
@@ -550,7 +561,7 @@ export class View {
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
-    if (!this.outside && this.formBlend < 0.5 && you.health > 0) {
+    if (!this.outside && this.within && you.health > 0) {
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
@@ -590,11 +601,12 @@ export class View {
   /** First person as a hunter, swinging out behind the body as an animal, and rising above it when defeated. */
   private placeCamera(game: Game, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const p = game.players[0]!;
-    // Changing back, the camera waits until the hunter has taken shape before it returns to their eyes.
-    const outside = p.inForm || p.health <= 0 || this.avatars[0]!.change.amount > 0.46;
-    this.formBlend = THREE.MathUtils.clamp(this.formBlend + (outside ? dt / FLIGHT.out : -dt / FLIGHT.back), 0, 1);
+    // Changing back, the camera waits for the hunter to take shape, and gets to their eyes just after they stand there.
+    const { change } = this.avatars[0]!, outside = p.inForm || p.health <= 0 || change.amount > FLIGHT.from;
+    if (outside) this.landing = Math.max(FLIGHT.back, untilHunter(change, p.hunter) + FLIGHT.after);
+    this.formBlend = THREE.MathUtils.clamp(this.formBlend + (outside ? dt / FLIGHT.out : -dt / this.landing), 0, 1);
     // It bursts out of your eyes and settles behind the animal, then falls back into them faster and faster.
-    const pulled = 1 - (1 - this.formBlend) ** 2.4;
+    const pulled = 1 - (1 - this.formBlend) ** 2;
     const wider = this.still.matches || this.posing ? 0 : FLIGHT.wide * Math.sin(Math.PI * Math.sqrt(this.formBlend));
     if (Math.abs(this.camera.fov - this.fov - wider) > 0.01) {
       this.camera.fov = this.fov + wider;
@@ -602,9 +614,9 @@ export class View {
     }
 
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
-    this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
+    const eyes = this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z).clone();
     // Follows the height of the body as it changes, so the view never jumps.
-    const height = THREE.MathUtils.lerp(STAND_HEIGHT, HUNTERS[p.hunter].form.height, this.avatars[0]!.change.amount);
+    const height = THREE.MathUtils.lerp(STAND_HEIGHT, HUNTERS[p.hunter].form.height, change.amount);
     this.outside = this.debug.on;
     if (this.debug.on) {
       this.debug.place(this.camera, pos, height, yaw, game.room.solids);
@@ -618,8 +630,14 @@ export class View {
       };
       const clear = Math.max(0, (firstSolidHit(pivot, far, game.room.solids) ?? 1) - 0.06);
       const behind = new THREE.Vector3().copy(pivot).lerp(new THREE.Vector3().copy(far), clear);
-      this.camera.position.lerp(behind, pulled);
+      // From above the animal, the way back levels out into a straight line through the head, along your gaze.
+      const line = new THREE.Vector3().copy(dir).multiplyScalar(-Math.max(0, eyes.clone().sub(behind).dot(dir)));
+      this.camera.position.copy(eyes).addScaledVector(line, pulled).addScaledVector(behind.sub(eyes).sub(line), pulled ** 2);
     }
+    this.away = this.camera.position.distanceTo(eyes);
+    this.within = this.formBlend < 0.5 && this.away < HEAD[p.hunter];
+    const passing = this.formBlend > 0 && this.formBlend < 1 ? 1 - ease(this.away, 0.5, 2) : 0;
+    this.through = Math.max(this.through * Math.exp(-dt * 12), Math.min(passing, this.through + dt * 18));
     this.camera.updateMatrixWorld();
   }
 
@@ -633,11 +651,11 @@ export class View {
     const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
     const space = spaceAround(game.room.solids, pos, p.vel, yaw);
     if (alive && advance(change, p.hunter, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel), skinOf(p).dye);
-    // In first person you see yourself only once the camera is clear of your body. A wall close behind can stop it
-    // from ever getting clear.
-    const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > (p.hunter === 'tusk' ? 1.7 : 1.1));
-    hunter.group.visible = shown && seen && hunterShows(change);
-    form.group.visible = shown && seen && animalShows(change);
+    // You see your own hunter for as long as the camera is outside their head. An animal has to be further from it, and a
+    // wall close behind can stop the camera from ever getting that far.
+    const own = p.id === 0 && !this.outside, clear = !own || this.camera.position.distanceTo(pos) > 1.2;
+    hunter.group.visible = shown && (!own || (alive ? !this.within : clear && this.away > 1.1)) && hunterShows(change);
+    form.group.visible = shown && clear && animalShows(change);
     shield.visible = alive && p.shield > 0 && p.id !== 0;
 
     // In first person your own flames would hide everything, so the life bar burns instead.
@@ -651,7 +669,7 @@ export class View {
     const billow = this.frustum.intersectsSphere(REACH) && (near || (this.frame + p.id) % 2 === 0);
 
     if (alive && p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
-    const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible);
+    const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible || own);
     for (const figure of [hunter, form]) {
       // During a change both are posed, because each takes its proportions partly from the other.
       if (!figure.group.visible && !changing) continue;
@@ -665,6 +683,12 @@ export class View {
     if (hunter.group.visible || form.group.visible) {
       growTogether(hunter.morph, form.morph, change);
       hunter.settle?.(change);
+    }
+    if (own && alive && hunter.group.visible) {
+      // Fighting stances are lower than your view, and heads bob. Near the camera the body shifts a little, so that it
+      // leaves from right between the eyes and goes back in there.
+      const gap = EYES.copy(pos).setY(pos.y + EYE_HEIGHT).sub(hunter.eyes!.getWorldPosition(new THREE.Vector3())).clampLength(0, 0.6);
+      hunter.group.position.addScaledVector(gap, (1 - ease(this.away, 0.8, 3)) * (1 - ease(change.amount, 0.1, 0.4)));
     }
     if (alive && hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
       this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);
@@ -732,7 +756,7 @@ const lightOf = (p: Player) => skinOf(p).light.getHex();
 const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random());
 
 const UP = new THREE.Vector3(0, 1, 0);
-const TOP = new THREE.Vector3();
+const EYES = new THREE.Vector3();
 const VIEW = new THREE.Matrix4();
 /** Everything a hunter's cape can reach. */
 const REACH = new THREE.Sphere(new THREE.Vector3(), 1.7);
