@@ -671,15 +671,8 @@ body {
   stroke: none;
 }
 
-#crosshair .core,
-#crosshair .plume {
+#crosshair .core {
   opacity: 0;
-}
-
-/* Paler than the seeds, so that jumps and bombs read apart. */
-#crosshair .plume {
-  fill: color-mix(in srgb, var(--spell) 14%, white);
-  stroke: none;
 }
 
 #crosshair .line.spent {
