@@ -121,6 +121,8 @@ export class Sound {
     const ears = game.players[0]!.pos;
     const near = (from: Player['pos']) => Math.max(0, 1 - Math.hypot(from.x - ears.x, from.y - ears.y, from.z - ears.z) / 32) ** 2 * 0.7;
     for (const p of game.players) this.gather(p, p.id === 0 ? 1 : near(p.pos));
+    // A charged Bolt has its own blow to the body, instead of the smack of a quick one.
+    const slammed = game.events.some((e) => e.type === 'burst' && e.by === 0 && e.body && e.charge >= HEAVY);
     for (const e of game.events) {
       const from = 'pos' in e ? e.pos : game.players[e.by]!.pos;
       const yours = e.by === 0;
@@ -144,13 +146,18 @@ export class Sound {
         case 'charged':
           this.keep(this.signals, e.by, this.play(e.spell === 'bolt' ? 'bolt-overcharge' : 'ember-ready'));
           break;
-        case 'burst': this.play('burst'); break;
+        case 'burst':
+          if (e.charge < HEAVY) break;
+          this.play(e.over ? 'burst' : 'bolt-land');
+          if (yours && e.body) this.play('slam');
+          break;
         case 'burn': this.play('burn'); break;
         case 'hit':
           if (e.victim === 0) {
             this.loudness = 1;
             this.play('hurt');
-          } else if (yours) this.play(e.victim === undefined ? 'chip' : 'hit');
+          } else if (yours && e.victim === undefined) this.play('chip');
+          else if (yours && !slammed) this.play('hit');
           break;
         case 'destroyed':
           // Your own defeat is as loud as a takedown, whoever caused it.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
 import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, SPELLS, type HunterId } from '../src/sim/arsenal';
-import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
+import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, lineUp, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
 import { arena, mews, testRoom, type Room, type Solid } from '../src/sim/room';
 
 const idle: Command = IDLE;
@@ -261,6 +261,22 @@ describe('spells', () => {
     tusk.players[0]!.ammo.bolt = 9;
     run(tusk, TICK, { select: 'bolt' });
     expect(charged(tusk, 3)).toMatchObject({ cues: 0, shot: { over: false } });
+  });
+
+  it('tells a charged bolt landing on a wall from one landing on a hunter, and quick ones from both', () => {
+    const bursts = (held: number, foe: boolean) => {
+      const game = create({ ...testRoom, targets: [] }, lineUp('kestrel', foe ? 1 : 0));
+      const { pos } = game.players[0]!;
+      if (foe) Object.assign(game.players[1]!, { pos: { ...pos, z: pos.z - 3 }, shield: 0, health: 1e4 });
+      const heard: Game['events'] = [];
+      run(game, held, { fire: true }, () => heard.push(...game.events));
+      run(game, 1.5, {}, () => heard.push(...game.events));
+      return heard.filter((e) => e.type === 'burst');
+    };
+    expect(bursts(TICK, false)).toEqual([]);
+    expect(bursts(1.2, false)).toMatchObject([{ charge: 1, over: false, body: false }]);
+    expect(bursts(1.6, false)).toMatchObject([{ over: true, body: false }]);
+    expect(bursts(1.6, true)).toMatchObject([{ over: true, body: true }]);
   });
 
   /** Overcharges a Bolt at an opponent 15 m ahead who then moves sideways, and tells whether it struck them. */

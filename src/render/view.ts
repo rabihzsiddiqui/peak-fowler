@@ -437,7 +437,7 @@ export class View {
         this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
         this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
       }
-      if (e.type === 'burst') {
+      if (e.type === 'burst' && e.over) {
         this.puff(e.pos, 5, OVERCHARGED);
         this.sparks.spray(45, e.pos, BURST);
         this.sparks.spray(1, e.pos, { ...FLASH, color: OVERCHARGED });
