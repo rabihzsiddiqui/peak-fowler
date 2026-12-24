@@ -124,6 +124,34 @@ function gather(rise, hold) {
     [surge(total, climb(116, 233), 4, grow), 0.3],
     [air(total, 'band', climb(260, 1150), 2.2, grow), 0.8],
     [air(total, 'band', climb(700, 2600), 1.4, (t) => grow(t) ** 2), 0.18]).map((v, i) => v * throb[i] * Math.min(1, i / RATE / 0.05));
+  return seamless(sound, hold, blend);
+}
+
+/**
+ * Tusk's fire feeding on itself: a growl that climbs from the ground up as the flame grows, then a furnace held in the
+ * fist, heaving like a slow heart. The last `hold` seconds repeat without a seam, so `hold` must fit whole beats.
+ */
+function stoke(rise, hold) {
+  const blend = 0.35, total = rise + blend + hold, beats = 2;
+  const full = (t) => Math.min(1, t / rise);
+  const climb = (from, to) => (u) => from * (to / from) ** full(u * total) ** 1.4;
+  const grow = (t) => 0.14 + 0.86 * full(t) ** 1.6;
+  const sound = mix(total,
+    [surge(total, climb(36, 73), 9, grow), 1.1],
+    [surge(total, climb(73, 147), 7, grow), 0.8],
+    [surge(total, climb(110, 220), 5, (t) => grow(t) ** 1.5), 0.35],
+    [roar(total, climb(260, 1500), grow), 1.5],
+    [air(total, 'band', climb(500, 2600), 0.8, (t) => grow(t) ** 2), 0.3]);
+  // The heaving only sets in as the fire fills, and each beat pushes up quickly and sinks slowly.
+  const beat = (t) => { const x = (((t - rise) * beats) % 1 + 1) % 1; return x < 0.18 ? Math.sin((x / 0.18) * (Math.PI / 2)) ** 2 : 0.5 + 0.5 * Math.cos(((x - 0.18) / 0.82) * Math.PI); };
+  return seamless(drive(sound, 0.8).map((v, i) => {
+    const t = i / RATE;
+    return v * grow(t) ** 0.3 * (1 - 0.45 * full(t) ** 4 * (1 - beat(t))) * Math.min(1, t / 0.05);
+  }), hold, blend);
+}
+
+/** Blends the end of a sound into what comes before its last `hold` seconds, so that those can repeat. */
+function seamless(sound, hold, blend) {
   const loop = Math.round(hold * RATE), last = Math.round(blend * RATE);
   const out = sound.slice(0, sound.length);
   for (let i = 0; i < last; i++) {
@@ -222,7 +250,7 @@ function loudness(sound) {
 }
 
 function save(name, sound, target) {
-  const repeats = name === 'bolt-charge';
+  const repeats = name.endsWith('-charge');
   // Round off the highest peaks rather than cutting them, then bring the loudness back.
   let gain = 0;
   for (let round = 0; round < 12; round++) {
@@ -292,11 +320,24 @@ const SOUNDS = [
     [air(0.3, 'band', slide(500, 1500), 1.1, swell(0.09, 0.22)), 0.5],
     [grain(0.12, 0.9, between(1.1, 1.2), swell(0.03, 1), 'ember-charged'), 1.6],
     [thud(0.3, 130, 60, 0.05), 0.35]), 0.4, 0.9, 0.4)],
-  // Fire gathering in Tusk's fist until it catches.
-  ['ember-ready', 1, -38, () => echo(mix(1.3,
-    [flame(0.5, slide(200, 1600), (t) => (t / 0.5) ** 2, 34), 1.4],
-    [roar(0.8, slide(2600, 300), swell(0.01, 0.8)), 1.3, 0.46],
-    [thud(0.4, 110, 50, 0.06), 0.5, 0.46]), 0.4, 0.9)],
+  // Fire gathering in Tusk's fist: 1 s of rising, then two seconds that repeat while it is held.
+  ['ember-charge', 1, -35.5, () => stoke(1, 2)],
+  // It catches: two blows like a war drum, the second one deeper, with the fire bursting up and a growl that sinks away.
+  ['ember-ready', 1, -33, () => echo(drive(mix(1.9,
+    [air(0.05, 'low', slide(4200, 700), 0.8, swell(0.0008, 0.05)), 1.3],
+    [thud(0.5, 210, 58, 0.045), 1],
+    [thud(1.1, 170, 40, 0.09), 1.5, 0.15],
+    [air(0.08, 'low', slide(3000, 500), 0.8, swell(0.001, 0.08)), 1.2, 0.15],
+    [surge(1.5, tear(330, 73, 0.4), 9, swell(0.004, 1.7)), 1, 0.15],
+    [surge(1.4, tear(495, 110, 0.4), 6, swell(0.004, 1.4)), 0.5, 0.15],
+    [roar(1.7, slide(3400, 260), swell(0.02, 1.9)), 1.7, 0.13],
+    [grain(0.05, 1.6, 0.6, swell(0.02, 1.9), 'ember-charged'), 2, 0.15]), 0.9), 0.5, 1.5, 0.35)],
+  // The weight behind a full charge as it leaves his hand. It plays under Rabih's recording, which carries the fire itself.
+  ['ember-heave', 1, -34, () => echo(drive(mix(1.2,
+    [air(0.04, 'low', slide(3200, 600), 0.8, swell(0.0008, 0.04)), 1.1],
+    [thud(1, 190, 38, 0.08), 1.4],
+    [surge(0.8, tear(390, 62, 0.4), 8, swell(0.004, 0.9)), 0.9],
+    [roar(1.1, slide(2400, 200), swell(0.01, 1.2)), 0.9]), 0.9), 0.4, 1.1, 0.35)],
   ['blast', 3, -39, () => echo(mix(1.5,
     [air(0.06, 'low', slide(5000, 1200), 0.8, swell(0.001, 0.06)), 1.2],
     [roar(1.4, slide(2100, 150), swell(0.005, 1.5)), 1.5],
