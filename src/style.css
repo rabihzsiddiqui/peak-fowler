@@ -166,8 +166,39 @@ body {
   opacity: 0.75;
 }
 
+/* The buttons keep their place while they are out of sight, so that nothing jumps when they appear. */
+#loading .actions {
+  order: 0;
+  justify-content: center;
+  align-content: flex-start;
+  margin-top: 20px;
+}
+
+#loading .note {
+  margin-top: 14px;
+  font-size: 16px;
+}
+
+#loading :is(.actions, .note) {
+  transition: opacity 0.4s;
+}
+
+#loading:not(.ready) :is(.actions, .note),
+#loading.ready:not(.optional) .note {
+  opacity: 0;
+  visibility: hidden;
+}
+
+#loading.ready:not(.optional) #optimize {
+  display: none;
+}
+
 #loading.failed .ring {
   animation: none;
+}
+
+#loading.failed :is(.actions, .note) {
+  display: none;
 }
 
 @media (max-height: 420px) {
@@ -181,7 +212,19 @@ body {
   }
 
   #loading .tip {
+    min-height: 0;
     margin-top: 6px;
+  }
+
+  #loading :is(.actions, .note) {
+    margin-top: 12px;
+  }
+}
+
+/* Here the buttons are stacked. Keep room for both after one of them goes. */
+@media (max-width: 420px) {
+  #loading .actions {
+    min-height: 126px;
   }
 }
 
@@ -967,7 +1010,7 @@ p {
   background: var(--face);
 }
 
-.actions #play {
+.actions :is(#play, #enter) {
   --face: linear-gradient(#3f5cf0, #1b2288);
   min-width: 210px;
   color: #fff;
@@ -1269,7 +1312,7 @@ body:not(.touch) .touch-help {
     font-size: 20px;
   }
 
-  .actions #play {
+  .actions :is(#play, #enter) {
     min-width: 150px;
     font-size: 25px;
   }

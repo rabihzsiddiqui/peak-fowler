@@ -19,10 +19,15 @@ const LOUDEST = 0.25;
 
 /** Decodes a sound that ships inside the page as a data address. */
 export function decode(context: AudioContext, address: string): Promise<AudioBuffer> {
+  return context.decodeAudioData(toBytes(address));
+}
+
+/** Reads a data address. For a whole track this takes long enough to hold up a frame. */
+export function toBytes(address: string): ArrayBuffer {
   const text = atob(address.slice(address.indexOf(',') + 1));
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
-  return context.decodeAudioData(bytes.buffer);
+  return bytes.buffer;
 }
 
 /** The sounds of spells, hits and movement. */

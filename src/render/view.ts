@@ -106,6 +106,8 @@ export class View {
 
   /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
   showcase = false;
+  /** Whether everything in this game has been drawn once. */
+  rehearsed = false;
   private posing = false; // whether the last frame was drawn that way
   private frustum = new THREE.Frustum();
   private frame = 0;
@@ -158,13 +160,9 @@ export class View {
 
   /** Builds everything needed to show a new game. */
   load(game: Game): void {
-    this.world.traverse((object) => {
-      if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
-      object.geometry.dispose();
-      if (!isShared(object.material.map) && !isKept(object.material.map)) object.material.map?.dispose();
-      object.material.dispose();
-    });
+    const old = this.world.children.slice();
     this.world.clear();
+    this.rehearsed = false;
     this.scenery = buildScenery(game.room);
     this.world.add(this.scenery.group);
     // Anything outside the shadows' reach would be lit through the walls.
@@ -253,6 +251,44 @@ export class View {
     this.lastPos = { ...game.players[0]!.pos };
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
+    // Cleared away last, so that the new game can go on using the same shaders.
+    for (const part of old) {
+      part.traverse((object) => {
+        if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
+        object.geometry.dispose();
+        if (!isShared(object.material.map) && !isKept(object.material.map)) object.material.map?.dispose();
+        object.material.dispose();
+      });
+    }
+  }
+
+  /**
+   * Draws everything the game can show once, seen or not, so that the graphics card has it all before the match. It is
+   * drawn into a corner of the screen, so draw the game again right after.
+   */
+  rehearse(): void {
+    if (this.rehearsed) return;
+    this.rehearsed = true;
+    const { renderer } = this;
+    const size = renderer.getViewport(new THREE.Vector4());
+    renderer.setViewport(0, 0, 4, 4);
+    for (const [scene, camera] of [[this.scene, this.camera], [this.armScene, this.armCamera]] as const) {
+      const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
+      scene.traverse((object) => {
+        // A different number of lights would call for different shaders.
+        if (!object.visible && !(object instanceof THREE.Light)) hidden.push(object);
+        if (object.frustumCulled) culled.push(object);
+      });
+      for (const object of hidden) object.visible = true;
+      for (const object of culled) object.frustumCulled = false;
+      renderer.render(scene, camera);
+      for (const object of hidden) object.visible = false;
+      for (const object of culled) object.frustumCulled = true;
+    }
+    // Reading a pixel back waits until the graphics card is really done.
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    renderer.setViewport(size);
   }
 
   resize(): void {
