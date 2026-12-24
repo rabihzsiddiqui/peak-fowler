@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SpellId } from '../sim/arsenal';
 import type { Pickup } from '../sim/game';
-import { carved, glowSprite, GOLD, LEATHER, SPELL_COLOURS, STONE } from './palette';
+import { carved, glowSprite, GOLD, LEATHER, shaded, SPELL_COLOURS, STONE, surface } from './palette';
 
 /** Ray's yellow, deep enough to stay yellow under the moon. */
 const SUN = 0xffc400;
@@ -12,16 +12,50 @@ function place<T extends THREE.Object3D>(mesh: T, x: number, y: number, z: numbe
   return mesh;
 }
 
+/** The flask's outline from the middle of its foot to its lip, as distances from the axis and heights. */
+const FLASK = [[0, -0.27], [0.1, -0.27], [0.165, -0.235], [0.212, -0.165], [0.226, -0.08], [0.21, 0.005], [0.162, 0.078], [0.1, 0.122], [0.072, 0.155], [0.066, 0.2], [0.066, 0.255], [0.086, 0.27], [0.088, 0.29], [0.07, 0.3]] as const;
+/** How high the potion stands in it. */
+const FILLED = 0.035;
+
+/** A round flask of red potion with a cork, and a gold collar around its neck. */
+function potion(): THREE.Object3D[] {
+  const outline = (points: readonly (readonly [number, number])[], thinner = 0) =>
+    new THREE.LatheGeometry(new THREE.SplineCurve(points.map(([x, y]) => new THREE.Vector2(Math.max(0, x - thinner), y + (x ? 0 : thinner)))).getPoints(48), 32);
+  const glass = surface(0xdfe8ff, { roughness: 0.06 });
+  Object.assign(glass, { transparent: true, depthWrite: false, envMapIntensity: 2.5 });
+  // Clear when seen straight through, and bright around the outline, where there is more glass to look through.
+  glass.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float rim = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+      outgoingLight += vec3(0.5, 0.6, 0.9) * rim * rim * rim * 0.7;
+      diffuseColor.a = saturate(0.1 + 0.65 * rim * rim + dot(outgoingLight, vec3(0.2)) * 0.35);
+      #include <opaque_fragment>`,
+    );
+  };
+  const inside = FLASK.filter(([, y]) => y < 0);
+  const brim = 0.187;
+  const potion = surface(0xc20a1c, { glow: 0.42, roughness: 0.25, rim: 0 });
+  const top = surface(0xe8202f, { glow: 0.5, roughness: 0.3, rim: 0 });
+  const bubbles = [[0.08, 0.05, 0.016], [-0.06, 0.09, 0.012], [-0.02, -0.1, 0.02], [0.11, -0.05, 0.011]].map(([x, z, size]) =>
+    place(new THREE.Mesh(new THREE.SphereGeometry(size, 10, 6), top), x!, FILLED + 0.004, z!));
+  return [
+    shaded(new THREE.Mesh(outline([...inside, [brim, FILLED]], 0.012), potion)),
+    place(new THREE.Mesh(new THREE.CircleGeometry(brim - 0.012, 32), top), 0, FILLED, 0, -Math.PI / 2),
+    ...bubbles,
+    place(carved(new THREE.CylinderGeometry(0.068, 0.054, 0.13, 9), 0xb98450, { glow: 0.12 }), 0, 0.315, 0),
+    place(carved(new THREE.TorusGeometry(0.076, 0.017, 6, 20).rotateX(Math.PI / 2), GOLD, { metalness: 0.5, roughness: 0.35, glow: 0.25 }), 0, 0.17, 0),
+    place(carved(new THREE.TorusGeometry(0.07, 0.009, 5, 16).rotateX(Math.PI / 2), LEATHER), 0, 0.198, 0),
+    new THREE.Mesh(outline(FLASK), glass),
+  ];
+}
+
 /** A pickup on a stone plinth. The first child spins and disappears when taken. */
 export function buildPickup(kind: Pickup['kind']): THREE.Group {
   const group = new THREE.Group();
   const item = new THREE.Group();
   if (kind === 'health') {
-    item.add(
-      carved(new THREE.IcosahedronGeometry(0.24, 1).scale(1, 0.92, 1), 0xb3222e, { glow: 0.35 }),
-      place(carved(new THREE.CylinderGeometry(0.02, 0.03, 0.16, 5), LEATHER), 0, 0.26, 0, 0, 0, 0.2),
-      place(carved(new THREE.OctahedronGeometry(0.11, 0).scale(1.2, 0.2, 0.6), 0x3d5a3c), 0.12, 0.3, 0, 0, 0, 0.3),
-    );
+    item.add(...potion());
   } else if (kind === 'ray') {
     // A little sun, so that its outline is nothing like Bolt's crystal.
     item.add(carved(new THREE.IcosahedronGeometry(0.14, 1), SUN, { glow: 0.75, roughness: 0.4 }));
