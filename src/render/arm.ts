@@ -49,7 +49,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     roll: 0.05,
     offset: [0, -0.014, 0],
     digits: [finger(0.05, 0.5, 0.55, 0.05, 0.45), finger(0.05, 0.85, 0.55, 0.18), finger(0.04, 0.92, 0.5, 0.04), finger(0.12, 1, 0.55, -0.08), finger(0.22, 1.05, 0.55, -0.2)],
-    focus: [-0.032, -0.03, -0.088],
+    focus: [-0.032, -0.028, -0.073],
     glow: 0.034,
     behind: 0.1,
     cast: { tilt: 0.2, push: 0.05, open: 0.35 },
@@ -61,7 +61,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     roll: -2.95,
     offset: [-0.02, -0.035, -0.02],
     digits: [finger(0.1, 0.15, 0.2, -0.1), finger(0.3, 0.4, 0.3, 0.1), finger(0.28, 0.4, 0.3), finger(0.34, 0.44, 0.3, -0.04), finger(0.42, 0.45, 0.3, -0.12)],
-    focus: [0, -0.08, -0.075],
+    focus: [0, -0.078, -0.06],
     glow: 0.05,
     behind: -0.1,
     cast: { tilt: 0, push: 0, open: 0 },
@@ -90,7 +90,7 @@ const CHARGED: Gesture = {
   roll: 0.1,
   offset: [-0.014, 0.002, 0.056],
   digits: [finger(-0.1, 0, 0.05, 0.1), finger(-0.02, 0.08, 0.06, 0.14), finger(-0.06, 0.05, 0.05, 0.03), finger(0, 0.1, 0.07, -0.07), finger(0.06, 0.14, 0.1, -0.18)],
-  focus: [-0.012, -0.045, -0.066],
+  focus: [-0.012, -0.043, -0.051],
   glow: 0.05,
   behind: 0.12,
   cast: { tilt: 0.12, push: 0.07, open: 0.3 },
@@ -106,7 +106,7 @@ const HEAVY: Gesture = {
   roll: 0.15,
   offset: [0, -0.03, 0],
   digits: [finger(0.2, 0.5, 0.75, -0.36, 0.3), finger(0.08, 0.62, 0.42, 0.2), finger(0.08, 0.66, 0.42, 0.04), finger(0.12, 0.7, 0.42, -0.13), finger(0.18, 0.7, 0.42, -0.3)],
-  focus: [-0.03, -0.05, -0.085],
+  focus: [-0.03, -0.047, -0.07],
   glow: 0.034,
   behind: 0.1,
   cast: { tilt: 0.18, push: 0.05, open: 0.35 },
@@ -167,7 +167,7 @@ export class CastingArm {
   private motes = Array.from({ length: MOTES * 2 }, () => glowSprite(0xffffff, 0.012));
   private flame = new Flame();
   private light = new THREE.PointLight(0xffffff, 0, 1.2, 1.6);
-  private pose = { ...structuredClone(GESTURES.bolt), focus: [0, 0, -0.2] };
+  private pose = { ...structuredClone(GESTURES.bolt), focus: [0, 0, -0.185] };
   private opened = 0;
   private place: [number, number, number];
   private kick = 0;

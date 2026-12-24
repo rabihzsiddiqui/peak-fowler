@@ -1,7 +1,7 @@
 // Turns the plain rigged hand in src/assets/hand/right.glb into the detailed one the game shows.
 // It slims the hand, adds tendons, knuckles and wrinkles, paints the skin, and fits the nails.
 // Run it with `node tools/bake-hand.mjs` after changing any number here. Lengths are in millimetres
-// unless noted, and the hand lies palm down with its fingers along -z and its wrist at the origin.
+// unless noted, and the hand lies palm down with its fingers along -z and the end of its forearm at the origin.
 import { readFileSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 import * as THREE from 'three';
@@ -362,9 +362,11 @@ await sharp(heights, { raw: { width: SIZE, height: SIZE, channels: 1 } }).webp({
   });
 }
 smoothNormals();
+// The model's own wrist joint sits too far up the arm. A real hand bends at the heel of the palm, where it starts to widen.
+bones[0].pos = V(0, -2, -15);
 const forearm = bones.length;
 for (const v of verts) {
-  const follow = smoothstep(v.p.z, -9, 24);
+  const follow = smoothstep(v.p.z, -33, 3);
   for (let j = 0; j < forearm; j++) v.w[j] *= 1 - follow;
   v.w[forearm] = follow;
 }

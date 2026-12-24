@@ -7,7 +7,7 @@ import { grid } from './shape';
 // and more chains from the gem down to a ring. Lengths are in metres, in the hand's own space.
 
 const BANGLE = 0.03;
-const GEM = new THREE.Vector2(0.001, -0.036);
+const GEM = new THREE.Vector2(0.001, -0.044);
 const LINK = 0.0021;
 
 /** A place on the skin that moves with it. */
@@ -36,7 +36,8 @@ export class HandChain {
         this.addChain(34, (t) => {
           const angle = Math.PI / 2 - side * (0.2 + 1.95 * t);
           const z = GEM.y + start + 0.002 + (BANGLE - 0.004 - GEM.y - start) * t ** 0.8 - dip * Math.sin(t * Math.PI);
-          return this.around(new THREE.Vector3(0, -0.002, z), angle);
+          // High enough to ride over the fold of the bent wrist.
+          return this.around(new THREE.Vector3(0, -0.002, z), angle, 0.0006 + 0.0012 * Math.sin(t * Math.PI));
         });
       }
     }
@@ -138,8 +139,8 @@ export class HandChain {
       wide = Math.max(wide, Math.abs(rest.x));
       high = Math.max(high, Math.abs(rest.y - middle.y));
     }
-    wide += 0.0024;
-    high += 0.0026;
+    wide += 0.0034;
+    high += 0.0036;
     const bangle = this.band((a) => (wide * high) / Math.hypot(high * Math.cos(a), wide * Math.sin(a)), 0.0056, 0.0018);
     bangle.position.copy(middle);
     bangle.rotation.set(0.1, 0.09, 0);
