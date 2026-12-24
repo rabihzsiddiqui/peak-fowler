@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AMBER_FIRE, braziers, type Fire } from './fires';
-import { carved, glowSprite, GOLD, HERO, surface } from './palette';
+import type { Graphics } from '../settings';
+import { carved, glowSprite, GOLD, HERO, painted, surface } from './palette';
+import { SKIES } from './sky';
 import { scatter } from './scatter';
 
 // The ornaments of the Mews. None of them can be touched, so all stay out of the way of play.
 
 const IRON = 0x2b2a33;
 const TIMBER = 0x4b3324;
-const PALE_STONE = 0xb79a78;
+const PALE_STONE = 0xb08a62;
 const CAGE_FLOOR = 8.6; // just above what the bird can reach from the bridge
 const CAGE_RADIUS = 2.1;
 
@@ -17,7 +19,8 @@ export function mewsOrnaments(top: number) {
   const cage = greatCage(top);
   const water = wellWater();
   const group = new THREE.Group();
-  group.add(fires.group, cage.group, water.group, ribs(top), perches());
+  const beams = sunbeams();
+  group.add(fires.group, cage.group, water.group, beams.group, ribs(top), perches());
   for (const end of [1, -1]) {
     const falcon = stoneFalcon();
     falcon.position.set(0, 6.6, 21.95 * end);
@@ -26,10 +29,70 @@ export function mewsOrnaments(top: number) {
   }
   return {
     group,
-    update(time: number) {
+    /** The beams are light caught in the mist, so they go with it. */
+    adjust: ({ mist }: Graphics) => beams.strengthen({ off: 0, light: 0.65, full: 1 }[mist]),
+    update(time: number, eye: THREE.Vector3) {
+      beams.update(time, eye);
       fires.update(time);
       cage.update(time);
       water.update(time);
+    },
+  };
+}
+
+/** Where a sunbeam lands, how wide it is and how strong. */
+const BEAMS: [number, number, number, number, number][] = [
+  [-7, 0, 0, 2.6, 0.9],
+  [-6.6, 0, 6.5, 1.7, 0.7],
+  [-2.6, 4, 2.5, 2.2, 1],
+  [-2.4, 4, 9.5, 1.5, 0.75],
+  [-6.5, 0, 12.5, 2.4, 0.8],
+  [-5.5, 4, 18.5, 2.8, 1],
+  [0.5, 0, 3.5, 1.6, 0.6],
+];
+
+/** Low sun falling between the ribs and catching in the dust. Each beam is one sheet that turns to face you. */
+function sunbeams() {
+  const HIGH = 17;
+  const from = SKIES.mews.from.clone().normalize();
+  const map = painted(64, 128, (c) => {
+    for (let x = 0; x < 64; x++) {
+      const side = Math.sin((x / 63) * Math.PI) ** 2 * (0.8 + 0.2 * Math.sin(x * 0.9));
+      const fade = c.createLinearGradient(0, 0, 0, 128);
+      fade.addColorStop(0, 'rgb(255 255 255 / 0)');
+      fade.addColorStop(0.3, `rgb(255 255 255 / ${side * 0.8})`);
+      fade.addColorStop(0.85, `rgb(255 255 255 / ${side})`);
+      fade.addColorStop(1, 'rgb(255 255 255 / 0)');
+      c.fillStyle = fade;
+      c.fillRect(x, 0, 1, 128);
+    }
+  });
+  const group = new THREE.Group();
+  const beams = BEAMS.map(([x, y, z, width, strength], i) => {
+    const long = (HIGH - y) / from.y;
+    const material = new THREE.MeshBasicMaterial({ map, color: 0xffa94e, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(width, long).translate(0, long / 2, 0), material);
+    beam.position.set(x, y, z);
+    group.add(beam);
+    return { beam, material, strength, phase: i * 2.1 };
+  });
+  const side = new THREE.Vector3(), front = new THREE.Vector3(), turn = new THREE.Matrix4();
+  let share = 1;
+  return {
+    group,
+    strengthen(to: number) {
+      share = to;
+      group.visible = to > 0;
+    },
+    update(time: number, eye: THREE.Vector3) {
+      for (const { beam, material, strength, phase } of beams) {
+        side.crossVectors(from, front.subVectors(eye, beam.position));
+        // Seen from inside, a sheet would cut across the view, so it fades as you walk into it.
+        const away = side.length();
+        side.normalize();
+        beam.quaternion.setFromRotationMatrix(turn.makeBasis(side, from, front.crossVectors(side, from)));
+        material.opacity = 0.2 * share * strength * (0.85 + 0.15 * Math.sin(time * 0.5 + phase)) * THREE.MathUtils.smoothstep(away, 0.4, 3);
+      }
     },
   };
 }

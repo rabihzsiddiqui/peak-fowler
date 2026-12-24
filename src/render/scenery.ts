@@ -5,18 +5,13 @@ import { BLUE_FIRE, braziers, type Fire } from './fires';
 import { mewsOrnaments } from './mews';
 import type { Graphics } from '../settings';
 import { discard } from './discard';
-import { nightDome } from './night';
 import { scatter } from './scatter';
 import { skyline } from './skyline';
-import { crated, laid, weathered, wrapped } from './stonework';
+import { skyOver } from './sky';
+import { crated, weathered, wrapped } from './stonework';
 import { carved, glowSprite, GOLD, HERO, LEATHER, shaded, surface } from './palette';
 
-const TILE = 2; // metres covered by one texture, unless its style says otherwise
-const SIZE = 512;
 const MOTES = 260;
-
-/** Night colours. The air fades to `mist`, and the sky meets the ground in the same colour. */
-export const NIGHT = { mist: 0x12142b, high: 0x04050c, moon: 0xccd6f5 };
 
 interface Style {
   material: () => THREE.MeshStandardMaterial;
@@ -31,176 +26,17 @@ const CASTLE: Styles = {
   platform: { material: () => weathered('ashlar', 0xc6c4d2, { damp: 0.6 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
   crate: { material: () => weathered('planks', 0xffffff), shape: (s) => crated(solidGeometry(s), s) },
 };
-/** Sun-baked stone under old plaster, warmer than the castle. */
+/** The same stone, baked to rust and ochre, and dry but for a little seepage. */
 const MEWS: Styles = {
-  floor: painted(0x7d6753, drawFlagstones, 0.75),
-  wall: painted(0xa08c70, drawPlaster, 0.95, 6),
-  platform: painted(0xa3876a, drawBricks, 0.85),
-  crate: painted(0x6d4630, drawPlanks, 0.85),
+  floor: { material: () => weathered('flagstones', 0xc2a27c, { damp: 0.35 }), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
+  wall: { material: () => weathered('ashlar', 0xb18a62, { damp: 0.25 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
+  platform: { material: () => weathered('ashlar', 0xd0a67a, { damp: 0.25 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
+  crate: { material: () => weathered('planks', 0xffe2c0), shape: (s) => crated(solidGeometry(s), s) },
 };
 const LOOKS: Record<Theme, { styles: Styles; edges: number; motes: [number, number]; mist: [number, number] }> = {
   castle: { styles: CASTLE, edges: 0x8ea2ff, motes: [0x6f9bff, 0xa06bff], mist: [0x4a5bb8, 0x6a48b0] },
-  mews: { styles: MEWS, edges: 0xffc98a, motes: [0xffb05e, 0x6f9bff], mist: [0x6d5a6e, 0x4a4f8c] },
+  mews: { styles: MEWS, edges: 0xffc98a, motes: [0xffb05e, 0xffd9a0], mist: [0xa0713f, 0x7d4a30] },
 };
-
-/** A surface drawn as one picture, which also stands in for its relief. */
-function painted(color: number, draw: (c: CanvasRenderingContext2D) => void, roughness: number, tile = TILE): Style {
-  return {
-    material() {
-      const map = texture(draw);
-      return new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale: 2.2, roughness });
-    },
-    shape: (s) => laid(solidGeometry(s), tile),
-  };
-}
-
-const grey = (light: number, alpha = 1) => `hsl(232 6% ${light}% / ${alpha})`;
-
-/** Stains, chips and scratches over a finished texture. */
-function weather(c: CanvasRenderingContext2D, seed: number): void {
-  const random = scatter(seed);
-  for (let i = 0; i < 34; i++) {
-    const x = random() * SIZE, y = random() * SIZE, r = 20 + random() * 80;
-    const stain = c.createRadialGradient(x, y, 0, x, y, r);
-    stain.addColorStop(0, random() < 0.7 ? grey(8, 0.24) : grey(90, 0.1));
-    stain.addColorStop(1, grey(8, 0));
-    c.fillStyle = stain;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  for (let i = 0; i < 2600; i++) {
-    c.fillStyle = random() < 0.6 ? grey(5, 0.22) : grey(95, 0.14);
-    c.fillRect(random() * SIZE, random() * SIZE, 1 + random() * 3, 1 + random() * 3);
-  }
-  c.strokeStyle = grey(6, 0.6);
-  for (let i = 0; i < 7; i++) {
-    let x = random() * SIZE, y = random() * SIZE;
-    c.beginPath();
-    c.moveTo(x, y);
-    for (let j = 0; j < 5; j++) c.lineTo((x += (random() - 0.5) * 50), (y += random() * 30));
-    c.stroke();
-  }
-}
-
-/** A block with a lit top edge and a shaded bottom one. */
-function block(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, light: number): void {
-  c.fillStyle = grey(light);
-  c.beginPath();
-  c.roundRect(x, y, w, h, 9);
-  c.fill();
-  c.fillStyle = grey(light + 16, 0.7);
-  c.fillRect(x + 7, y + 1, w - 14, 3);
-  c.fillStyle = grey(light - 26, 0.7);
-  c.fillRect(x + 7, y + h - 5, w - 14, 4);
-}
-
-function drawBricks(c: CanvasRenderingContext2D): void {
-  const random = scatter(11);
-  c.fillStyle = grey(20);
-  c.fillRect(0, 0, SIZE, SIZE);
-  for (let row = 0; row < 6; row++) {
-    const height = SIZE / 6;
-    for (let i = -1; i < 3; i++) {
-      block(c, i * 171 + (row % 2) * 85 + 4, row * height + 4, 163, height - 8, 58 + random() * 24);
-    }
-  }
-  weather(c, 31);
-}
-
-/** Smooth plaster that has fallen away in patches, showing the bricks behind it. */
-function drawPlaster(c: CanvasRenderingContext2D): void {
-  const bricks = document.createElement('canvas');
-  bricks.width = bricks.height = SIZE;
-  drawBricks(bricks.getContext('2d')!);
-  for (let i = 0; i < 9; i++) c.drawImage(bricks, ((i % 3) * SIZE) / 3, (Math.floor(i / 3) * SIZE) / 3, SIZE / 3 + 1, SIZE / 3 + 1);
-  const random = scatter(37);
-  const plaster = document.createElement('canvas');
-  plaster.width = plaster.height = SIZE;
-  const p = plaster.getContext('2d')!;
-  p.fillStyle = grey(66);
-  p.fillRect(0, 0, SIZE, SIZE);
-  for (let i = 0; i < 900; i++) {
-    p.fillStyle = random() < 0.5 ? grey(54, 0.12) : grey(78, 0.12);
-    p.fillRect(random() * SIZE, random() * SIZE, 20 + random() * 70, 2 + random() * 5);
-  }
-  p.globalCompositeOperation = 'destination-out';
-  for (const [x, y, size] of [[120, 150, 62], [390, 330, 84], [300, 80, 34], [90, 400, 40]] as const) {
-    p.beginPath();
-    for (let i = 0; i < 14; i++) {
-      const angle = (i / 14) * Math.PI * 2, far = size * (0.65 + random() * 0.5);
-      p.lineTo(x + Math.cos(angle) * far * 1.3, y + Math.sin(angle) * far * 0.8);
-    }
-    p.fill();
-  }
-  c.shadowColor = grey(5, 0.9);
-  c.shadowBlur = 9;
-  c.drawImage(plaster, 0, 0);
-  c.shadowBlur = 0;
-  // Long streaks where rain has run down.
-  for (let i = 0; i < 26; i++) {
-    const x = random() * SIZE, length = 120 + random() * 300;
-    const streak = c.createLinearGradient(0, 0, 0, length);
-    streak.addColorStop(0, grey(14, 0));
-    streak.addColorStop(0.25, grey(14, 0.22));
-    streak.addColorStop(1, grey(14, 0));
-    c.fillStyle = streak;
-    c.fillRect(x, 0, 4 + random() * 22, length);
-  }
-}
-
-function drawFlagstones(c: CanvasRenderingContext2D): void {
-  const random = scatter(5);
-  c.fillStyle = grey(16);
-  c.fillRect(0, 0, SIZE, SIZE);
-  for (const [x, y, w, h] of [[0, 0, 300, 200], [300, 0, 212, 300], [0, 200, 150, 312], [150, 200, 150, 160], [150, 360, 200, 152], [300, 300, 212, 60], [350, 360, 162, 152]] as const) {
-    block(c, x + 4, y + 4, w - 8, h - 8, 50 + random() * 22);
-  }
-  // Moss in the cracks.
-  for (let i = 0; i < 170; i++) {
-    c.fillStyle = `hsl(${165 + random() * 30} 32% ${18 + random() * 14}% / 0.4)`;
-    c.beginPath();
-    c.arc([300, 150, 350][i % 3]! + (random() - 0.5) * 26, random() * SIZE, 2 + random() * 8, 0, 7);
-    c.fill();
-  }
-  weather(c, 47);
-}
-
-function drawPlanks(c: CanvasRenderingContext2D): void {
-  const random = scatter(23);
-  for (let i = 0; i < 6; i++) {
-    const x = (i * SIZE) / 6, w = SIZE / 6;
-    c.fillStyle = grey(56 + random() * 22);
-    c.fillRect(x, 0, w, SIZE);
-    for (let j = 0; j < 16; j++) {
-      c.fillStyle = grey(32, 0.4);
-      c.fillRect(x + random() * w, random() * SIZE, 2, 60 + random() * 160);
-    }
-    c.fillStyle = grey(10);
-    c.fillRect(x, 0, 6, SIZE);
-  }
-  for (const y of [28, 440]) {
-    c.fillStyle = grey(30);
-    c.fillRect(0, y, SIZE, 44);
-    c.fillStyle = grey(56);
-    c.fillRect(0, y, SIZE, 4);
-    for (let x = 24; x < SIZE; x += 85) {
-      c.beginPath();
-      c.arc(x, y + 22, 7, 0, 7);
-      c.fill();
-    }
-  }
-  weather(c, 59);
-}
-
-function texture(draw: (c: CanvasRenderingContext2D) => void): THREE.Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = SIZE;
-  draw(canvas.getContext('2d')!);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
-  return map;
-}
 
 /** Box geometry for a solid, with its top corners lowered to form the slope of a ramp. */
 function solidGeometry(s: Solid): THREE.BufferGeometry {
@@ -254,11 +90,12 @@ export function buildScenery(room: Room): Scenery {
   const edge = Math.max(floor.max.x, floor.max.z);
   const castle = new THREE.Group();
   let built: Graphics['castle'] = 'off';
-  group.add(battlements(floor, top, room.theme), ornaments.group, deadWood(edge), castle, sky(), mist.group, motes.points);
+  group.add(battlements(floor, top, room.theme), ornaments.group, deadWood(edge), castle, skyOver(room.theme), mist.group, motes.points);
   return {
     group,
     adjust(graphics) {
       mist.thicken(graphics.mist);
+      ornaments.adjust(graphics);
       if (built === graphics.castle) return;
       built = graphics.castle;
       discard(castle);
@@ -266,7 +103,7 @@ export function buildScenery(room: Room): Scenery {
       if (built !== 'off') castle.add(...skyline(edge, room.theme, built === 'full'));
     },
     update(time, eye) {
-      ornaments.update(time);
+      ornaments.update(time, eye);
       mist.update(time, eye);
       motes.update(time);
     },
@@ -276,7 +113,7 @@ export function buildScenery(room: Room): Scenery {
 function castleOrnaments(floor: Solid, top: number) {
   const fires = braziers(castleFires(floor, top), BLUE_FIRE);
   const group = new THREE.Group().add(banners(floor, top), fires.group);
-  return { group, update: fires.update };
+  return { group, update: fires.update, adjust() {} };
 }
 
 /** Broken, pointed stonework along the top of the walls. */
@@ -297,10 +134,9 @@ function battlements(floor: Solid, top: number, theme: Theme): THREE.Mesh {
     add(floor.max.x - 0.5, z);
   }
   const merged = mergeGeometries(parts);
-  if (theme === 'mews') return carved(merged, 0x34374a);
   const facets = merged.toNonIndexed();
   facets.computeVertexNormals();
-  return shaded(new THREE.Mesh(wrapped(facets, 'ashlar'), weathered('ashlar', 0x8b8a9c)));
+  return shaded(new THREE.Mesh(wrapped(facets, 'ashlar'), weathered('ashlar', theme === 'mews' ? 0xa47f5a : 0x8b8a9c)));
 }
 
 /** The inside face of each wall: its middle, and the turn that faces the arena. */
@@ -450,42 +286,3 @@ function deadWood(edge: number): THREE.Mesh {
   // They are beyond the reach of the shadows and mostly a silhouette.
   return new THREE.Mesh(mergeGeometries(wood), new THREE.MeshLambertMaterial({ color: LEATHER, flatShading: true }));
 }
-
-/** Night sky: violet at the horizon, almost black above, with a large moon. */
-function sky(): THREE.Group {
-  const group = new THREE.Group();
-  const geometry = new THREE.SphereGeometry(180, 32, 24);
-  const pos = geometry.getAttribute('position');
-  const colors: number[] = [];
-  const low = new THREE.Color(NIGHT.mist), middle = new THREE.Color(0x19163c), high = new THREE.Color(NIGHT.high);
-  for (let i = 0; i < pos.count; i++) {
-    const height = Math.max(0, pos.getY(i) / 180);
-    const color = height < 0.2 ? low.clone().lerp(middle, height * 5) : middle.clone().lerp(high, Math.min(1, (height - 0.2) * 1.8));
-    colors.push(color.r, color.g, color.b);
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false })));
-  const clouds = nightDome(176, 0.22);
-  Object.assign(clouds.material, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  group.add(clouds);
-
-  const random = scatter(101);
-  const stars: number[] = [];
-  for (let i = 0; i < 500; i++) {
-    const angle = random() * Math.PI * 2, height = 0.16 + random() * 0.84, flat = Math.sqrt(1 - height * height);
-    stars.push(Math.cos(angle) * flat * 172, height * 172, Math.sin(angle) * flat * 172);
-  }
-  const dots = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(stars, 3));
-  group.add(new THREE.Points(dots, new THREE.PointsMaterial({ color: 0xaebcff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.7, fog: false })));
-
-  const moon = new THREE.Mesh(new THREE.CircleGeometry(9.5, 48), new THREE.MeshBasicMaterial({ color: 0xdfe6ff, fog: false }));
-  moon.position.copy(MOON).setLength(165);
-  moon.lookAt(0, 0, 0);
-  const halo = glowSprite(0x4a5cd0, 62, 0.5);
-  halo.position.copy(MOON).setLength(112);
-  group.add(moon, halo);
-  return group;
-}
-
-/** The direction of the moon, which is also where the main light comes from. */
-export const MOON = new THREE.Vector3(9, 11, -13);

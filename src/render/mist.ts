@@ -11,8 +11,12 @@ const CLEAR = 0.5;
 
 /** Fog as three.js knows it, with `near` and `far` put to a different use. */
 export class NightAir extends THREE.Fog {
-  constructor(color: number, haze: number) {
-    super(color, 0, haze);
+  constructor() {
+    super(0x000000, 0, 0);
+  }
+
+  set haze(strength: number) {
+    this.far = strength;
   }
 
   /** How thick the mist on the ground is, for each metre. 0 turns it off. */
@@ -49,7 +53,7 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     float lying = exp(-max(0.0, cameraPosition.y) / ${DEPTH.toFixed(2)}) * sight * (abs(climb) < 0.01 ? 1.0 : (1.0 - exp(-climb)) / climb);
     vec2 place = cameraPosition.xz + vSight.xz;
     float patches = 1.0 + 0.55 * sin(place.x * 0.31 + 1.7 * sin(place.y * 0.23)) * sin(place.y * 0.37 + 1.3 * sin(place.x * 0.19));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.31, 0.37, 0.58), (1.0 - exp(-lying * patches * ${MIST})) * ${CLEAR.toFixed(2)});
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, sqrt(fogColor) * 1.2 + vec3(0.0, 0.02, 0.07), (1.0 - exp(-lying * patches * ${MIST})) * ${CLEAR.toFixed(2)});
   }
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(-${HAZE} * ${HAZE} * sight * sight));
 #endif`;

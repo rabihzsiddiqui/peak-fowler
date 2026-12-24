@@ -115,7 +115,10 @@ float blotch(vec3 p) {
     mix(mix(speck(i + vec3(0, 0, 1)), speck(i + vec3(1, 0, 1)), f.x), mix(speck(i + vec3(0, 1, 1)), speck(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
 
-/** The surface everything shares: lit by the moon, with a cold edge of light that lifts shapes off the dark. */
+/** The thin edge of light around everything, in the colour of the sky. One for all surfaces, set by the view. */
+export const RIM = { value: new THREE.Color() };
+
+/** The surface everything shares, with an edge of light that lifts shapes off the dark. */
 export function surface(color: number, look: Look = {}): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     color,
@@ -130,11 +133,12 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
   });
   const rim = (look.rim ?? 0.5).toFixed(2), { grain } = look;
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
+    shader.uniforms.rimColor = RIM;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimColor;').replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
       float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
-      totalEmissiveRadiance += vec3(0.16, 0.26, 0.7) * edge * edge * edge * ${rim};`,
+      totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim};`,
     );
     if (!grain) return;
     shader.vertexShader = shader.vertexShader
