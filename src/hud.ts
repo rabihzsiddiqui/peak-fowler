@@ -52,11 +52,12 @@ export class Hud {
     }
   }
 
-  update(game: Game, yaw: number, { focalLength, beast, within, passing, fps }: Sight, dt: number): void {
+  /** `onEnemy` is whether auto fire has someone in the crosshair. */
+  update(game: Game, yaw: number, { focalLength, beast, within, passing, fps }: Sight, onEnemy: boolean, dt: number): void {
     const p = game.players[0]!;
     this.hitFlash -= dt;
     this.hurtFlash -= dt;
-    this.reticle.update(p, game.mines, this.hitFlash > 0, focalLength, beast, dt);
+    this.reticle.update(p, game.mines, this.hitFlash > 0, focalLength, beast, onEnemy, dt);
     this.life.update(Math.max(0, p.health) / MAX_HEALTH, beast, dt);
     $('health').classList.toggle('burning', !!p.burn);
     this.spells.update(p, beast > 0.5);

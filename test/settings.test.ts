@@ -3,6 +3,17 @@ import { loadSettings, PRESETS } from '../src/settings';
 
 const stored = (value: unknown) => vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(value) });
 
+describe('auto fire', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('is on until the player turns it off, also for saves from when it started off', () => {
+    stored({ autoFire: false });
+    expect(loadSettings(true).autoCast).toBe(true);
+    stored({ autoCast: false });
+    expect(loadSettings(true).autoCast).toBe(false);
+  });
+});
+
 describe('graphics settings', () => {
   afterEach(() => void vi.unstubAllGlobals());
 

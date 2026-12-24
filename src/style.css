@@ -705,6 +705,20 @@ body {
   stroke: var(--hot);
 }
 
+/* Auto fire has someone in the crosshair. */
+#crosshair .ring {
+  transition: stroke 0.1s, stroke-width 0.1s;
+}
+
+#crosshair.on-enemy .ring {
+  stroke: #ff4a55;
+  stroke-width: 3;
+}
+
+#crosshair.on-enemy :is(.line, .gems, .dot) {
+  fill: #ff8a8a;
+}
+
 /* The three spells, set on the corners of a triangle that turns. */
 #spells {
   --size: 208px;
@@ -958,6 +972,11 @@ body {
   #fire { --x: 88px; --y: 92px; --size: 108px; --tint: var(--spell); }
   #jump { --x: 194px; --y: 66px; --size: 68px; }
   #form { --x: 78px; --y: 204px; --size: 64px; }
+  #next { --x: 180px; --y: 150px; --size: 58px; --tint: var(--next); }
+
+  /* Nothing to switch to. */
+  #next.idle { opacity: 0.4; }
+  &.in-form #next { display: none; }
 
   path {
     stroke: #1d1209;
@@ -1657,6 +1676,11 @@ body:not(.touch) .touch-help {
   #touch #jump {
     --x: 178px;
     --y: 152px;
+  }
+
+  #touch #next {
+    --x: 160px;
+    --y: 234px;
   }
 }
 

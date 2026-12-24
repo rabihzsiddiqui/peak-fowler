@@ -2,7 +2,7 @@ import { GLYPHS } from './glyphs';
 import { gathered } from './render/figure';
 import { atPeak, css, OVERCHARGED, SPELL_COLOURS } from './render/palette';
 import { HUNTERS, MINE, RAM, type HunterId } from './sim/arsenal';
-import { chargeable, type Player } from './sim/game';
+import { chargeable, spellAfter, type Player } from './sim/game';
 import { n, svg } from './svg';
 
 // What the phone controls look like. Every button has a shape of its own, so that it can be told apart without reading:
@@ -22,6 +22,21 @@ const polygon = (corners: number, r: number, from = 0) =>
   }).join('L')}Z`;
 const diamond = (r: number) => `M0${-r}L${r} 0 0 ${r}-${r} 0Z`;
 
+/** Two arrows that chase each other around the button that switches spells: slender blades, or blunt with six sides. */
+function chase(blunt: boolean): string {
+  const at = (degrees: number, out: number) => {
+    const fromFlat = ((((degrees % 60) + 60) % 60) - 30) * (Math.PI / 180);
+    const r = (blunt ? 40 / Math.cos(fromFlat) : 43) + out, angle = (degrees * Math.PI) / 180;
+    return `${n(Math.cos(angle) * r)} ${n(Math.sin(angle) * r)}`;
+  };
+  const steps = Array.from({ length: 13 }, (_, i) => i / 12), half = (t: number) => (blunt ? 5 : 0.5 + t * 4.5);
+  return [0, 180].map((turn) => {
+    const from = turn + 8, to = turn + 128, along = (t: number) => from + (to - from) * t;
+    const outer = steps.map((t) => at(along(t), half(t))), inner = steps.map((t) => at(along(t), -half(t))).reverse();
+    return `M${[...outer, at(to, 13), at(to + 38, 0), at(to, -12), ...inner].join('L')}Z`;
+  }).join('');
+}
+
 interface Look {
   /** Drawn on both sides, behind the rest. */
   sides: Art;
@@ -34,6 +49,7 @@ interface Set {
   cast: Look;
   jump: Look;
   form: Look;
+  next: Look;
   stick: Look;
   knob: Look;
   /** The outline that fills up around the button to cast with, starting at the top. */
@@ -61,6 +77,8 @@ const KESTREL: Set = {
     sides: [['gold', 'M43-8L54 0 43 8Z']],
     body: [['gold', diamond(49)], ['enamel', diamond(41)], ['facet', 'M0-41L41 0H-41Z']],
   },
+  // The next spell, with two blades turning around it.
+  next: { sides: [], body: [['dark', circle(34)], ['enamel', circle(29)], ['gold', chase(false)]] },
   stick: {
     sides: [['gold', 'M41-7L53 0 41 7 45 0Z']],
     body: [['rim', circle(47)], ['gold', 'M0-53L7-41 0-45-7-41ZM0 53L7 41 0 45-7 41Z']],
@@ -90,6 +108,8 @@ const TUSK: Set = {
     sides: [['tusk', 'M10 47C36 50 57 31 53-10C51-24 46-33 38-41C42-22 41 0 32 14C26 24 18 31 8 33Z']],
     body: [['bronze', circle(39)], ['enamel', circle(31)]],
   },
+  // The next spell on a six-sided stone, with two bronze arrows around it.
+  next: { sides: [], body: [['stone', polygon(6, 36)], ['enamel', polygon(6, 29)], ['bronze', chase(true)]] },
   stick: {
     sides: [],
     body: [['rim', polygon(8, 49, 22.5)]],
@@ -118,6 +138,8 @@ export class TouchButtons {
   private cast: HTMLElement;
   private glyph: SVGPathElement;
   private ring: SVGPathElement;
+  private next: HTMLElement;
+  private nextGlyph: SVGPathElement;
   private seeds: SVGPathElement[] = [];
   private set: Set;
   private drawn = '';
@@ -127,7 +149,7 @@ export class TouchButtons {
     hunter: HunterId,
   ) {
     this.set = SETS[hunter];
-    const { cast, jump, form, stick, knob, ring, arrow, attack, fingers } = this.set;
+    const { cast, jump, form, next, stick, knob, ring, arrow, attack, fingers } = this.set;
     this.cast = root.querySelector('#fire')!;
     const button = this.art('#fire', cast);
     svg('path', 'track', button, { d: ring });
@@ -144,6 +166,9 @@ export class TouchButtons {
     const hand = svg('g', 'hand as-animal', change, { transform: 'translate(-1 -1) scale(1.7)', 'stroke-width': fingers });
     svg('path', '', hand, { d: HAND });
     svg('path', 'palm', hand, { d: PALM });
+
+    this.next = root.querySelector('#next')!;
+    this.nextGlyph = svg('path', 'sign', this.art('#next', next), { 'fill-rule': 'evenodd', transform: 'scale(1.55)' });
 
     this.art('#stick', stick);
     this.art('#knob', knob);
@@ -175,13 +200,17 @@ export class TouchButtons {
     const full = beast ? (ram ? waiting : 0) : chargeable(p) ? p.charge : waiting;
     const peak = !beast && atPeak(p);
     const left = MINE.max - seeds;
-    const now = `${beast}${p.spell}${n(full)}${peak}${left}${waiting < 1}`;
+    const next = spellAfter(p, 1);
+    const now = `${next}${beast}${p.spell}${n(full)}${peak}${left}${waiting < 1}`;
     if (now === this.drawn) return;
     this.drawn = now;
 
     this.root.classList.toggle('in-form', beast);
     this.root.style.setProperty('--spell', css(SPELL_COLOURS[p.spell]));
     this.glyph.setAttribute('d', GLYPHS[p.spell]);
+    this.root.style.setProperty('--next', css(SPELL_COLOURS[next]));
+    this.nextGlyph.setAttribute('d', GLYPHS[next]);
+    this.next.classList.toggle('idle', next === p.spell);
     this.ring.style.strokeDasharray = `${n(full)} 2`;
     // Some browsers draw a dot for an empty dash.
     this.ring.style.visibility = full > 0.01 ? '' : 'hidden';
