@@ -40,6 +40,12 @@ const CLOSER = 5;
 const HALF = 42; // points along each half of the ring. Three of these steps lead from one corner of the triangle to the next
 const { lerp } = THREE.MathUtils;
 
+/** The focal length, in pixels, from which crosshairs are full size: a window about 860 pixels tall. */
+const FULL_VIEW = 640;
+/** On smaller screens all of a crosshair shrinks with the view, its lines and outlines too, but never to less than this. */
+const SMALLEST = 0.65;
+const sizeOf = (focal: number) => Math.min(1, Math.max(SMALLEST, focal / FULL_VIEW));
+
 /** How far below the aim Ember has fallen, as a slope. */
 const drop = (range: number) => (EMBER.gravity * (range / EMBER.speed + TICK)) / (2 * EMBER.speed) - EMBER.lift / EMBER.speed;
 
@@ -56,7 +62,9 @@ function shapeOf(p: Player, focal: number): Shape {
     const more = atPeak(p) ? 1 : 0;
     const line = (angle: number, i: number): Line => ({ angle, distance: drop(EMBER_RANGES[i]!) * focal, length: 36 - i * 9, width: 3, turn, bend: p.hunter === 'tusk' ? 0 : 5 - i * 1.26 });
     // The upper two lines swing down around either side of the ring.
-    return { beast, ring: Math.max(18, focal * 0.045) * (1 + charge * 0.4 + more * 0.25), triangle: 0, gems: 4 + charge * 3 + more * 4, dot: 2 + more, lines: 1, line: [line(90, 2), line(90, 0), line(-270, 1)] };
+    // The ring and its gems keep to a share of the view, as the lines do, so that they stay clear of the first line even at full charge.
+    const ring = focal * 0.042 * (1 + charge * 0.15 + more * 0.08);
+    return { beast, ring, triangle: 0, gems: ring * (0.15 + charge * 0.03 + more * 0.04), dot: 2 + more, lines: 1, line: [line(90, 2), line(90, 0), line(-270, 1)] };
   }
   // The three lines close in and become the triangle's sides.
   const line = (angle: number): Line => ({ angle, distance: 4.5, length: 15, width: 1, turn, bend: 0 });
@@ -210,7 +218,9 @@ export class Reticle {
   update(p: Player, mines: Mine[], hit: boolean, focal: number, beast: number, onEnemy: boolean, dt: number): void {
     this.time += dt;
     const heavy = p.hunter === 'tusk';
-    const goal = shapeOf(p, focal);
+    const size = sizeOf(focal);
+    this.image.style.scale = n(size);
+    const goal = shapeOf(p, focal / size);
     // Bolt's lines close in on them. Ember's stay put, since they mark distances.
     if (onEnemy && p.spell === 'bolt') for (const line of goal.line) line.distance -= CLOSER;
     approach(goal, beastShape(p), beast);

@@ -606,6 +606,7 @@ body {
   width: 1px;
   height: 1px;
   overflow: visible;
+  transform-origin: 0 0;
 }
 
 #crosshair path,
@@ -698,7 +699,6 @@ body {
 
 #crosshair.hit svg {
   transform: scale(1.35);
-  transform-origin: 0 0;
 }
 
 #crosshair.hit .ring {
@@ -707,12 +707,11 @@ body {
 
 /* Auto fire has someone in the crosshair. */
 #crosshair .ring {
-  transition: stroke 0.1s, stroke-width 0.1s;
+  transition: stroke 0.1s;
 }
 
 #crosshair.on-enemy .ring {
   stroke: #ff4a55;
-  stroke-width: 3;
 }
 
 #crosshair.on-enemy :is(.line, .gems, .dot) {
