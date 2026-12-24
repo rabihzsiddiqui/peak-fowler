@@ -41,7 +41,7 @@ export class Flurry {
     this.update(0);
   }
 
-  /** `cloth` is an opponent's colour, for their feathers. */
+  /** `cloth` is the colour of Kestrel's alternate look, for her feathers. */
   burst(from: THREE.Vector3, hunter: HunterId, velocity: THREE.Vector3, cloth?: number): void {
     const feathers = hunter === 'kestrel';
     const amount = feathers ? 22 : 24;

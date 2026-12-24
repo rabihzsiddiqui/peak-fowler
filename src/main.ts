@@ -11,13 +11,12 @@ import { inProgress, setupChoices, setupPages, showMenu } from './menu';
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
 import { View } from './render/view';
-import { CHOICES, loadSettings, saveSettings } from './settings';
+import { loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
-import { createGame, IDLE, stepGame, TICK, type Game } from './sim/game';
+import { createGame, IDLE, lineUp, stepGame, TICK, type Game } from './sim/game';
 import { ARENAS, testRoom } from './sim/room';
 import type { Vec3 } from './sim/vec';
 
-const RIVALS = ['Shrike', 'Merlin', 'Rook'];
 const PREVIEW = 4; // seconds of music after moving its slider in a paused game
 const RESULT_DELAY = 1.5; // seconds to take in the final blow before the results
 const PATIENCE = 2500; // milliseconds that the loading screen waits for drawing to become smooth
@@ -42,13 +41,9 @@ let behind = 0;
 let overFor = 0;
 
 function newGame(): void {
-  const you = { name: 'You', hunter: settings.hunter };
   const count = settings.opponents === 'none' ? 0 : Number(settings.opponents);
-  const other = CHOICES.hunter.filter((h) => h !== settings.hunter);
-  // Tusk faces only Kestrels. Kestrel meets both hunters once there is more than one opponent.
-  const mixed = settings.hunter === 'kestrel';
-  const rivals = RIVALS.slice(0, count).map((name, i) => ({ name, hunter: mixed && i % 2 ? settings.hunter : other[0]! }));
-  game = createGame(count ? ARENAS[settings.arena] : testRoom, [you, ...rivals], count > 0);
+  const [you, ...rivals] = lineUp(settings.hunter, count);
+  game = createGame(count ? ARENAS[settings.arena] : testRoom, [you!, ...rivals], count > 0);
   bots = rivals.map((_, i) => new Bot(game, i + 1, settings.skill, 1 + Math.floor(Math.random() * 1e9)));
   previous = game.players.map((p) => ({ ...p.pos }));
   behind = overFor = 0;

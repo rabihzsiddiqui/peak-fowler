@@ -8,7 +8,7 @@ import type { Figure, Motion } from './figure';
 import { type Anatomy, blendOf, Morph, type PartName } from './morph';
 import { pendant } from './outfit';
 import { BIRD_FEATHER } from './plumage';
-import { HERO, painted, rehue, shaded, surface } from './palette';
+import { HERO, painted, recoloured, rehue, shaded, surface } from './palette';
 
 const { lerp, clamp, degToRad } = THREE.MathUtils;
 
@@ -41,17 +41,6 @@ const BEAK = 0.4 * SIZE;
 const RUMP = 0.4 * SIZE;
 /** Where its feet lie under the tail in flight, measured from the hip, and how far the toes turn back. */
 const TRAILING = { down: 0.045, back: 0.235, toes: -2.5 };
-
-/** A copy of a shape with its blues turned into an opponent's colour. */
-function recoloured(shape: THREE.BufferGeometry, cloth?: number): THREE.BufferGeometry {
-  if (cloth === undefined) return shape;
-  const copy = shape.clone(), colors = copy.getAttribute('color'), color = new THREE.Color();
-  for (let i = 0; i < colors.count; i++) {
-    rehue(color.fromBufferAttribute(colors, i), cloth);
-    colors.setXYZ(i, color.r, color.g, color.b);
-  }
-  return copy;
-}
 
 /** Its parts, matched with Kestrel's in hero.ts. */
 const ANATOMY: Anatomy = {
@@ -169,7 +158,7 @@ export class Bird implements Figure {
   /** How far it draws back from a wall right in front of it, or forwards from one behind. */
   private back = new Eased(26);
 
-  /** Opponents' birds have the same markings in their own colour. */
+  /** `cloth` is the colour of her alternate look. The markings stay the same. */
   constructor(cloth?: number) {
     this.group.add(this.animal);
     this.animal.add(this.bird);
@@ -183,7 +172,7 @@ export class Bird implements Figure {
       gold: surface(HERO.gold, { metalness: 0.8, roughness: 0.32 }),
       eyes: surface(0xffffff, { coloured: true, roughness: 0.12, rim: 0 }),
     };
-    for (const [name, material] of Object.entries(looks)) shaded(this.body.wear(name === 'plumes' ? recoloured(this.body.geometry(name), cloth) : this.body.geometry(name), material));
+    for (const [name, material] of Object.entries(looks)) shaded(this.body.wear(name === 'plumes' && cloth !== undefined ? recoloured(this.body.geometry(name), (color) => rehue(color, cloth)) : this.body.geometry(name), material));
 
     const { fans, jewel } = this.body.facts as Facts;
     const bone = (name: string) => this.body.bones.get(name)!;

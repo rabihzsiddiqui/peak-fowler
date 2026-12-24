@@ -51,6 +51,8 @@ export interface Form {
 
 export interface Hunter {
   name: string;
+  /** What they are called in their other colours. */
+  alternate: string;
   summary: string;
   spell: SpellId;
   speed: number;
@@ -60,6 +62,7 @@ export interface Hunter {
 export const HUNTERS: Record<HunterId, Hunter> = {
   kestrel: {
     name: 'Kestrel',
+    alternate: 'Hawk',
     summary: 'Fast. Casts Bolt, and can overcharge it to gold. Turns into a bird that jumps three times and drops bursting seeds.',
     spell: 'bolt',
     speed: 8.5,
@@ -67,6 +70,7 @@ export const HUNTERS: Record<HunterId, Hunter> = {
   },
   tusk: {
     name: 'Tusk',
+    alternate: 'Ivory',
     summary: 'Heavy. Casts Ember, and can charge it into a bigger blast that burns. Turns into a boar that charges through anyone in the way.',
     spell: 'ember',
     speed: 7.2,
