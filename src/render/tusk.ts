@@ -35,8 +35,8 @@ const STYLE: Style = {
   gaits: {
     run: { cycle: 3.7, ahead: 0.28, behind: 0.52, push: 0.14, swing: [[0.15, -0.32, 0.95], [0.36, 0.12, 1.7], [0.56, 0.76, 1.65], [0.72, 0.98, 1.25], [0.88, 0.78, 0.66]] },
     // Heavy side steps, close to the ground.
-    strafe: { cycle: 2.9, ahead: 0.38, behind: 0.42, push: 0.1, swing: [[0.18, -0.16, 0.85], [0.4, 0.2, 1.3], [0.62, 0.62, 1.25], [0.84, 0.6, 0.75]] },
-    back: { cycle: 2.6, ahead: 0.4, behind: 0.32, push: 0.1, swing: [[0.2, 0.62, 1.05], [0.45, 0.4, 1.35], [0.7, 0, 1.1], [0.88, -0.24, 0.7]] },
+    strafe: { cycle: 4.5, ahead: 0.44, behind: 0.54, low: 0.08, push: 0.12, swing: [[0.16, -0.34, 1.1], [0.38, 0.12, 1.6], [0.6, 0.8, 1.65], [0.82, 1.1, 1.3]] },
+    back: { cycle: 4.2, ahead: 0.46, behind: 0.36, low: 0.06, push: 0.12, swing: [[0.14, 0.94, 1.45], [0.38, 0.64, 1.7], [0.64, 0.08, 1.5], [0.86, -0.3, 1.15]] },
   },
   run: { narrow: 0.12, lean: 0.36, bounce: 0.045, roll: 0.09, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
