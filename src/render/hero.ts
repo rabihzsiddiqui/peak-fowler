@@ -11,7 +11,7 @@ import type { Force } from './flick';
 import { buildHair } from './hair';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
-import { dyes, glowSprite, HERO, magicColour, rehue, shaded, SPELL_COLOURS, surface } from './palette';
+import { dyes, glowSprite, HERO, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS, surface } from './palette';
 import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import { grid, type Limb } from './shape';
@@ -42,13 +42,14 @@ const STYLE: Style = {
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },
   sprint: { right: [0.02, 0.16, -0.1, 1.4], left: [0.02, 0.16, -0.1, 1.4], body: [0, 0, 0.1, 0.05] },
   casts: {
-    // A quick thrust of the palm. Charging, both hands gather the light by her shoulder.
+    // A quick flick of the palm. Charging, both hands gather the light by her shoulder.
     bolt: {
       idle: { right: [0.8, 0.14, 0.25, 1.15], left: [0.2, 0.6, 0.1, 0.75], body: [-0.38, -0.2, 0.17, 0.1] },
-      ready: { right: [1.3, 0.12, 0.1, 0.5], left: [0.35, 0.55, 0.3, 1.1], body: [-0.2, 0, 0.14, 0.08] },
+      ready: { right: [1.2, 0.12, 0.1, 0.8], left: [0.35, 0.55, 0.3, 1.1], body: [-0.2, 0, 0.14, 0.08] },
       charge: { right: [0.95, 0.3, 0.3, 1.5], left: [1.05, 0.05, 0.75, 1.25], body: [-0.5, -0.45, 0.12, 0.13] },
       strike: { right: [1.6, 0.02, 0, 0.04], left: [-0.5, 0.65, 0.1, 0.9], body: [0.05, 0.42, 0.28, 0.11] },
-      recover: 13,
+      // Both palms, held out against the light.
+      push: { right: [1.52, 0.02, 0.1, 0.12], left: [1.72, 0.1, 0.1, 0.14], body: [-0.05, 0.02, 0.3, 0.13] },
     },
     // An underarm throw: down and back, then up and through.
     ember: {
@@ -71,6 +72,7 @@ const STYLE: Style = {
 
 const { lerp } = THREE.MathUtils;
 const STILL = new THREE.Quaternion();
+const GILDED = new THREE.Color(OVERCHARGED);
 const HEAD = 1.2;
 /** Jewellery is too thin to cast a shadow that shows. */
 const fine = (mesh: THREE.Mesh) => Object.assign(mesh, { receiveShadow: true });
@@ -104,7 +106,7 @@ export class Hero implements Figure {
   private free = { ...HAND_POSES.guard };
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
-  private fighter = new Fighter(this.body, STYLE);
+  private fighter = new Fighter(this.body, STYLE, 'kestrel');
   readonly shine: Shine;
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
@@ -232,7 +234,7 @@ export class Hero implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: lerp(-0.04 + dip * 0.5 + tuck * 0.9, 0, spread), splay: lerp(0.16 - dip * 0.12, 1.62 + soar * 0.3, spread), twist: 0, elbow: lerp(0.2 + dip * 0.8 + tuck * 1.1, 0.06, spread) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? { ...this.pose, wrist: this.pose.wrist + this.fighter.flick } : this.free, beat * spread, base.slerp(STILL, taken));
+      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? this.fighter.gesture(this.pose) : this.free, beat * spread, base.slerp(STILL, taken));
     });
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
 
@@ -240,11 +242,12 @@ export class Hero implements Figure {
     const path = pathOf('kestrel', change);
     carryHunter(this.figure, 'kestrel', path);
     this.shine.set(path.shine, hunterGone(change));
-    magicColour(p, this.magic.material.color);
+    const { flash, gilt } = this.fighter;
+    magicColour(p, this.magic.material.color).lerp(GILDED, gilt);
     // A little magic stays in her hand between casts.
     const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
     this.magic.material.opacity = lit;
-    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35 + (p.over >= 1 ? 0.3 + Math.sin(time * 34) * 0.05 : 0));
+    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35 + (p.over >= 1 ? 0.3 + Math.sin(time * 34) * 0.05 : 0) + flash * 0.6);
     // Her cape is drawn up as feathers drop from under it, one after another out to her fingertips.
     const starts = lerp(lerp(0.05, 0.02, leap), 0.3, dive), ends = lerp(lerp(0.46, 0.42, leap), 0.56, dive);
     const open = THREE.MathUtils.clamp((amount - starts) / (ends - starts), 0, 1);
@@ -274,12 +277,12 @@ export class Hero implements Figure {
 
   /** Each spell has its own gesture, the same ones as in first person. */
   private holdHand(p: Player, dt: number): void {
-    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.throwing ? 2.5 : 6)));
+    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.pushing > 0.5 ? 0 : this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      const { sprinting } = this.fighter;
-      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], sprinting);
+      const { sprinting, pushing } = this.fighter;
+      this.free[part] = lerp(lerp(HAND_POSES.guard[part], HAND_POSES.charged[part], pushing), HAND_POSES.run[part], sprinting);
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));

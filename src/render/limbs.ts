@@ -20,7 +20,7 @@ export interface HandPose {
 }
 
 export const POSE_PARTS = ['roll', 'wrist', 'thumb', 'index', 'middle', 'ring', 'pinky', 'palm'] as const;
-const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
+export const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
 
 const STILL = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);

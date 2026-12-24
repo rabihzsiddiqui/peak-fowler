@@ -45,10 +45,9 @@ const STYLE: Style = {
     // A heavy shove with the open hand. Charging, he winds it up at his side.
     bolt: {
       idle: { right: [0.8, 0.35, 0.3, 1.15], left: [0.5, 0.85, 0.25, 1.3], body: [-0.2, -0.1, 0.36, 0.12] },
-      ready: { right: [1.3, 0.2, 0.1, 0.5], left: [0.5, 0.6, 0.4, 1.2], body: [-0.15, 0, 0.24, 0.09] },
+      ready: { right: [1.2, 0.2, 0.1, 0.8], left: [0.5, 0.6, 0.4, 1.2], body: [-0.15, 0, 0.24, 0.09] },
       charge: { right: [0.7, 0.45, 0.3, 1.5], left: [1, 0.35, 0.6, 1], body: [-0.35, -0.4, 0.22, 0.14] },
       strike: { right: [1.6, 0.05, 0, 0.05], left: [-0.4, 0.7, 0.2, 1], body: [0.1, 0.4, 0.36, 0.12] },
-      recover: 12,
     },
     // A boulder throw: the fire is dragged back low, then hurled up and over.
     ember: {
@@ -218,7 +217,7 @@ export class Tusk implements Figure {
   private flame = new Flame();
   private blaze = 0;
   private flash = 0;
-  private fighter = new Fighter(this.body, STYLE);
+  private fighter = new Fighter(this.body, STYLE, 'tusk');
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, hunterPart);
 
@@ -303,7 +302,7 @@ export class Tusk implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: up * 2.75 + down * 1.62, splay: lerp(0.3, 0.1, busy), twist: 0, elbow: lerp(0.4, 0.25, busy) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? { ...this.pose, wrist: this.pose.wrist + this.fighter.flick } : this.free, 0, base.slerp(STILL, taken));
+      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? this.fighter.gesture(this.pose) : this.free, 0, base.slerp(STILL, taken));
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
@@ -330,7 +329,7 @@ export class Tusk implements Figure {
     // A little magic smoulders in his hand between casts.
     const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
     this.magic.material.opacity = lit;
-    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35 + blaze * 0.25 + flash * 0.9);
+    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35 + blaze * 0.25 + (flash + this.fighter.flash * 0.7) * 0.9);
     const limbs = this.legs();
     if (!billow) return;
     for (const cloth of this.skirt) {

@@ -11,7 +11,10 @@ import { follow, type Keys } from './lob';
  *
  * A charged Bolt is thrown the same way with the whole arm behind it. The hand coils back and closes around the light,
  * drives out and turns as it goes, and the fingers burst open one after another. Then the force of it throws the hand
- * back and up. An overcharged one winds up longer, goes further and leaves the hand shaking.
+ * back and up.
+ *
+ * An overcharged Bolt is not thrown at all. Its light has already forced the hand open, so the palm pushes it straight
+ * out and stays there, trembling, while the rest of the light pours after it.
  */
 
 /** Seconds from the cast until the palm is open and the light leaves it. The rules cast at once, so it is only drawn later. */
@@ -19,8 +22,8 @@ export const RELEASE = 0.034;
 
 /** How hard a Bolt is thrown: tapped, charged, or overcharged. */
 export type Force = 'quick' | 'full' | 'gold';
-/** The same for charged Bolts, which take longer to wind up. */
-const LOOSE: Record<Force, number> = { quick: RELEASE, full: 0.055, gold: 0.066 };
+/** The same for charged Bolts, which take longer to leave. */
+const LOOSE: Record<Force, number> = { quick: RELEASE, full: 0.055, gold: 0.045 };
 
 /** How a Bolt with this much charge is thrown, and when the light leaves the hand. */
 export const forceOf = (charge: number, over: boolean): Force => (over ? 'gold' : charge >= 0.5 ? 'full' : 'quick');
@@ -130,40 +133,33 @@ const FULL: Throw = {
     [0.76, 0, 0, 0],
   ],
 };
+/** The open hand never closes for this one. It pushes straight ahead, holds against the light, and slides back the way it came. */
 const GOLD: Throw = {
   arm: [
     [0, 0, 0, 0, 0, 0, 0],
-    [0.032, -0.052, -0.014, -0.012, -0.07, -0.06, -0.34],
-    [0.066, 0.05, 0.002, 0.014, -0.12, 0.03, 0.06],
-    [0.116, 0.2, 0.016, 0.03, -0.25, 0.09, 0.62],
-    [0.2, 0.19, 0.03, 0.028, -0.13, 0.07, 0.7],
-    [0.31, 0.04, 0.074, 0, 0.36, -0.04, 0.42],
-    [0.44, -0.03, 0.058, -0.016, 0.3, -0.08, 0.1],
-    [0.64, -0.03, 0.018, -0.014, 0.1, -0.05, -0.08],
-    [0.84, -0.004, -0.008, 0, -0.02, 0, -0.02],
-    [1.02, 0, 0, 0, 0, 0, 0],
+    [0.02, -0.012, 0, 0, 0.01, 0, 0],
+    [0.045, 0.06, 0.004, 0.004, -0.03, 0.01, 0.02],
+    [0.085, 0.152, 0.01, 0.01, -0.08, 0.025, 0.06],
+    [0.13, 0.166, 0.012, 0.012, -0.09, 0.03, 0.07],
+    [0.4, 0.182, 0.014, 0.014, -0.1, 0.034, 0.08],
+    [0.58, 0.07, 0.006, 0.006, -0.04, 0.014, 0.03],
+    [0.76, 0, 0, 0, 0, 0, 0],
   ],
   wrist: [
     [0, 0, 0],
-    [0.032, -0.52, 0.08],
-    [0.066, -0.16, 0.03],
-    [0.112, 0.28, -0.1],
-    [0.21, 0.32, -0.13],
-    [0.32, 0.36, -0.02],
-    [0.46, 0.06, 0.08],
-    [0.68, -0.14, 0.03],
-    [0.98, 0, 0],
+    [0.045, 0.06, 0],
+    [0.1, 0.16, -0.02],
+    [0.4, 0.2, -0.03],
+    [0.6, 0.04, 0],
+    [0.78, 0, 0],
   ],
   finger: [
     [0, 0, 0, 0],
-    [0.032, 0, -0.7, 0.8],
-    [0.052, 0, -0.55, 0.7],
-    [0.094, 0.8, 1.45, -0.08],
-    [0.17, 1, 1.75, -0.13],
-    [0.42, 1, 1.3, -0.08],
-    [0.6, 0.45, 0.45, 0.1],
-    [0.78, 0, 0, 0.06],
-    [1, 0, 0, 0],
+    [0.04, 0.4, 0.5, 0],
+    [0.09, 1, 1, 0],
+    [0.4, 1, 1.15, 0],
+    [0.62, 0.3, 0.3, 0],
+    [0.8, 0, 0, 0],
   ],
 };
 const quick = (begin: 'first' | 'linked'): Throw => ({
@@ -192,14 +188,15 @@ const BODIES: Record<Exclude<Force, 'quick'>, Keys> = {
     [0.48, 0, 0.36, 0.2, 0.45],
     [0.75, 0, 0, 0, 0],
   ],
+  // Pushed out and held there, with nothing thrown back.
   gold: [
     [0, 1, 0, 0, 0],
-    [0.036, 1.35, 0, -0.25, 0],
-    [0.12, 0.4, 0.95, 1.2, 0],
-    [0.22, 0, 1, 1.6, 0.1],
-    [0.36, 0, 0.8, 0.9, 1.2],
-    [0.6, 0, 0.45, 0.2, 0.6],
-    [1, 0, 0, 0, 0],
+    [0.025, 1.08, 0, -0.1, 0],
+    [0.09, 0.2, 0.94, 1, 0],
+    [0.15, 0, 1, 1.3, 0],
+    [0.42, 0, 1, 1.5, 0],
+    [0.64, 0, 0.5, 0.6, 0],
+    [0.92, 0, 0, 0, 0],
   ],
 };
 export const throwBody = (force: Exclude<Force, 'quick'>, t: number) => {
@@ -208,6 +205,11 @@ export const throwBody = (force: Exclude<Force, 'quick'>, t: number) => {
 };
 /** Seconds until a charged Bolt no longer moves the body. */
 export const throwEnd = (force: Exclude<Force, 'quick'>) => BODIES[force].at(-1)![0]!;
+
+/** Seconds until the slowest cast has come to rest. */
+const OVER = 1.1;
+/** Seconds that light pours from the hand after an overcharged Bolt. */
+const POURS = 0.38;
 
 /** Seconds that each finger follows behind the first, from the thumb to the little finger. */
 const LATE = [0.024, 0, 0.012, 0.026, 0.042];
@@ -251,18 +253,32 @@ export class Flick {
     this.left = this.now.map((value, i) => value - from[i]!);
   }
 
+  /** Whether the hand is still under the force of a shot. */
+  get moving(): boolean {
+    return this.time < OVER;
+  }
+
   update(dt: number): void {
     this.time += dt;
+    if (!this.moving) {
+      this.now.fill(0);
+      return;
+    }
     const fade = Math.exp(-this.time * CARRY);
     this.now = this.at(this.time).map((value, i) => value + this.left[i]! * fade);
   }
 
   /** Whether a charged Bolt has just been thrown and the hand is still under its force. */
   get strong(): boolean {
-    return this.how !== 'quick' && this.time < 1.1;
+    return this.how !== 'quick' && this.moving;
   }
 
-  /** How hard the hand shakes after an overcharged Bolt, from 0 to 1. */
+  /** Whether the hand is still out there with the light of an overcharged Bolt pouring from it. */
+  get pouring(): boolean {
+    return this.how === 'gold' && this.time < POURS;
+  }
+
+  /** How hard the hand shakes under an overcharged Bolt, from 0 to 1. */
   get tremor(): number {
     return this.how === 'gold' && this.time > LOOSE.gold ? Math.exp(-(this.time - LOOSE.gold) * 5) : 0;
   }

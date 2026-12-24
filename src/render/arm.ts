@@ -169,7 +169,7 @@ const SPRINGS: Record<SpellId, { speed: number; damping: number }> = {
 const OPENED = { bend: 0.62, grip: [[0.25, 0.6, 0.5], [0.45, 1, 0.7]], knuckle: 0.1, fan: [0.12, 0.17, 0.04, -0.1, -0.2] };
 
 /** How big a star of light each kind of Bolt leaves in the palm. */
-const STAR: Record<Force, number> = { quick: 0.42, full: 0.7, gold: 1 };
+const STAR: Record<Force, number> = { quick: 0.42, full: 0.7, gold: 0.85 };
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -316,7 +316,7 @@ export class CastingArm {
     this.recoil += (this.kick - this.recoil) * (1 - Math.exp(-dt * 30));
     this.flick.update(dt);
     if (this.waiting > 0 && (this.waiting -= dt) <= 0) this.kick = this.flash = this.strength;
-    this.flash *= Math.exp(-dt * 16);
+    this.flash *= Math.exp(-dt * (this.flick.pouring ? 4.5 : 16));
     if (this.thrown < LOB.release && this.thrown + dt >= LOB.release) this.flash = 1;
     this.thrown += dt;
     const feeding = p.spell === 'ember' ? openHand(p.charge) : 0;
@@ -340,7 +340,7 @@ export class CastingArm {
     this.pop *= Math.exp(-dt * 7);
     this.swell = peak ? this.swell + (1 - this.swell) * (1 - Math.exp(-dt * 14)) : 0;
     // The hand opens as Bolt charges, and closes again a moment after the charge is let go.
-    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.flick.strong ? 3.5 : 6)));
+    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.flick.pouring ? 0 : this.flick.strong ? 3.5 : 6)));
     const holding = this.hunter === 'kestrel' && p.spell === 'bolt' && p.charge > 0 && !over;
     this.clench += ((holding ? this.opened : 0) - this.clench) * (1 - Math.exp(-dt * (over ? 16 : 22)));
     const { gestures, charged } = HANDS[this.hunter];
@@ -406,7 +406,7 @@ export class CastingArm {
 
     // The light of an overcharged Bolt stays gold until it has gone out.
     const color = magicColour(p, this.color);
-    const gilt = p.spell === 'bolt' && this.force === 'gold' ? Math.min(1, this.flash * 3) : 0;
+    const gilt = p.spell === 'bolt' && this.force === 'gold' ? Math.min(1, this.flash * 6) : 0;
     color.lerp(GILDED, gilt);
     const flicker = 1 + Math.sin(this.time * 23) * 0.06 + Math.sin(this.time * 37) * 0.05;
     // The magic flares as it leaves, then gathers again.
@@ -429,7 +429,7 @@ export class CastingArm {
     const star = p.spell === 'bolt' ? this.flash : 0;
     this.flare.visible = this.swell > 0 || star > 0.02;
     this.flare.material.color.copy(color);
-    this.flare.material.rotation = this.swell > 0 ? this.time * 1.8 : this.spin;
+    this.flare.material.rotation = this.swell > 0 || this.flick.pouring ? this.time * 1.8 : this.spin;
     this.flare.position.copy(this.halo.position);
     this.flare.scale.setScalar((size * (2 + Math.sin(this.time * 31) * 0.2 + this.pop) * this.swell + star * STAR[this.force]) * further);
     // The flames climb out of Tusk's palm as he feeds them, leap up when they are ready, and stay high.
