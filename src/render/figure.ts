@@ -3,6 +3,7 @@ import type { Space } from '../sim/collision';
 import { SPELLS, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change, Shine } from './change';
+import type { Force } from './flick';
 import type { Morph } from './morph';
 
 /** What a moving figure needs to know to pose itself for a frame. */
@@ -29,8 +30,8 @@ export interface Figure {
   focus?: THREE.Object3D;
   /** Between a hunter's eyes, for your view to leave from and return to. */
   eyes?: THREE.Object3D;
-  /** Called when the player casts, so the arm can strike. */
-  cast?(spell: SpellId, charge: number): void;
+  /** Called when the player casts, so the arm can strike. `force` is how hard a Bolt is thrown. */
+  cast?(spell: SpellId, charge: number, force?: Force): void;
   update(p: Player, motion: Motion): void;
   /** The parts of its body, for growing into its other form. */
   morph: Morph;

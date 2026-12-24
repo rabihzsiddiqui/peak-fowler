@@ -8,10 +8,23 @@ import { follow, type Keys } from './lob';
  *
  * Shots in quick succession don't start over. The hand stays out there with its fingers open, and swings to the other
  * side with each of them. Closing the fingers in between would look like squeezing.
+ *
+ * A charged Bolt is thrown the same way with the whole arm behind it. The hand coils back and closes around the light,
+ * drives out and turns as it goes, and the fingers burst open one after another. Then the force of it throws the hand
+ * back and up. An overcharged one winds up longer, goes further and leaves the hand shaking.
  */
 
 /** Seconds from the cast until the palm is open and the light leaves it. The rules cast at once, so it is only drawn later. */
 export const RELEASE = 0.034;
+
+/** How hard a Bolt is thrown: tapped, charged, or overcharged. */
+export type Force = 'quick' | 'full' | 'gold';
+/** The same for charged Bolts, which take longer to wind up. */
+const LOOSE: Record<Force, number> = { quick: RELEASE, full: 0.055, gold: 0.066 };
+
+/** How a Bolt with this much charge is thrown, and when the light leaves the hand. */
+export const forceOf = (charge: number, over: boolean): Force => (over ? 'gold' : charge >= 0.5 ? 'full' : 'quick');
+export const releaseOf = (force: Force) => LOOSE[force];
 
 /** How the first shot begins, how one begins while the hand is still out, and how both go on from there. */
 interface Movement {
@@ -76,8 +89,125 @@ const FINGER: Movement = {
     [0.6, 0, 0],
   ],
 };
-const whole = ({ first, linked, rest }: Movement) => [[...first, ...rest], [...linked, ...rest]] as const;
-const ARMS = whole(ARM), WRISTS = whole(WRIST), FINGERS = whole(FINGER);
+/** A whole movement. Fingers have a third number here: how far they close around the light, in radians. */
+interface Throw {
+  arm: Keys;
+  wrist: Keys;
+  finger: Keys;
+}
+const FULL: Throw = {
+  arm: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.026, -0.03, -0.014, -0.008, -0.05, -0.03, -0.14],
+    [0.055, 0.06, 0.004, 0.012, -0.1, 0.03, 0.08],
+    [0.1, 0.15, 0.016, 0.03, -0.17, 0.08, 0.36],
+    [0.155, 0.135, 0.028, 0.026, -0.05, 0.06, 0.38],
+    [0.25, 0.022, 0.046, 0.002, 0.22, -0.02, 0.2],
+    [0.36, -0.016, 0.034, -0.01, 0.17, -0.04, 0.04],
+    [0.52, -0.012, 0.004, -0.006, 0.03, -0.02, -0.05],
+    [0.72, 0, 0, 0, 0, 0, 0],
+  ],
+  wrist: [
+    [0, 0, 0],
+    [0.026, -0.36, 0.04],
+    [0.055, -0.12, 0.02],
+    [0.095, 0.24, -0.06],
+    [0.16, 0.28, -0.09],
+    [0.26, 0.32, -0.02],
+    [0.38, 0.04, 0.05],
+    [0.55, -0.1, 0.02],
+    [0.74, 0, 0],
+  ],
+  finger: [
+    [0, 0, 0, 0],
+    [0.026, 0, -0.5, 0.5],
+    [0.042, 0, -0.4, 0.42],
+    [0.08, 0.7, 1.1, -0.05],
+    [0.14, 1, 1.35, -0.09],
+    [0.3, 0.9, 0.95, -0.04],
+    [0.46, 0.35, 0.3, 0.08],
+    [0.6, 0, 0, 0.04],
+    [0.76, 0, 0, 0],
+  ],
+};
+const GOLD: Throw = {
+  arm: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.032, -0.052, -0.014, -0.012, -0.07, -0.06, -0.34],
+    [0.066, 0.05, 0.002, 0.014, -0.12, 0.03, 0.06],
+    [0.116, 0.2, 0.016, 0.03, -0.25, 0.09, 0.62],
+    [0.2, 0.19, 0.03, 0.028, -0.13, 0.07, 0.7],
+    [0.31, 0.04, 0.074, 0, 0.36, -0.04, 0.42],
+    [0.44, -0.03, 0.058, -0.016, 0.3, -0.08, 0.1],
+    [0.64, -0.03, 0.018, -0.014, 0.1, -0.05, -0.08],
+    [0.84, -0.004, -0.008, 0, -0.02, 0, -0.02],
+    [1.02, 0, 0, 0, 0, 0, 0],
+  ],
+  wrist: [
+    [0, 0, 0],
+    [0.032, -0.52, 0.08],
+    [0.066, -0.16, 0.03],
+    [0.112, 0.28, -0.1],
+    [0.21, 0.32, -0.13],
+    [0.32, 0.36, -0.02],
+    [0.46, 0.06, 0.08],
+    [0.68, -0.14, 0.03],
+    [0.98, 0, 0],
+  ],
+  finger: [
+    [0, 0, 0, 0],
+    [0.032, 0, -0.7, 0.8],
+    [0.052, 0, -0.55, 0.7],
+    [0.094, 0.8, 1.45, -0.08],
+    [0.17, 1, 1.75, -0.13],
+    [0.42, 1, 1.3, -0.08],
+    [0.6, 0.45, 0.45, 0.1],
+    [0.78, 0, 0, 0.06],
+    [1, 0, 0, 0],
+  ],
+};
+const quick = (begin: 'first' | 'linked'): Throw => ({
+  arm: [...ARM[begin], ...ARM.rest],
+  wrist: [...WRIST[begin], ...WRIST.rest],
+  finger: [...FINGER[begin], ...FINGER.rest].map((key) => [...key, 0]),
+});
+/** Each kind of throw, from rest and as one of several in a row. */
+const MOVES: Record<Force, readonly [Throw, Throw]> = {
+  quick: [quick('first'), quick('linked')],
+  full: [FULL, FULL],
+  gold: [GOLD, GOLD],
+};
+
+/**
+ * How the rest of a body throws a charged Bolt, seen from outside: how far the charge still draws the arm back, how far
+ * the arm has struck out, how far the hips lunge after it, and how far its force then throws the arm up.
+ */
+const BODIES: Record<Exclude<Force, 'quick'>, Keys> = {
+  full: [
+    [0, 1, 0, 0, 0],
+    [0.03, 1.2, 0, 0, 0],
+    [0.1, 0.4, 0.94, 0.8, 0],
+    [0.17, 0, 1, 1, 0.1],
+    [0.29, 0, 0.8, 0.6, 1],
+    [0.48, 0, 0.36, 0.2, 0.45],
+    [0.75, 0, 0, 0, 0],
+  ],
+  gold: [
+    [0, 1, 0, 0, 0],
+    [0.036, 1.35, 0, -0.25, 0],
+    [0.12, 0.4, 0.95, 1.2, 0],
+    [0.22, 0, 1, 1.6, 0.1],
+    [0.36, 0, 0.8, 0.9, 1.2],
+    [0.6, 0, 0.45, 0.2, 0.6],
+    [1, 0, 0, 0, 0],
+  ],
+};
+export const throwBody = (force: Exclude<Force, 'quick'>, t: number) => {
+  const [coil, strike, lunge, kick] = follow(BODIES[force], t) as [number, number, number, number];
+  return { coil, strike, lunge, kick };
+};
+/** Seconds until a charged Bolt no longer moves the body. */
+export const throwEnd = (force: Exclude<Force, 'quick'>) => BODIES[force].at(-1)![0]!;
 
 /** Seconds that each finger follows behind the first, from the thumb to the little finger. */
 const LATE = [0.024, 0, 0.012, 0.026, 0.042];
@@ -93,12 +223,13 @@ const LINKED = 0.34;
 /** How quickly the place that a new shot finds the hand in gives way to its own movement. */
 const CARRY = 22;
 
-const COUNT = 6 + 2 + LATE.length * 2;
+const COUNT = 6 + 2 + LATE.length * 3;
 
 export class Flick {
   private time = Infinity;
   private side = 1;
   private linked = 0;
+  private how: Force = 'quick';
   /** How much of the movement a shot gets, and how far it goes across, since no two are quite the same. */
   private share = 1;
   private force = 1;
@@ -108,10 +239,11 @@ export class Flick {
 
   constructor(private hunter: HunterId) {}
 
-  /** `share` is below 1 for a Bolt that was charged a little, and 0 for a full one, which kicks the hand back instead. */
-  start(share = 1): void {
+  /** `share` is below 1 for a Bolt that was charged a little. */
+  start(share = 1, how: Force = 'quick'): void {
     this.share = share;
-    this.linked = this.time < LINKED ? 1 : 0;
+    this.linked = how === 'quick' && this.how === 'quick' && this.time < LINKED ? 1 : 0;
+    this.how = how;
     this.side = this.linked ? -this.side : 1;
     this.force = 0.9 + Math.random() * 0.2;
     this.time = 0;
@@ -125,14 +257,25 @@ export class Flick {
     this.now = this.at(this.time).map((value, i) => value + this.left[i]! * fade);
   }
 
+  /** Whether a charged Bolt has just been thrown and the hand is still under its force. */
+  get strong(): boolean {
+    return this.how !== 'quick' && this.time < 1.1;
+  }
+
+  /** How hard the hand shakes after an overcharged Bolt, from 0 to 1. */
+  get tremor(): number {
+    return this.how === 'gold' && this.time > LOOSE.gold ? Math.exp(-(this.time - LOOSE.gold) * 5) : 0;
+  }
+
   /** Every part of the hand at a time since the shot. */
   private at(time: number): number[] {
     const { pace, reach, turn } = STYLE[this.hunter], { side, linked, force } = this, t = time * pace;
-    const [ahead, up, across, tip, swing, roll] = follow(ARMS[linked]!, t) as [number, number, number, number, number, number];
-    const [bend, lean] = follow(WRISTS[linked]!, t) as [number, number];
+    const { arm, wrist, finger } = MOVES[this.how][linked]!;
+    const [ahead, up, across, tip, swing, roll] = follow(arm, t) as [number, number, number, number, number, number];
+    const [bend, lean] = follow(wrist, t) as [number, number];
     // The way out and back is the same on either side. Only what goes across is turned round.
     const over = side * force;
-    return [ahead * reach, up * reach, across * reach * over, tip, swing * over, roll * turn * over, bend * turn, lean * over, ...LATE.flatMap((late) => follow(FINGERS[linked]!, t - late))].map((value) => value * this.share);
+    return [ahead * reach, up * reach, across * reach * over, tip, swing * over, roll * turn * over, bend * turn, lean * over, ...LATE.flatMap((late) => follow(finger, t - late))].map((value) => value * this.share);
   }
 
   get arm() {
@@ -145,6 +288,6 @@ export class Flick {
   }
 
   finger(i: number) {
-    return { open: this.now[8 + i * 2]!, fan: this.now[9 + i * 2]! };
+    return { open: this.now[8 + i * 3]!, fan: this.now[9 + i * 3]!, grip: this.now[10 + i * 3]! };
   }
 }

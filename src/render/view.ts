@@ -19,7 +19,7 @@ import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
 import { glowSprite, GOLD, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
-import { RELEASE } from './flick';
+import { forceOf, RELEASE, releaseOf } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
 import { growTogether } from './morph';
@@ -82,6 +82,8 @@ interface Avatar {
   stride: number;
   /** Seconds since they threw Ember. */
   lobbed: number;
+  /** A charged Bolt that has been cast but is still in the hand, as it winds up. `left` is in seconds. */
+  loosing: { left: number; charge: number; over: number };
   change: Change;
   /** Set from the final blow until they come back. */
   fall?: Fall;
@@ -279,7 +281,7 @@ export class View {
       const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(skin), new Boar(skin)] : [new Hero(skin.dye), new Bird(skin.dye)];
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield, stride: 0, lobbed: Infinity, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
+      return { hunter, form, shield, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(buildTarget(TARGET_RADIUS));
@@ -410,9 +412,13 @@ export class View {
   /** Shows what happened in a tick. */
   handle(game: Game): void {
     for (const e of game.events) {
-      if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell, e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1, e.spell === 'bolt' && !e.charge);
-      if (e.type === 'fire' && e.spell === 'ember') this.avatars[e.by]!.lobbed = 0;
-      if (e.type === 'fire') this.avatars[e.by]!.hunter.cast?.(e.spell, e.charge);
+      if (e.type === 'fire') {
+        const avatar = this.avatars[e.by]!, force = e.spell === 'bolt' ? forceOf(e.charge, e.over) : 'quick';
+        if (e.by === 0) this.arm.cast(e.spell, e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1, force);
+        avatar.hunter.cast?.(e.spell, e.charge, force);
+        avatar.loosing = { left: force === 'quick' ? 0 : releaseOf(force), charge: e.charge, over: e.over ? 1 : 0 };
+        if (e.spell === 'ember') avatar.lobbed = 0;
+      }
       // Drawn once this frame's hands are in place.
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
       if (e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) this.puff(e.pos, 1, 0xbfd2ff);
@@ -452,8 +458,13 @@ export class View {
     }
   }
 
-  /** A player as their hands show them. The last Ember is thrown to the end before the hand turns to the next spell. */
+  /**
+   * A player as their hands show them. The last Ember is thrown to the end before the hand turns to the next spell, and
+   * a charged Bolt glows in the hand until it lets go.
+   */
   private seenAs(p: Player): Player {
+    const { left, charge, over } = this.avatars[p.id]!.loosing;
+    if (left > 0 && p.spell === 'bolt') return { ...p, charge, over };
     return p.spell !== 'ember' && this.avatars[p.id]!.lobbed < LOB.through ? { ...p, spell: 'ember', charge: 0, over: 0 } : p;
   }
 
@@ -542,7 +553,10 @@ export class View {
     this.blooms.update(step, game.mines, MINE.fuse);
     this.eruptions.update(step);
     this.downfalls.update(step);
-    for (const avatar of this.avatars) avatar.lobbed += step;
+    for (const avatar of this.avatars) {
+      avatar.lobbed += step;
+      avatar.loosing.left -= step;
+    }
     if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
     this.lastPos = at[0]!;
     this.arm.update(this.seenAs(you), this.stride, this.camera.aspect, step);
@@ -709,7 +723,8 @@ export class View {
   /** Seconds that a shot stays out of sight at first, because the hand hasn't let go of it yet. */
   private holds(shot: Shot): number {
     if (shot.kind === 'ember') return LOB.release;
-    return shot.owner === 0 && !this.outside && !shot.size ? RELEASE : 0;
+    const force = forceOf(shot.charge, shot.over);
+    return force !== 'quick' ? releaseOf(force) : shot.owner === 0 && !this.outside ? RELEASE : 0;
   }
 
   private updateShots(game: Game, alpha: number, dt: number): void {

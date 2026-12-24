@@ -4,6 +4,7 @@ import type { Body } from '../src/render/body';
 import { newChange } from '../src/render/change';
 import { Fighter, type Stance, type Style } from '../src/render/fighter';
 import type { Motion } from '../src/render/figure';
+import type { Force } from '../src/render/flick';
 import type { SpellId } from '../src/sim/arsenal';
 import type { Player } from '../src/sim/game';
 
@@ -43,9 +44,9 @@ function start() {
     const chest = new THREE.Quaternion(), ahead = (q: THREE.Quaternion) => new THREE.Vector3(1, 0, 0).applyQuaternion(q).z;
     for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03']) chest.multiply(body.bones.get(name)!.quaternion);
     // How much further ahead the left shoulder and hip are than the right ones.
-    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing, shoulders: ahead(chest), hips: ahead(body.bones.get('pelvis')!.quaternion) };
+    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing, shoulders: ahead(chest), hips: ahead(body.bones.get('pelvis')!.quaternion), lunge: -body.bones.get('pelvis')!.position.z };
   };
-  return step;
+  return Object.assign(step, { cast: (charge: number, force?: Force) => fighter.cast('bolt', charge, force) });
 }
 
 describe('how hunters hold their arms', () => {
@@ -87,5 +88,34 @@ describe('how hunters hold their arms', () => {
       }
       expect(last).toBeCloseTo(swing, 1);
     }
+  });
+});
+
+describe('how hunters throw a charged Bolt', () => {
+  /** How far the hips lunge ahead and how high the arm is thrown, from where they were. */
+  const thrown = (charge: number, force?: Force) => {
+    const step = start();
+    let before = step('bolt', charge);
+    for (let i = 0; i < 90; i++) before = step('bolt', charge);
+    step.cast(charge, force);
+    const seen = Array.from({ length: 60 }, () => step('bolt'));
+    return { lunge: Math.max(...seen.map((s) => s.lunge)) - before.lunge, arm: Math.max(...seen.map((s) => s.right)) };
+  };
+
+  it('puts more of the body into it the stronger it is', () => {
+    const quick = thrown(0), full = thrown(1, 'full'), gold = thrown(1, 'gold');
+    expect(full.lunge).toBeGreaterThan(quick.lunge + 0.05);
+    expect(gold.lunge).toBeGreaterThan(full.lunge + 0.03);
+    expect(full.arm).toBeGreaterThan(quick.arm + 0.1);
+    expect(gold.arm).toBeGreaterThan(full.arm);
+  });
+
+  it('leaves them standing as before', () => {
+    const calm = start(), step = start();
+    for (let i = 0; i < 60; i++) calm('bolt'), step('bolt');
+    step.cast(1, 'gold');
+    let rest = calm('bolt'), after = step('bolt');
+    for (let i = 0; i < 240; i++) (rest = calm('bolt')), (after = step('bolt'));
+    for (const part of ['left', 'right', 'shoulders', 'hips', 'lunge'] as const) expect(after[part]).toBeCloseTo(rest[part], 3);
   });
 });

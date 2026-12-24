@@ -7,6 +7,7 @@ import { carryHunter, type Change, ease, hunterGone, pathOf, Shine, swell } from
 import { wearFace } from './face';
 import { Fighter, type Style } from './fighter';
 import { openHand, type Figure, type Motion } from './figure';
+import type { Force } from './flick';
 import { buildHair } from './hair';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
@@ -182,8 +183,8 @@ export class Hero implements Figure {
     }
   }
 
-  cast(spell: SpellId, charge: number): void {
-    this.fighter.cast(spell, charge);
+  cast(spell: SpellId, charge: number, force?: Force): void {
+    this.fighter.cast(spell, charge, force);
   }
 
   update(p: Player, motion: Motion): void {
@@ -273,7 +274,7 @@ export class Hero implements Figure {
 
   /** Each spell has its own gesture, the same ones as in first person. */
   private holdHand(p: Player, dt: number): void {
-    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * 6));
+    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);

@@ -7,6 +7,7 @@ import { carryHunter, ease, hunterGone, pathOf, Shine, swell } from './change';
 import { Fighter, type Style } from './fighter';
 import { Flame } from './flame';
 import { openHand, type Figure, type Motion } from './figure';
+import type { Force } from './flick';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { atPeak, BRUTE, css, glowSprite, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
@@ -264,8 +265,8 @@ export class Tusk implements Figure {
     }
   }
 
-  cast(spell: SpellId, charge: number): void {
-    this.fighter.cast(spell, charge);
+  cast(spell: SpellId, charge: number, force?: Force): void {
+    this.fighter.cast(spell, charge, force);
   }
 
   update(p: Player, motion: Motion): void {
@@ -349,7 +350,7 @@ export class Tusk implements Figure {
   }
 
   private holdHand(p: Player, dt: number): void {
-    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * 6));
+    this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
