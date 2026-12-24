@@ -35,8 +35,12 @@ const LOWER = [[19, -6.3], [27, -7.7], [36, -8.6], [44, -8], [50.5, -5.3], [55, 
 /** The middle of each iris. */
 const IRIS = [36.5, -0.8];
 const LID = 80;
-/** The ball of the eye: its middle, how far forward it reaches and how round it is. */
-const EYE = { x: 35, y: -1, front: 124.5, radius: 25 };
+/**
+ * The surface of the eye: where it is furthest forward, how far that is, and how round it is from side to side and
+ * from top to bottom. It is furthest forward beside the nose and follows the face round from there. A rounder eye
+ * that is furthest forward in its middle bulges when she is seen from three-quarters.
+ */
+const EYE = { x: 21, y: -1, front: 125.2, wide: 47, tall: 25 };
 
 const curve = (points) => new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal').getSpacedPoints(LID).map((p) => [p.x, p.y]);
 const upper = curve(UPPER), lower = curve(LOWER);
@@ -56,8 +60,8 @@ function fromEye(x, y) {
   return { d: inside ? -best : best, edge: inside ? [x, y] : edge, top };
 }
 
-/** How far the face curves back towards the temples. */
-const bend = (x, y) => 16 * smoothstep(Math.abs(x), 38, 70) * (1 - below(y));
+/** How far the face curves back beside the eyes. The brow over them is broad and reaches the hair. */
+const bend = (x, y) => 16 * smoothstep(Math.abs(x), 38, 70) * (1 - below(y)) * (1 - smoothstep(y, -4, 14));
 /** From 0 at the eyes to 1 where the cheeks, jaw and chin take their shape from the lines above. */
 const below = (y) => smoothstep(-y, 8, 30);
 const softMax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + (h * h * k) / 4; };
@@ -77,6 +81,8 @@ function lowerFace(x, y, z) {
 function relief(x, y) {
   const a = Math.abs(x);
   let out = forehead(y) * bump(a, lerp(22, 38, smoothstep(y, 8, 35)));
+  // The brow is broad: beside the eyes it comes forward to meet the hair.
+  out += 5.5 * bump(a - 61, 12) * smoothstep(y, -4, 20) * (1 - smoothstep(y, 22, 46));
   // A slim bridge that opens into a small round tip, with soft wings beside it.
   const tip = smoothstep(-y, 16, 36);
   out += nose(y - 0.035 * Math.min(a, 9) ** 2) * (0.8 * Math.exp(-((a / lerp(5, 7, tip)) ** 2.2)) + 0.2 * bump(a, 12));
@@ -94,11 +100,9 @@ function relief(x, y) {
   return out;
 }
 
-/** The ball of the eye under its lids. It faces forward, well behind the bridge of the nose. */
-const ball = (x, y) => {
-  const a = Math.abs(x) - EYE.x;
-  return EYE.front - EYE.radius + Math.sqrt(EYE.radius ** 2 - Math.min(a * a + (y - EYE.y) ** 2, (EYE.radius * 0.95) ** 2)) - 0.3 * a;
-};
+/** The eye under its lids, well behind the bridge of the nose. */
+const arc = (away, radius) => radius - Math.sqrt(radius ** 2 - Math.min(Math.abs(away), radius * 0.95) ** 2);
+const ball = (x, y) => EYE.front - arc(Math.abs(x) - EYE.x, EYE.wide) - arc(y - EYE.y, EYE.tall);
 
 /** How far forward her skin is, given the smooth base of the head at that place. */
 function skin(x, y, smooth) {
@@ -190,6 +194,19 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   /** The smooth base of the head in a direction, before the features are added. */
   const base = (turn, tilt) => towards(turn, tilt, new THREE.Vector3()).multiplyScalar(radius(turn, tilt)).add(centre);
 
+  /** How far forward the smooth base is at a place on the face. */
+  const depth = (x, y) => {
+    let z = -0.06;
+    for (let i = 0; i < 30; i++) {
+      const p = new THREE.Vector3(x * MM, eyeLevel + y * MM - centre.y, z);
+      z -= (radius(Math.atan2(p.x, -p.z), Math.asin(p.y / p.length())) - p.length()) * 0.8;
+    }
+    return z + centre.z + bend(x, y) * MM;
+  };
+
+  /** How far forward her skin is at a place on the face. */
+  const surface = (x, y) => skin(x, y, -depth(x, y) / MM);
+
   const nearest = (p) => {
     let best = Infinity, found;
     for (const v of source.verts) { const d = v.p.distanceToSquared(p); if (d < best) { best = d; found = v; } }
@@ -214,7 +231,19 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     const eye = p.z < centre.z && Math.abs(y) < 30 ? fromEye(x, y).d * MM : 1;
     return Math.min(eye, p.y - cut);
   });
+  // Cutting the eyes out leaves their edge uneven, so it is laid back on the line of the lids.
+  for (const v of head.verts) {
+    const x = v.p.x / MM, y = (v.p.y - eyeLevel) / MM;
+    if (v.p.z < centre.z && Math.abs(y) < 20 && Math.abs(fromEye(x, y).d) < 0.05) v.p.z = -surface(x, y) * MM;
+  }
   normals(head);
+  // Around the eyes the light follows the true shape, not the net, whose cut edge is uneven there.
+  for (const v of head.verts) {
+    const x = v.p.x / MM, y = (v.p.y - eyeLevel) / MM;
+    if (v.p.z > centre.z || Math.abs(y) > 20 || Math.abs(x) > 72) continue;
+    const share = 1 - smoothstep(fromEye(x, y).d, 5, 10);
+    if (share) v.n.lerp(new THREE.Vector3(surface(x - 0.7, y) - surface(x + 0.7, y), surface(x, y - 0.7) - surface(x, y + 0.7), -1.4).normalize(), share).normalize();
+  }
   // The seam at the back of the head shares its direction of light.
   for (const v of head.verts) if (Math.abs(v.p.x) < 1e-5) { v.n.x = 0; v.n.normalize(); }
 
@@ -230,16 +259,6 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     });
   }
   normals(rim);
-
-  /** How far forward the smooth base is at a place on the face. */
-  const depth = (x, y) => {
-    let z = -0.06;
-    for (let i = 0; i < 30; i++) {
-      const p = new THREE.Vector3(x * MM, eyeLevel + y * MM - centre.y, z);
-      z -= (radius(Math.atan2(p.x, -p.z), Math.asin(p.y / p.length())) - p.length()) * 0.8;
-    }
-    return z + centre.z + bend(x, y) * MM;
-  };
 
   // The eyes are a little behind the lids, with a gentle dome over each iris.
   const eyes = { verts: [], faces: [] }, lashes = { verts: [], faces: [] };
@@ -258,10 +277,10 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       const t = i / LID, before = upper[Math.max(0, i - 1)], after = upper[Math.min(LID, i + 1)];
       const slope = Math.atan2(after[1] - before[1], after[0] - before[0]);
       const lean = lerp(Math.PI / 2, 0.62, smoothstep(t, 0.6, 1)) + slope * 0.6;
-      const long = lerp(0.4, 3.8, t ** 2.6);
-      [[-0.7, 0.2], [0.5, 0.9 + long * 0.25], [1, 0.4 + long * 0.55]].forEach(([k, lift]) => {
+      const long = lerp(0.4, 2.7, t ** 2.6);
+      [[-0.7, 0.2], [0.5, lerp(1, 0.5, t)], [1, lerp(0.6, 0.15, t)]].forEach(([k, lift]) => {
         const px = x + Math.cos(lean) * long * k, py = y + Math.sin(lean) * (k < 0 ? 0.7 * k : long * k);
-        lashes.verts.push(point(new THREE.Vector3(side * px * MM, eyeLevel + py * MM, -(skin(px, py, -depth(px, py) / MM) + lift) * MM)));
+        lashes.verts.push(point(new THREE.Vector3(side * px * MM, eyeLevel + py * MM, -(surface(px, py) + lift) * MM)));
       });
       if (i < LID) for (const k of [0, 1]) { const a = start + i * 3 + k; lashes.faces.push([a, a + 3, a + 4, a + 1]); }
     });

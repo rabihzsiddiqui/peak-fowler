@@ -46,10 +46,11 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.scale(side, 1);
       soft(44, 27, 24, '232 116 110 / 0.27', 1.2); // cheeks
       soft(4.6, 43.8, 1.6, '150 74 68 / 0.5', 1.4); // nostrils
-      soft(16, -5, 10, '150 84 78 / 0.32', 0.8); // the shade between the bridge and the eye
+      soft(16, -5, 11, '150 84 78 / 0.42', 0.8); // the shade between the bridge and the eye
       // Smoky blue on the lids, darkest at the outer corner.
       soft(39, -7, 11, '70 70 146 / 0.7', 2);
       soft(53, -7, 9, '26 26 86 / 0.85', 1.6);
+      soft(59, -3, 6, '22 20 58 / 0.8');
       c.fillStyle = 'rgb(176 116 110)'; // the inner edge of the lids
       c.fill(new Path2D('M19 6.3 C25 -1.6 30.5 -5.5 39 -5.4 C47 -5.3 53 -4 57 -2 Q55.5 1.8 51 5.6 Q45 8.8 36 9.2 Q27 8.6 19 6.3 Z'));
       c.strokeStyle = 'rgb(92 62 110 / 0.5)'; // the fold of the lid
@@ -61,9 +62,9 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.strokeStyle = 'rgb(128 56 66 / 0.8)';
       c.lineWidth = 0.9;
       c.stroke(new Path2D('M19 6.3 Q27 8.6 36 9.2 Q45 8.8 51 5.6 Q55.5 1.8 57 -2'));
-      c.strokeStyle = 'rgb(30 24 62 / 0.75)';
-      c.lineWidth = 1.2;
-      c.stroke(new Path2D('M50 6.4 Q56 1.8 57.8 -2'));
+      // The outer corner is dark all the way round, so that the eye is framed where the face turns away.
+      c.fillStyle = 'rgb(48 26 44 / 0.9)';
+      c.fill(new Path2D('M43 8.6 C49 7.8 55.6 5 59 -2.4 L56 -2.4 C54 2.2 50 5.6 43 8.2 Z'));
       // Slim brows the colour of her hair, thickest at the inner end.
       c.fillStyle = css(rehue(new THREE.Color(0x2f5ba8), cloth).getHex());
       c.fill(new Path2D('M17 -13.2 Q19 -16.8 24 -18.4 Q36 -21.8 59 -21 Q42 -19 31.5 -15.8 Q23.5 -13.8 17 -13.2 Z'));
@@ -123,7 +124,7 @@ export function wearFace(body: Body, cloth?: number): void {
   const shape = body.geometry('head');
   // The back of her head takes its colour from the plain lower edge, so the face does not show there too.
   project(shape, (x, y, z) => [0.5 - x / (HALF * 2), z > 0 ? 0.01 : 0.5 + (y - head.eyes) / (HALF * 2)]);
-  const skin = surface(0xffffff, { map: faceTexture(cloth), roughness: 0.62, rim: 0.4 });
+  const skin = surface(0xffffff, { map: faceTexture(cloth), roughness: 0.62, rim: 0.2 });
   // Hair shades the whole face, so give it a little light of its own to stay readable.
   skin.emissive.set(0xffffff);
   skin.emissiveMap = skin.map;

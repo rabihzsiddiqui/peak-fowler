@@ -97,6 +97,8 @@ interface Look {
   glow?: number;
   doubleSided?: boolean;
   rim?: number;
+  /** For a shape that wraps round its own middle: how much light is left on its inside. */
+  inside?: number;
   /** Uses the colours stored in the shape, dyed with the surface's own. */
   coloured?: boolean;
   /** Fine grain for hide, fur and stone: how strong it is, and how many specks there are to a metre in each direction. */
@@ -130,7 +132,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
     side: look.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     vertexColors: look.coloured ?? false,
   });
-  const rim = (look.rim ?? 0.5).toFixed(2), { grain } = look;
+  const rim = (look.rim ?? 0.5).toFixed(2), { grain, inside } = look;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rimColor = RIM;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimColor;').replace(
@@ -139,6 +141,18 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
       totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim};`,
     );
+    if (inside !== undefined) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vOutward;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOutward = normalMatrix * vec3(position.x, 0.0, position.z);');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOutward;').replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 across = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        float within = -dot(across * sign(dot(across, vViewPosition)), normalize(vOutward));
+        diffuseColor.rgb *= mix(1.0, ${inside.toFixed(2)}, smoothstep(0.05, 0.4, within));`,
+      );
+    }
     if (!grain) return;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
@@ -163,7 +177,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
       );
   };
-  material.customProgramCacheKey = () => `rim${rim}${grain ? `grain${grain.strength},${grain.scale}` : ''}`;
+  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${grain ? `grain${grain.strength},${grain.scale}` : ''}`;
   return material;
 }
 
