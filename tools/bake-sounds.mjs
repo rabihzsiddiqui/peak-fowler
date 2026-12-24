@@ -375,22 +375,19 @@ const SOUNDS = [
       [roar(1.3, slide(900, 160), swell(0.03, 1.7)), 2])),
       (t) => t < 0.13 ? 1 + 0.7 * Math.exp(-t / 0.03) : 0.16 * Math.max(0, 1 - (t - 0.13) / 1.17) + 0.84 / (1 + ((t - 0.13) / 0.11) ** 2) - 0.0075);
   }],
-  // The gold one: a slam, then what was held inside breaks out a moment later, wider and deeper, and rolls away.
+  // The gold one: a single blow, wider and deeper, that rolls away.
   ['burst', 3, -32.5, () => {
-    const root = between(0.93, 1.07), after = 0.085;
-    return press(clear(mix(2.1,
-      [air(0.05, 'high', () => 1200, 0.7, swell(0.0003, 0.05)), 2.4],
-      [air(0.25, 'low', slide(2400 * root, 300), 0.6, swell(0.0008, 0.2)), 3],
-      [air(0.05, 'high', () => 900, 0.7, swell(0.001, 0.05)), 1, after],
-      [air(0.6, 'low', slide(3400 * root, 180), 0.6, swell(0.002, 0.6)), 3.4, after],
-      [air(2, 'low', slide(125 * root, 48), 0.7, swell(0.004, 2.6)), 10],
-      [surge(0.6, tear(240 * root, 60, 0.5), 11, swell(0.003, 0.6)), 0.5, after],
-      [air(1.2, 'band', tear(4600 * root, 700, 0.6), 0.5, swell(0.003, 1.3)), 1.3, after],
-      [grain(0.04, 1.4, 0.62 * root, swell(0.004, 1.6)), 4, after],
-      [air(1.7, 'band', slide(7000, 2800), 0.6, swell(0.05, 1.9)), 0.4, after],
-      [roar(2, slide(1100, 130), swell(0.06, 2.6)), 2.6, after])),
-      // A short dip parts the two blows.
-      (t) => t < 0.055 ? 1.1 : t < after ? 0.45 : t < 0.32 ? 1 + 0.7 * Math.exp((after - t) / 0.035) : 0.22 * Math.max(0, 1 - (t - 0.32) / 1.78) + 0.78 / (1 + ((t - 0.32) / 0.17) ** 2) - 0.007);
+    const root = between(0.93, 1.07);
+    return press(clear(mix(2,
+      [air(0.05, 'high', () => 900, 0.7, swell(0.0005, 0.05)), 1],
+      [air(0.6, 'low', slide(3400 * root, 180), 0.6, swell(0.001, 0.6)), 3.4],
+      [air(2, 'low', slide(115 * root, 48), 0.7, swell(0.003, 2.5)), 10],
+      [surge(0.6, tear(240 * root, 60, 0.5), 11, swell(0.003, 0.6)), 0.5],
+      [air(1.2, 'band', tear(4600 * root, 700, 0.6), 0.5, swell(0.002, 1.3)), 1.3],
+      [grain(0.04, 1.4, 0.62 * root, swell(0.003, 1.6)), 4],
+      [air(1.7, 'band', slide(7000, 2800), 0.6, swell(0.05, 1.9)), 0.4],
+      [roar(2, slide(1100, 130), swell(0.06, 2.6)), 2.6])),
+      (t) => t < 0.235 ? 1 + 0.7 * Math.exp(-t / 0.035) : 0.22 * Math.max(0, 1 - (t - 0.235) / 1.765) + 0.78 / (1 + ((t - 0.235) / 0.17) ** 2) - 0.007);
   }],
   // What a charged Bolt does to a body: a dense blow with no ring to it, and something giving way.
   ['slam', 3, -37, () => press(clear(mix(0.5,
