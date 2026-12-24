@@ -4,7 +4,6 @@ import type { Player } from '../sim/game';
 
 export const GOLD = 0xb98a45;
 export const LEATHER = 0x4a3230;
-export const STONE = 0x6d6f80;
 
 export const SPELL_COLOURS: Record<SpellId, number> = { bolt: 0x5fa8ff, ember: 0xff7a35, ray: 0xffe552 };
 /** What Kestrel's Bolt turns to when it overcharges. Deeper than Ray, so the two are easy to tell apart. */

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Room, Solid, SolidStyle, Theme } from '../sim/room';
-import { BLUE_FIRE, braziers, type Fire } from './fires';
+import { banners } from './banners';
+import { type Fire, wallFires } from './fires';
+import { Fixtures } from './fixtures';
 import { mewsOrnaments } from './mews';
 import type { Graphics } from '../settings';
 import { discard } from './discard';
@@ -9,7 +11,7 @@ import { scatter } from './scatter';
 import { skyline } from './skyline';
 import { skyOver } from './sky';
 import { crated, weathered, wrapped } from './stonework';
-import { carved, glowSprite, GOLD, HERO, LEATHER, shaded, surface } from './palette';
+import { glowSprite, LEATHER, shaded } from './palette';
 
 const MOTES = 260;
 
@@ -111,9 +113,21 @@ export function buildScenery(room: Room): Scenery {
 }
 
 function castleOrnaments(floor: Solid, top: number) {
-  const fires = braziers(castleFires(floor, top), BLUE_FIRE);
-  const group = new THREE.Group().add(banners(floor, top), fires.group);
-  return { group, update: fires.update, adjust() {} };
+  const fixtures = new Fixtures();
+  const fires = wallFires(castleFires(floor, top), 'castle', fixtures);
+  const cloths = banners(wallFaces(floor, 1.03).flatMap(({ x, z, turn }) => {
+    const sideways = turn === 0 || turn === Math.PI;
+    return [-7, 7].map((along) => ({ x: x + (sideways ? along : 0), y: top - 0.7, z: z + (sideways ? 0 : along), turn }));
+  }), fixtures);
+  const group = new THREE.Group().add(fixtures.build(), cloths.mesh, fires.group);
+  return {
+    group,
+    adjust() {},
+    update(time: number) {
+      fires.update(time);
+      cloths.update(time);
+    },
+  };
 }
 
 /** Broken, pointed stonework along the top of the walls. */
@@ -147,35 +161,6 @@ function wallFaces(floor: Solid, inset: number) {
     { x: 0, z: floor.min.z + inset, turn: 0 },
     { x: 0, z: floor.max.z - inset, turn: Math.PI },
   ];
-}
-
-/** Long, torn banners on the inside of each wall. */
-function banners(floor: Solid, top: number): THREE.Group {
-  const group = new THREE.Group();
-  const random = scatter(17);
-  wallFaces(floor, 1.03).forEach(({ x, z, turn }, i) => {
-    for (const along of [-7, 7]) {
-      const points = [new THREE.Vector2(-0.8, 0), new THREE.Vector2(0.8, 0)];
-      for (let j = 0; j <= 7; j++) points.push(new THREE.Vector2(0.8 - (j / 7) * 1.6, -3.1 - (j % 2 ? 0.75 : 0) - random() * 0.7));
-      const cloth = new THREE.Mesh(
-        new THREE.ShapeGeometry(new THREE.Shape(points)),
-        surface(i % 2 ? 0x33186a : 0x17247e, { doubleSided: true, roughness: 0.9, rim: 0.2 }),
-      );
-      cloth.receiveShadow = true;
-      const pole = carved(new THREE.BoxGeometry(2, 0.1, 0.1), GOLD, { metalness: 0.6 });
-      const diamond = carved(new THREE.OctahedronGeometry(0.34, 0).scale(0.8, 1.35, 0.12), GOLD, { metalness: 0.6 });
-      const gem = carved(new THREE.OctahedronGeometry(0.17, 0).scale(0.8, 1.35, 0.4), HERO.gem, { glow: 0.5 });
-      diamond.position.set(0, -1.5, 0.04);
-      gem.position.set(0, -1.5, 0.06);
-      const banner = new THREE.Group();
-      banner.add(cloth, pole, diamond, gem);
-      const sideways = turn === 0 || turn === Math.PI;
-      banner.position.set(x + (sideways ? along : 0), top - 0.7, z + (sideways ? 0 : along));
-      banner.rotation.y = turn;
-      group.add(banner);
-    }
-  });
-  return group;
 }
 
 /** Eight fires, two on each wall. Real lights are costly, so only one of each pair has one, on alternating ends. */

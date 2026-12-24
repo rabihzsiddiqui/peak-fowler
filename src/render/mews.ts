@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { AMBER_FIRE, braziers, type Fire } from './fires';
+import { type Fire, wallFires } from './fires';
+import { BRONZE, chain, Fixtures, GILT, IRON as WROUGHT, placed, rod, SANDSTONE, TIMBER, turned } from './fixtures';
 import type { Graphics } from '../settings';
 import { carved, glowSprite, GOLD, HERO, painted } from './palette';
 import { SKIES } from './sky';
@@ -9,23 +10,20 @@ import { scatter } from './scatter';
 // The ornaments of the Mews. None of them can be touched, so all stay out of the way of play.
 
 const IRON = 0x2b2a33;
-const TIMBER = 0x4b3324;
-const PALE_STONE = 0xb08a62;
 const CAGE_FLOOR = 8.6; // just above what the bird can reach from the bridge
 const CAGE_RADIUS = 2.1;
 
 export function mewsOrnaments(top: number) {
-  const fires = braziers(FIRES, AMBER_FIRE);
+  const fixtures = new Fixtures();
+  const fires = wallFires(FIRES, 'mews', fixtures);
   const cage = greatCage(top);
   const group = new THREE.Group();
   const beams = sunbeams();
-  group.add(fires.group, cage.group, beams.group, ribs(top), perches());
-  for (const end of [1, -1]) {
-    const falcon = stoneFalcon();
-    falcon.position.set(0, 6.6, 21.95 * end);
-    falcon.rotation.y = end > 0 ? Math.PI : 0;
-    group.add(falcon);
-  }
+  ribs(top, fixtures);
+  perches(fixtures);
+  const falcon = stoneFalcon();
+  for (const end of [1, -1]) fixtures.put(falcon, placed(0, 6.6, 21.95 * end, end > 0 ? Math.PI : 0));
+  group.add(fixtures.build(), fires.group, cage.group, beams.group);
   return {
     group,
     /** The beams are light caught in the mist, so they go with it. */
@@ -161,56 +159,70 @@ function greatCage(top: number) {
   };
 }
 
-/** Stone arches that once held the roof. Some have fallen in. */
-function ribs(top: number): THREE.Mesh {
-  const parts: THREE.BufferGeometry[] = [];
-  const arc = (z: number, from: number, to: number) => {
-    const STONES = 18;
-    for (let i = Math.round(from * STONES); i < Math.round(to * STONES); i++) {
-      const angle = ((i + 0.5) / STONES) * Math.PI;
-      parts.push(
-        new THREE.BoxGeometry(0.75, 1.68, 0.9).rotateZ(angle).translate(Math.cos(angle) * 9.4, top + Math.sin(angle) * 6.6, z),
-      );
+/** Stone arches that once held the roof. Some have fallen in, and their broken ends are ragged. */
+function ribs(top: number, fixtures: Fixtures): void {
+  const random = scatter(37);
+  const WIDE = 9.4, HIGH = 6.6, STONES = 26;
+  /** A place on the arch, or as far outside it as asked. */
+  const at = (share: number, out: number) => {
+    const angle = share * Math.PI, x = Math.cos(angle) / WIDE, y = Math.sin(angle) / HIGH, long = Math.hypot(x, y);
+    return new THREE.Vector2(Math.cos(angle) * WIDE + (x / long) * out, Math.sin(angle) * HIGH + (y / long) * out);
+  };
+  const wedge = (from: number, to: number, inside: number, outside: number, depth: number) =>
+    new THREE.ExtrudeGeometry(new THREE.Shape([at(from, inside), at(from, outside), at(to, outside), at(to, inside)]), {
+      depth, bevelEnabled: true, bevelSize: 0.035, bevelThickness: 0.035, bevelSegments: 1, bevelOffset: -0.035,
+    }).translate(0, 0, -depth / 2);
+  const arch = (z: number, spans: [number, number][]) => {
+    for (const [from, to] of spans) {
+      const first = Math.round(from * STONES), last = Math.round(to * STONES);
+      for (let i = first; i < last; i++) {
+        // At a break, half the stone is gone too.
+        const ragged = (i === first && first > 0) || (i === last - 1 && last < STONES);
+        const shift = random() * 0.05 - 0.025, place = placed(0, top, z);
+        const stone = { ...SANDSTONE, color: [0xa67c54, 0x9a7049, 0xb0875d, 0x8f6b4a][Math.floor(random() * 4)]! };
+        fixtures.add(wedge(i / STONES, (i + 1) / STONES, -0.2 + shift, ragged ? 0.12 : 0.42 + shift, 0.8), stone, { at: place });
+        if (!ragged) fixtures.add(wedge(i / STONES, (i + 1) / STONES, -0.42, -0.2, 0.42), { ...stone, color: 0x8f6b4a }, { at: place });
+      }
+    }
+    // Feet for the arch to rest on.
+    for (const side of [-1, 1]) {
+      fixtures.add(turned([[0, -0.75], [0.12, -0.62], [0.2, -0.4], [0.5, -0.12], [0.58, -0.1], [0.58, 0.06], [0, 0.06]], 8), SANDSTONE, { at: placed(side * 9.36, top, z) });
     }
   };
-  arc(-16, 0, 1);
-  arc(-8, 0, 0.42);
-  arc(-8, 0.78, 1);
-  arc(0, 0, 1);
-  arc(8, 0, 0.22);
-  arc(8, 0.6, 1);
-  arc(16, 0, 1);
-  return carved(mergeGeometries(parts), PALE_STONE);
+  arch(-16, [[0, 1]]);
+  arch(-8, [[0, 0.42], [0.78, 1]]);
+  arch(0, [[0, 1]]);
+  arch(8, [[0, 0.22], [0.6, 1]]);
+  arch(16, [[0, 1]]);
 }
 
 /** Long perches on chains along the hall, some hanging by one end. */
-function perches(): THREE.Group {
-  const group = new THREE.Group();
-  const random = scatter(43);
-  const chain = (parts: THREE.BufferGeometry[], x: number, from: number, to: number) =>
-    parts.push(new THREE.CylinderGeometry(0.035, 0.035, to - from, 5).translate(x, (from + to) / 2, 0));
+function perches(fixtures: Fixtures): void {
+  const random = scatter(43), HALF = 2.1, HOOK = 1.7;
+  const leather = { color: 0x6b3a22, rough: 0.7, metal: 0 };
   for (const [x, z, broken] of [[-5, 8, false], [5, -8, false], [5, 13, true], [-5, -13, true]] as const) {
-    const metal: THREE.BufferGeometry[] = [];
     const y = 9 + random() * 0.4;
-    const bar = carved(new THREE.CylinderGeometry(0.12, 0.12, 4.2, 7).rotateX(Math.PI / 2), TIMBER);
-    const caps = carved(mergeGeometries([-2.1, 2.1].map((end) => new THREE.OctahedronGeometry(0.24, 0).translate(0, 0, end))), GOLD, { metalness: 0.6 });
-    const beam = new THREE.Group().add(bar, caps);
-    if (broken) beam.rotation.x = 0.5;
-    beam.position.set(x, broken ? y - 0.2 : y, z);
-    chain(metal, 0, 0, 7);
-    const near = carved(metal[0]!, IRON, { metalness: 0.5 });
-    near.position.set(x, broken ? y + 0.75 : y, z - 1.8);
-    group.add(beam, near);
-    if (broken) continue;
-    const far = near.clone();
-    far.position.z = z + 1.8;
-    group.add(far);
+    const at = placed(x, y, z);
+    // A broken one has swung down around the hook that still holds.
+    if (broken) at.multiply(placed(0, 0, -HOOK)).multiply(new THREE.Matrix4().makeRotationX(0.62)).multiply(placed(0, 0, HOOK));
+    const along = (shape: THREE.BufferGeometry) => shape.rotateX(Math.PI / 2);
+    fixtures.add(along(turned([[0.08, -HALF], [0.1, -1.9], [0.085, -1.6], [0.12, -1.45], [0.1, -0.9], [0.115, 0], [0.1, 0.9], [0.12, 1.45], [0.085, 1.6], [0.1, 1.9], [0.08, HALF]], 9)), TIMBER, { at });
+    for (const end of [-1, 1]) {
+      fixtures.add(along(turned([[0.12, 0], [0.13, 0.08], [0.09, 0.14], [0.11, 0.2], [0, 0.42]].map(([r, h]) => [r!, h! * end] as const).sort((a, b) => a[1] - b[1]), 9)).translate(0, 0, end * 2), BRONZE, { at });
+      fixtures.add(along(turned([[0.105, -0.12], [0.135, -0.1], [0.135, 0.1], [0.105, 0.12]], 9)).translate(0, 0, end * 0.55), leather, { at });
+      fixtures.add(new THREE.TorusGeometry(0.17, 0.028, 5, 14).translate(0, 0.02, end * HOOK), WROUGHT, { at });
+    }
+    // The straps that once held the birds.
+    for (const strap of [-0.6, -0.5, 0.52]) {
+      const long = 0.55 + random() * 0.4;
+      fixtures.add(rod([[0.11, 0, strap], [0.14, -long * 0.5, strap + 0.03], [0.1, -long, strap - 0.02]], 0.018, 0.012, 3), leather, { at });
+    }
+    for (const end of broken ? [-1] : [-1, 1]) fixtures.add(chain(7), WROUGHT, { at: placed(x, y + 7.15, z + end * HOOK) });
   }
-  return group;
 }
 
 /** A great falcon in relief with its wings spread, facing +z. */
-function stoneFalcon(): THREE.Group {
+function stoneFalcon(): Fixtures {
   const stone: THREE.BufferGeometry[] = [];
   const gilt: THREE.BufferGeometry[] = [];
   const slab = (points: [number, number][], depth: number) =>
@@ -233,9 +245,10 @@ function stoneFalcon(): THREE.Group {
   // The head is turned to the side, so the hooked beak shows from below.
   stone.push(slab([[-0.4, 1], [0.4, 1], [0.46, 1.7], [0.2, 2.1], [-0.25, 2.1], [-0.5, 1.75]], 0.5));
   gilt.push(slab([[0.36, 1.8], [0.8, 1.68], [0.92, 1.36], [0.7, 1.46], [0.4, 1.42]], 0.5));
-  const falcon = new THREE.Group();
-  const eye = carved(new THREE.OctahedronGeometry(0.11, 0).translate(0.16, 1.74, 0.6), HERO.gem, { glow: 1 });
-  const gem = carved(new THREE.OctahedronGeometry(0.26, 0).scale(0.8, 1.35, 0.5).translate(0, 0.35, 0.52), HERO.gem, { glow: 0.7 });
-  falcon.add(carved(mergeGeometries(stone), PALE_STONE), carved(mergeGeometries(gilt), GOLD, { metalness: 0.55 }), eye, gem);
-  return falcon;
+  const gem = { color: HERO.gem, rough: 0.2, metal: 0 };
+  return new Fixtures()
+    .add(mergeGeometries(stone), SANDSTONE)
+    .add(mergeGeometries(gilt), GILT)
+    .add(new THREE.OctahedronGeometry(0.11, 0).translate(0.16, 1.74, 0.6), { ...gem, glow: 1 })
+    .add(new THREE.OctahedronGeometry(0.26, 0).scale(0.8, 1.35, 0.5).translate(0, 0.35, 0.52), { ...gem, glow: 0.7 });
 }
