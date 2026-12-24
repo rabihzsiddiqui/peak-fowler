@@ -3,21 +3,24 @@ import { EMBER, HUNTERS, MINE } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
+import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
 import { Blooms } from './bloom';
 import { advance, newChange, animalShows, hunterShows, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
+import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
 import type { Figure } from './figure';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { carved, glowSprite, GOLD, isShared, OVERCHARGED, skinOf, SPELL_COLOURS } from './palette';
+import { carved, glowSprite, GOLD, OVERCHARGED, skinOf, SPELL_COLOURS } from './palette';
 import { LOB } from './lob';
+import { NightAir } from './mist';
 import { growTogether } from './morph';
-import { isKept } from './stonework';
+import { nightReflections } from './night';
 import { buildPad, buildPickup } from './props';
 import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
 import { Sparks, type Spray } from './sparks';
@@ -55,6 +58,9 @@ const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5,
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
+/** The share of the screen's own resolution that each setting starts from. */
+const SHARPNESS: Record<Graphics['resolution'], number> = { low: 0.6, medium: 0.8, high: 1 };
+const MIST: Record<Graphics['mist'], number> = { off: 0, light: 0.13, full: 0.26 };
 
 interface Avatar {
   hunter: Figure;
@@ -93,6 +99,9 @@ export class View {
   private pads: THREE.Group[] = [];
   private shots: ShotLook[] = [];
   private moon!: THREE.DirectionalLight;
+  private skyGlow: THREE.HemisphereLight[] = [];
+  private air = new NightAir(NIGHT.mist, 0.016);
+  private reflections: THREE.Texture;
   private scenery!: Scenery;
   private blooms!: Blooms;
   private downfalls!: Downfalls;
@@ -120,27 +129,26 @@ export class View {
   private frameTime = 1 / 60;
   private sinceScale = 0;
 
-  constructor(canvas: HTMLCanvasElement, private debug: DebugCamera) {
+  constructor(canvas: HTMLCanvasElement, private debug: DebugCamera, private graphics: Graphics) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.autoClear = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.scene.fog = new THREE.FogExp2(NIGHT.mist, 0.016);
-    const reflections = nightReflections(this.renderer);
+    this.scene.fog = this.air;
+    this.reflections = nightReflections(this.renderer);
     for (const scene of [this.scene, this.armScene]) {
-      scene.environment = reflections;
-      scene.environmentIntensity = 0.45;
-      scene.add(new THREE.HemisphereLight(0x9aa3cc, 0x3a2f3d, 1.25));
+      scene.environmentIntensity = 0.8;
+      const glow = new THREE.HemisphereLight(0x9aa3cc, 0x3a2f3d);
+      this.skyGlow.push(glow);
+      scene.add(glow);
       const moon = new THREE.DirectionalLight(NIGHT.moon, 2.6);
       moon.position.copy(MOON);
       scene.add(moon);
       if (scene === this.scene) {
         this.moon = moon;
         moon.position.setLength(60);
-        moon.castShadow = true;
-        moon.shadow.mapSize.set(2048, 2048);
         moon.shadow.bias = -0.0006;
         moon.shadow.normalBias = 0.03;
         Object.assign(moon.shadow.camera, { near: 10, far: 110 });
@@ -154,8 +162,35 @@ export class View {
     armWarmth.position.set(-3, 5, 6);
     this.armScene.add(armWarmth);
     this.scene.add(this.world);
+    this.applyLight();
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** Follows a change of the graphics settings, also in the middle of a game. */
+  adjust(graphics: Graphics): void {
+    this.graphics = graphics;
+    this.rehearsed = false;
+    this.scale = 0;
+    this.sinceScale = 0;
+    this.applyLight();
+    this.scenery.adjust(graphics);
+    this.resize();
+  }
+
+  private applyLight(): void {
+    const { shadows, mist, reflections } = this.graphics;
+    this.air.mist = MIST[mist];
+    for (const scene of [this.scene, this.armScene]) scene.environment = reflections === 'on' ? this.reflections : null;
+    // Without reflections their share of the light has to come from somewhere else.
+    for (const glow of this.skyGlow) glow.intensity = reflections === 'on' ? 1.05 : 1.7;
+    const { shadow } = this.moon;
+    const size = shadows === 'sharp' ? 2048 : 1024;
+    this.moon.castShadow = shadows !== 'off';
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.set(size, size);
+    shadow.map?.dispose();
+    shadow.map = null;
   }
 
   /** Builds everything needed to show a new game. */
@@ -164,6 +199,7 @@ export class View {
     this.world.clear();
     this.rehearsed = false;
     this.scenery = buildScenery(game.room);
+    this.scenery.adjust(this.graphics);
     this.world.add(this.scenery.group);
     // Anything outside the shadows' reach would be lit through the walls.
     const { max } = game.room.solids.find((s) => s.style === 'floor')!;
@@ -250,14 +286,7 @@ export class View {
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
     // Cleared away last, so that the new game can go on using the same shaders.
-    for (const part of old) {
-      part.traverse((object) => {
-        if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
-        object.geometry.dispose();
-        if (!isShared(object.material.map) && !isKept(object.material.map)) object.material.map?.dispose();
-        object.material.dispose();
-      });
-    }
+    for (const part of old) discard(part);
   }
 
   /**
@@ -291,7 +320,7 @@ export class View {
 
   resize(): void {
     const width = window.innerWidth, height = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * SCALES[this.scale]!);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * SHARPNESS[this.graphics.resolution] * SCALES[this.scale]!);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = this.armCamera.aspect = width / height;
     // Upright phones would otherwise see a very narrow slice of the arena.
@@ -646,21 +675,3 @@ const VIEW = new THREE.Matrix4();
 /** Everything a hunter's cape can reach. */
 const REACH = new THREE.Sphere(new THREE.Vector3(), 1.7);
 const WHITE = new THREE.Color(0xffffff);
-
-/** A dim night to reflect in gold and gems: blue all round, with a bright patch for the moon and a warm one opposite. */
-function nightReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x2a3068);
-  const patch = (color: number, strength: number, x: number, y: number, z: number, size: number) => {
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
-    mesh.position.set(x, y, z);
-    scene.add(mesh);
-  };
-  patch(0xd6e0ff, 9, 5, 6, -7, 2.2);
-  patch(0xffc58a, 5, -6, 3, 6, 2);
-  patch(0x7a55ff, 4, 7, 0, 5, 2);
-  const generator = new THREE.PMREMGenerator(renderer);
-  const texture = generator.fromScene(scene, 0.03).texture;
-  generator.dispose();
-  return texture;
-}

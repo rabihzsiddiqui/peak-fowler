@@ -2,12 +2,12 @@ import { $, element } from './dom';
 import { glyphIcon } from './glyphs';
 import { HUNTERS, SPELLS, type HunterId } from './sim/arsenal';
 import { KILLS_TO_WIN, MATCH_SECONDS, ranking, type Game } from './sim/game';
-import { CHOICES, type Settings } from './settings';
+import { CHOICES, GRAPHICS, PRESETS, type Graphics, type Settings } from './settings';
 
 const LABELS: Record<string, string> = {
   '1': '1 bot', '2': '2 bots', '3': '3 bots', none: 'Practice', castle: 'The Castle', mews: 'The Mews', easy: 'Easy', medium: 'Medium', hard: 'Hard',
 };
-const PAGES = ['match', 'controls', 'settings'];
+const PAGES = ['match', 'controls', 'graphics', 'settings'];
 
 /** Fills the menu's option groups and reports each change. */
 export function setupChoices(settings: Settings, changed: (key: keyof typeof CHOICES) => void): void {
@@ -40,6 +40,42 @@ export function setupChoices(settings: Settings, changed: (key: keyof typeof CHO
     };
     show();
   }
+}
+
+const GRAPHICS_NAMES: Record<keyof Graphics, string> = {
+  resolution: 'Resolution', shadows: 'Shadows', mist: 'Ground fog', castle: 'Castle in the distance', reflections: 'Reflections',
+};
+
+/** Fills the graphics page: a row of presets, then a row for each part of the picture. */
+export function setupGraphics(graphics: Graphics, changed: () => void): void {
+  const rows: (() => void)[] = [];
+  const row = (id: string, name: string, values: readonly string[], chosen: (value: string) => boolean, pick: (value: string) => void) => {
+    const label = element('h2', name), group = element('div', '', 'choices row');
+    label.id = `${id}-label`;
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-labelledby', label.id);
+    for (const value of values) {
+      const button = element('button', value[0]!.toUpperCase() + value.slice(1)) as HTMLButtonElement;
+      button.type = 'button';
+      button.setAttribute('role', 'radio');
+      button.addEventListener('click', () => {
+        if (chosen(value)) return;
+        pick(value);
+        for (const show of rows) show();
+        changed();
+      });
+      rows.push(() => button.setAttribute('aria-checked', String(chosen(value))));
+      group.append(button);
+    }
+    const setting = element('div', '', 'setting');
+    setting.append(label, group);
+    $('graphics-page').append(setting);
+  };
+  const keys = Object.keys(GRAPHICS) as (keyof Graphics)[];
+  const preset = (name: string) => PRESETS[name as keyof typeof PRESETS];
+  row('preset', 'Quality', Object.keys(PRESETS), (name) => keys.every((key) => graphics[key] === preset(name)[key]), (name) => Object.assign(graphics, preset(name)));
+  for (const key of keys) row(key, GRAPHICS_NAMES[key], GRAPHICS[key], (value) => graphics[key] === value, (value) => Object.assign(graphics, { [key]: value }));
+  for (const show of rows) show();
 }
 
 /** The tabs that switch between the menu's pages. The arrow keys move between them. */

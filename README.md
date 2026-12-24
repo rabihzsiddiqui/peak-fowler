@@ -42,7 +42,8 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, and the rest built by `tools/bake-sounds.mjs`.
-- `src/loading.ts` runs the loading screen. `index.html` has its markup and a small script that shows the download, which works before the game's code has arrived. The game waits there for a click on Enter, because browsers only allow music after one. The optional Optimize button has `rehearse` in `src/render/view.ts` draw everything once, so nothing is left to load in the middle of a match.
+- `src/loading.ts` runs the loading screen. `index.html` has its markup and a small script that shows the download, which works before the game's code has arrived. The game waits there for a click on Enter, because browsers only allow music after one. The optional Optimize button has `rehearse` in `src/render/view.ts` draw everything once, so nothing is left to load in the middle of a match. Players who chose it before get it when they press Play.
+- `src/settings.ts` has the graphics presets. Phones start on Medium and everything else on High.
 - `src/music.ts` loops the menu and match music. The files in `src/assets/music` end with their own opening mixed under the last notes, so the repeat is seamless.
 - `src/glyphs.ts` holds the icons, and `src/style.css` the look of everything outside the 3D scene.
 - `src/render` draws the game with Three.js.
@@ -60,7 +61,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `morph.ts` makes a hunter and their animal grow into each other: head to head, arm to wing or front leg, each part moves, turns and resizes until the two match.
     - `plumage.ts` is the feathers Kestrel's cape turns into, which open one after another along her arms.
     - `relief.ts` makes the castle's stone, wood and iron from their shape: colour, slope, shine, metal and shelter. `stonework.ts` turns those into materials and adds the damp.
-    - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers. `skyline.ts` builds the ruined castle beyond the walls in code, as four meshes with two small pictures, so it adds almost nothing to the download.
+    - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers. `skyline.ts` builds the ruined castle beyond the walls in code, as four meshes with two small pictures, so it adds almost nothing to the download. `night.ts` has the photographed sky, which also lights the reflections, and `mist.ts` the haze and the fog on the ground.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
 - `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.

@@ -7,9 +7,10 @@ import { $ } from './dom';
 import { Hud } from './hud';
 import { enter, finishLoading, showLoading } from './loading';
 import { Music } from './music';
-import { inProgress, setupChoices, setupPages, showMenu } from './menu';
+import { inProgress, setupChoices, setupGraphics, setupPages, showMenu } from './menu';
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
+import { loadNight } from './render/night';
 import { View } from './render/view';
 import { loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
@@ -22,13 +23,13 @@ const RESULT_DELAY = 1.5; // seconds to take in the final blow before the result
 const PATIENCE = 2500; // milliseconds that the loading screen waits for drawing to become smooth
 
 const canvas = $<HTMLCanvasElement>('view');
-const settings = loadSettings();
+const settings = loadSettings(matchMedia('(pointer: coarse)').matches);
 const controls = new Controls(settings);
 await showLoading(0);
-await loadHand();
+await Promise.all([loadHand(), loadNight()]);
 await showLoading(0.2);
 const debugCamera = new DebugCamera();
-const view = new View(canvas, debugCamera);
+const view = new View(canvas, debugCamera, settings.graphics);
 const sound = new Sound();
 const thumbHelp = new AimHelp();
 const music = new Music();
@@ -153,6 +154,12 @@ setupChoices(settings, (key) => {
   if (key === 'hunter') view.introduce();
 });
 
+setupGraphics(settings.graphics, () => {
+  saveSettings(settings);
+  view.adjust(settings.graphics);
+  draw();
+});
+
 const sensitivity = $<HTMLInputElement>('sensitivity');
 const aimHelp = $<HTMLInputElement>('aim-help');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
@@ -237,7 +244,7 @@ await showLoading(0.4);
 newGame();
 await showLoading(0.7);
 await warmUp();
-if (settings.optimize) await optimize();
+// Players who always optimize get it when they press Play, so that it never holds up the way in.
 await enter(settings.optimize ? undefined : async () => {
   await optimize();
   optimizeAlways.checked = true;
