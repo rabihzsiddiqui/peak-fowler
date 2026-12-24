@@ -1,0 +1,72 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import type { Body } from '../src/render/body';
+import { newChange } from '../src/render/change';
+import { Fighter, type Stance, type Style } from '../src/render/fighter';
+import type { Motion } from '../src/render/figure';
+import type { SpellId } from '../src/sim/arsenal';
+import type { Player } from '../src/sim/game';
+
+/** Bones in roughly the right places, enough for the legs to be worked out. */
+function makeBody(): Body {
+  const places: Record<string, [number, number, number]> = { pelvis: [0, 0.95, 0], spine_01: [0, 1.05, 0], spine_02: [0, 1.15, 0], spine_03: [0, 1.25, 0], neck_01: [0, 1.45, 0], head: [0, 1.55, 0] };
+  for (const [s, x] of [['l', -0.1], ['r', 0.1]] as const) Object.assign(places, { [`thigh_${s}`]: [x, 0.92, 0], [`calf_${s}`]: [x, 0.5, -0.03], [`foot_${s}`]: [x, 0.1, 0] });
+  return {
+    bones: new Map(Object.keys(places).map((name) => [name, new THREE.Object3D()])),
+    rest: new Map(Object.entries(places).map(([name, at]) => [name, { start: new THREE.Vector3(...at), end: new THREE.Vector3(...at) }])),
+  } as unknown as Body;
+}
+
+const stance = (right: number, left: number): Stance => ({ right: [right, 0, 0, 0], left: [left, 0, 0, 1], body: [0, 0, 0, 0] });
+const moves = (idle: number) => ({ idle: stance(idle, 0.2), ready: stance(1.3, 0.5), charge: stance(1, 1.2), strike: stance(1.6, -0.5), recover: 10 });
+const STYLE: Style = {
+  feet: { wide: 0.2, lead: 0.2, out: 0.3 },
+  run: { cycle: 4, contact: 0.3, narrow: 0.06, kick: 0.4, lean: 0.4, bounce: 0.03, roll: 0.07, pump: 0.9 },
+  restless: { pace: 2, sway: 0.02, bob: 0.01 },
+  sprint: stance(0, 0),
+  casts: { bolt: moves(0.8), ember: moves(0.3), ray: moves(1.1) },
+};
+
+function start() {
+  const fighter = new Fighter(makeBody(), STYLE);
+  let time = 0, stride = 0;
+  const step = (spell: SpellId, charge = 0, speed = 0) => {
+    time += 1 / 60;
+    stride += speed / 60;
+    const p = { spell, charge, grounded: true } as Player;
+    fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, 0, -speed), pitch: 0, change: newChange() } as Motion);
+    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing };
+  };
+  return step;
+}
+
+describe('how hunters hold their arms', () => {
+  it('swings the free arm with the legs on the run, whether or not a spell is charging', () => {
+    const swing = (charge: number) => {
+      const step = start();
+      for (let i = 0; i < 90; i++) step('bolt', charge, 8);
+      const seen = Array.from({ length: 60 }, () => step('bolt', charge, 8).left);
+      return [Math.min(...seen), Math.max(...seen)];
+    };
+    const [back, front] = swing(1), [freeBack, freeFront] = swing(0);
+    expect(back).toBeLessThan(-0.6);
+    expect(front).toBeGreaterThan(0.6);
+    expect(back).toBeCloseTo(freeBack!, 1);
+    expect(front).toBeCloseTo(freeFront!, 1);
+  });
+
+  it('stands differently with each spell, and moves over smoothly', () => {
+    const step = start();
+    for (let i = 0; i < 60; i++) step('bolt');
+    let last = step('bolt').right;
+    expect(last).toBeCloseTo(0.8, 1);
+    for (const [spell, swing] of [['ember', 0.3], ['ray', 1.1]] as const) {
+      for (let i = 0; i < 60; i++) {
+        const { right } = step(spell);
+        expect(Math.abs(right - last)).toBeLessThan(0.15);
+        last = right;
+      }
+      expect(last).toBeCloseTo(swing, 1);
+    }
+  });
+});

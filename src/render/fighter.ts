@@ -19,8 +19,9 @@ export interface Stance {
   body: [number, number, number, number];
 }
 
-/** The moves of one spell: aiming it, drawing it back to charge, and the moment it leaves the hand. */
+/** The moves of one spell: standing with it in hand, aiming it, drawing it back to charge, and the moment it leaves the hand. */
 interface Cast {
+  idle: Stance;
   ready: Stance;
   charge: Stance;
   strike: Stance;
@@ -35,7 +36,6 @@ export interface Style {
   run: { cycle: number; contact: number; narrow: number; kick: number; lean: number; bounce: number; roll: number; pump: number };
   /** Breathing and shifting weight while standing. */
   restless: { pace: number; sway: number; bob: number };
-  guard: Stance;
   sprint: Stance;
   casts: Record<SpellId, Cast>;
 }
@@ -53,6 +53,8 @@ const frame = (along: THREE.Vector3, ahead: THREE.Vector3) => {
 const AHEAD = new THREE.Vector3(0, 0, -1);
 /** How long before landing a foot is furthest ahead, as a share of two steps. */
 const LEAD = 0.13;
+/** How far the casting arm points where they look while they only stand there. It does so fully while casting. */
+const WATCH = 0.7;
 
 export class Fighter {
   /** How far the casting arm is up, from 0 to 1. */
@@ -69,6 +71,8 @@ export class Fighter {
   private thrown = Infinity;
   private from = 0;
   private drawn = 0;
+  /** How they stand, moving over from one spell's stance to the next. */
+  private guard?: Stance;
   private moving = 0;
   private way = new THREE.Vector2(0, -1);
   private face = 0;
@@ -144,6 +148,7 @@ export class Fighter {
 
     // ---- The pose from the hips up ----
     const spell = style.casts[p.spell];
+    this.guard = this.guard ? mix(this.guard, spell.idle, near(10)) : spell.idle;
     let casting = mix(mix(spell.ready, spell.charge, this.drawn), spell.strike, this.strike);
     if (p.spell === 'ember' && this.thrown < LOB.back) {
       // The body turns into the throw while the hand goes round: forwards and up, over with a flick, down and back.
@@ -151,7 +156,9 @@ export class Fighter {
       const { swing, elbow } = lobArm(this.thrown), from = mix(spell.ready, spell.charge, this.from * lobDrawn(this.thrown)).right;
       casting.right = [from[0] + swing, from[1], from[2], from[3] + elbow];
     }
-    const { right, left, body } = mix(mix(style.guard, style.sprint, moving), casting, raised);
+    // The free arm balances a cast made standing. On the run it swings with the legs instead, cast or no cast.
+    casting.left = mix(casting, style.sprint, moving).left;
+    const { right, left, body } = mix(mix(this.guard, style.sprint, moving), casting, raised);
     const beat = (stride / style.run.cycle) * Math.PI * 2;
     // The foot is furthest ahead a moment before it lands. The arms and shoulders turn with it, not with the landing.
     const step = Math.cos(beat + LEAD * Math.PI * 2);
@@ -209,7 +216,7 @@ export class Fighter {
     // ---- Arms ----
     const pump = step * run.pump * running * forwards;
     for (const [i, [swing, splay, twist, elbow]] of [left, right].entries()) {
-      const free = i ? 1 - raised : 1 - raised * 0.7;
+      const free = i ? 1 - raised * 0.9 : 1;
       const arm = this.arms[i]!;
       arm.pose.swing = swing + (i ? -pump : pump) * free + breath * 0.02;
       arm.pose.splay = splay + breath * 0.015;
@@ -217,7 +224,7 @@ export class Fighter {
       arm.pose.elbow = elbow + (i ? -pump : pump) * 0.55 * free;
       // The casting arm points where they aim, however the chest is turned.
       arm.base.identity();
-      if (i) arm.base.slerp(level.clone().multiply(turn(pitch)), raised);
+      if (i) arm.base.slerp(level.clone().multiply(turn(pitch)), lerp(raised, 1, still * WATCH));
     }
   }
 
