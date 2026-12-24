@@ -41,6 +41,8 @@ const STYLE: Style = {
   run: { narrow: 0.12, lean: 0.36, bounce: 0.045, roll: 0.09, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
   sprint: { right: [0.05, 0.38, 0.02, 1.4], left: [0.05, 0.38, 0.02, 1.4], body: [0, 0, 0.2, 0.06] },
+  // Both arms are thrown up in front, and hammer down.
+  beat: { up: [1.9, 0.55, 0.1, 0.9], down: [-0.55, 0.5, 0, 0.35] },
   casts: {
     // A heavy shove with the open hand. Charging, he winds it up at his side.
     bolt: {
