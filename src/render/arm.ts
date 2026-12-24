@@ -5,7 +5,7 @@ import { gathered, openHand } from './figure';
 import { Flame } from './flame';
 import { Hand } from './hand';
 import { HandChain } from './jewellery';
-import { along, LOB, lobHeld, lobSwing } from './lob';
+import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
 import { atPeak, BRUTE, flareSprite, glowSprite, LEATHER, magicColour, shaded, SKIN, surface } from './palette';
 import { grid } from './shape';
 
@@ -54,7 +54,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     behind: 0.1,
     cast: { tilt: 0.2, push: 0.05, open: 0.35 },
   },
-  // The palm turns up and cups a flame. SWING throws it.
+  // The palm turns up and cups a flame.
   ember: {
     arm: [0.32, 0.28],
     wrist: [-0.05, -0.1],
@@ -62,7 +62,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     offset: [-0.02, -0.035, -0.02],
     digits: [finger(0.1, 0.15, 0.2, -0.1), finger(0.3, 0.4, 0.3, 0.1), finger(0.28, 0.4, 0.3), finger(0.34, 0.44, 0.3, -0.04), finger(0.42, 0.45, 0.3, -0.12)],
     focus: [0, -0.08, -0.075],
-    glow: 0.085,
+    glow: 0.05,
     behind: -0.1,
     cast: { tilt: 0, push: 0, open: 0 },
   },
@@ -123,7 +123,6 @@ const HEAVY_CHARGED: Gesture = {
 const HEAVY_CUP: Gesture = {
   ...GESTURES.ember,
   digits: [finger(0.1, 0.4, 0.7, -0.1), ...GESTURES.ember.digits.slice(1)] as Gesture['digits'],
-  glow: 0.05,
 };
 
 /** Tusk's Ray: turned back up, with the thick thumb held low so that the pointing finger stands clear. */
@@ -144,15 +143,8 @@ const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place:
   tusk: { size: 1.14, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
-/**
- * Ember's underarm throw, as what changes from the cupped hand when it is drawn back and when it has followed through:
- * the place of the wrist, then how far the forearm and the hand tip up. Kestrel's hand is held higher than Tusk's, so
- * hers reaches forwards more than up, to keep the fireball in sight.
- */
-const SWING: Record<HunterId, Record<'back' | 'through', { place: [number, number, number]; arm: number; wrist: number }>> = {
-  kestrel: { back: { place: [0.02, -0.035, 0.07], arm: -0.3, wrist: 0.4 }, through: { place: [-0.01, 0.005, -0.2], arm: 0.12, wrist: -0.32 } },
-  tusk: { back: { place: [0.02, -0.035, 0.075], arm: -0.32, wrist: 0.4 }, through: { place: [-0.075, 0.06, -0.19], arm: 0.24, wrist: -0.42 } },
-};
+/** How a charge draws the hand back, ready to throw: its place, and how far the forearm and the wrist tip up. */
+const DRAWN = { place: [0.02, -0.035, 0.075], arm: -0.32, wrist: 0.3 };
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -166,8 +158,7 @@ export class CastingArm {
   private core = glowSprite(0xffffff, 1);
   private flare = flareSprite(0xffffff, 1);
   private motes = Array.from({ length: MOTES * 2 }, () => glowSprite(0xffffff, 0.012));
-  /** Only Tusk can feed Ember, so only his burns with real flames. */
-  private flame?: Flame;
+  private flame = new Flame();
   private light = new THREE.PointLight(0xffffff, 0, 1.2, 1.6);
   private pose = { ...structuredClone(GESTURES.bolt), focus: [0, 0, -0.2] };
   private opened = 0;
@@ -178,6 +169,9 @@ export class CastingArm {
   /** Seconds since Ember was thrown, and how far the hand was drawn back at the time and is now. */
   private thrown = Infinity;
   private from = 0;
+  /** Seconds since the flame in the hand began, below zero while there is none, and the spell last held. */
+  private born = Infinity;
+  private held: SpellId;
   private drawn = 0;
   private color = new THREE.Color();
   /** How far the magic has swelled into its strongest state, and the burst of light as it does. */
@@ -196,7 +190,8 @@ export class CastingArm {
     this.group.add(this.hand.root);
     this.group.scale.setScalar(size);
     // Each hunter starts with their own spell in hand.
-    this.place = [...HANDS[hunter].place[HUNTERS[hunter].spell]];
+    this.held = HUNTERS[hunter].spell;
+    this.place = [...HANDS[hunter].place[this.held]];
 
     const add = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = shaded(new THREE.Mesh(geometry, material));
@@ -208,8 +203,7 @@ export class CastingArm {
     if (hunter === 'kestrel') this.chain = new HandChain(this.hand);
     else this.dressTusk(add);
 
-    this.magic.add(this.halo, this.core, this.flare, this.light, ...this.motes);
-    if (hunter === 'tusk') this.magic.add((this.flame = new Flame()).mesh);
+    this.magic.add(this.halo, this.core, this.flare, this.light, this.flame.mesh, ...this.motes);
     this.hand.palm.add(this.magic);
   }
 
@@ -239,7 +233,7 @@ export class CastingArm {
   cast(spell: SpellId, strength: number): void {
     if (spell === 'ember') {
       this.thrown = 0;
-      this.from = -this.drawn;
+      this.from = this.drawn;
     } else this.kick = this.flash = Math.min(1, strength);
   }
 
@@ -259,11 +253,13 @@ export class CastingArm {
     this.thrown += dt;
     const feeding = p.spell === 'ember' ? openHand(p.charge) : 0;
     this.drawn += (feeding * 0.7 - this.drawn) * (1 - Math.exp(-dt * (feeding ? 12 : 30)));
+    const throwing = this.thrown < LOB.back, lob = lobHand(this.thrown);
     // Charging draws the hand back, ready to throw.
-    const swing = this.thrown < LOB.back ? lobSwing(this.thrown, this.from) : -this.drawn;
-    const { back, through } = SWING[this.hunter];
-    const swung = (i: number) => along(swing, back.place[i]!, through.place[i]!);
-    const held = p.spell === 'ember' ? lobHeld(this.thrown) : 1;
+    const drawn = throwing ? this.from * lobDrawn(this.thrown) : this.drawn;
+    // A flame is made anew after every throw, and whenever Ember is taken up.
+    this.born = throwing && this.thrown > LOB.release ? lobKindled(this.thrown) : p.spell === 'ember' && this.held !== 'ember' ? 0 : this.born + dt;
+    this.held = p.spell;
+    const making = kindle(p.spell !== 'ember' || this.thrown < LOB.release ? Infinity : this.born);
     const over = p.over >= 1;
     const peak = atPeak(p), full = p.charge >= 1;
     if (peak && this.swell === 0) this.pop = 1;
@@ -301,20 +297,21 @@ export class CastingArm {
     const breath = Math.sin(this.time * 1.7) * 0.003;
     const shake = p.charge * 0.002 + this.swell * 0.0045;
     this.group.position.set(
-      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + swung(0),
-      -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + swung(1),
-      -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03 + swung(2),
+      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08,
+      -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up,
+      -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03 + drawn * DRAWN.place[2]! - lob.ahead,
     );
     const strain = this.swell * 0.014;
-    this.group.rotation.set(pose.arm[0] + along(swing, back.arm, through.arm) + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain, 0);
+    this.group.rotation.set(pose.arm[0] + drawn * DRAWN.arm + lob.arm + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain, 0);
     this.hand.root.rotation.z = pose.roll;
-    this.hand.palm.rotation.set(pose.wrist[0] + recoil * cast.tilt + along(swing, back.wrist, through.wrist), pose.wrist[1], 0);
+    this.hand.palm.rotation.set(pose.wrist[0] + recoil * cast.tilt + drawn * DRAWN.wrist + lob.wrist, pose.wrist[1], 0);
 
     pose.digits.forEach((f, i) => {
       // A little life in the fingers, each slightly out of step.
       const idle = Math.sin(this.time * 2 + i * 0.8) * 0.03;
       // Cupped fingers give way as Ember's flame grows between them.
-      const open = 1 - Math.max(recoil * cast.open, this.thrown > LOB.release ? swing : 0, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8;
+      // They close in around the sparks of a new flame, and make room as it leaps up.
+      const open = 1 - Math.max(recoil * cast.open, lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + Math.max(0, making.gather * (1 - making.flame)) * 0.35;
       // The fingertips hook in around a charge. An overcharge pushes them out straight, trembling.
       const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! + this.swell * (Math.random() - 0.5) * 0.12;
       this.hand.bend(i, [f.curl[0] * open - idle, f.curl[1] * open + hook * 0.26, f.curl[2] * open + hook * 0.48], f.spread, f.twist);
@@ -326,22 +323,19 @@ export class CastingArm {
     this.hand.palm.worldToLocal(this.hand.tip.getWorldPosition(tip));
     blend(pose.focus, goal.focus ?? tip.toArray(), ease);
     this.magic.position.fromArray(pose.focus);
-    // An empty hand follows the throw through.
-    this.magic.visible = held > 0;
-    this.magic.scale.setScalar(Math.max(0.01, held));
 
     const color = magicColour(p, this.color);
     const flicker = 1 + Math.sin(this.time * 23) * 0.06 + Math.sin(this.time * 37) * 0.05;
     // The magic flares as it leaves, then gathers again.
-    const fed = this.flame && p.spell === 'ember' ? p.charge : 0;
-    const size = (pose.glow * (1 - recoil * 0.7) + p.charge * (p.spell === 'ember' && !fed ? 0.1 : 0.06) + this.swell * 0.045 + this.pop * (fed ? 0.2 : 0.07)) * (0.4 + 0.6 * this.lit) * flicker + this.flash * (p.spell === 'bolt' ? 0.045 : 0.09);
+    const ember = p.spell === 'ember', fed = ember ? p.charge : 0;
+    const spark = 0.012 * making.gather ** 3 * (1 - making.flame) + making.flare * 0.035;
+    const size = (pose.glow * (1 - recoil * 0.7) * making.flame + spark + p.charge * 0.06 + this.swell * 0.045 + this.pop * (fed ? 0.2 : 0.07)) * (0.4 + 0.6 * this.lit) * flicker + this.flash * (p.spell === 'bolt' ? 0.045 : 0.09);
     this.halo.material.color.copy(color);
     // A white heart would wash out the yellow of an overcharge and of Ray.
     this.core.material.color.copy(WHITE).lerp(color, p.spell === 'ray' ? 0.7 : this.swell);
-    this.halo.material.opacity = this.flame && p.spell === 'ember' ? 0.45 + this.pop * 0.5 : 0.85 * Math.max(this.lit, this.flash);
+    this.halo.material.opacity = ember ? 0.45 + making.flare * 0.5 + this.pop * 0.5 : 0.85 * Math.max(this.lit, this.flash);
     // Real flames need no white heart either, only a glow around their foot.
-    const flames = this.flame && p.spell === 'ember' ? 1 : 0;
-    this.core.material.opacity = (1 - this.swell * 0.55) * (1 - flames * 0.65) * Math.max(this.lit, this.flash);
+    this.core.material.opacity = (1 - this.swell * 0.55) * (ember ? 0.35 + making.flare * 0.6 : 1) * Math.max(this.lit, this.flash);
     const spot = this.focus(new THREE.Vector3());
     const further = 1 + pose.behind / spot.length(); // the eye is at the origin
     this.halo.position.copy(this.magic.worldToLocal(spot.multiplyScalar(further)));
@@ -353,20 +347,29 @@ export class CastingArm {
     this.flare.material.rotation = this.time * 1.8;
     this.flare.position.copy(this.halo.position);
     this.flare.scale.setScalar(size * (2 + Math.sin(this.time * 31) * 0.2 + this.pop) * this.swell * further);
-    // The flames climb out of his palm as he feeds them, leap up when they are ready, and stay high.
-    const burning = this.flame && p.spell === 'ember' ? 1 - recoil * 0.8 : 0;
-    this.flame?.update(this.time, burning * (0.07 + fed * 0.1 + this.swell * 0.06 + this.pop * 0.08), burning * (0.08 + fed * 0.16 + this.swell * 0.04 + this.pop * 0.13), Math.max(fed * 0.6, this.swell));
+    // The flames climb out of Tusk's palm as he feeds them, leap up when they are ready, and stay high.
+    // A new one starts thin and white hot.
+    const burning = ember ? Math.max(0, making.flame) : 0;
+    this.flame.update(this.time, burning ** 1.5 * (0.07 + fed * 0.1 + this.swell * 0.06 + this.pop * 0.08), burning * (0.08 + fed * 0.16 + this.swell * 0.04 + this.pop * 0.13), Math.max(fed * 0.6, this.swell, 1 - burning));
     this.light.color.copy(color);
     // Held off the palm a little, so it lights the hand softly.
     this.light.position.set(0, goal.focus ? -0.06 : 0, goal.focus ? -0.03 : 0);
-    this.light.intensity = (0.05 * this.lit + p.charge * 0.22 + this.swell * 0.25 + this.pop * 0.5 + this.flash * 0.3) * held * (p.spell === 'bolt' ? 1 : 1.6);
+    this.light.intensity = (0.05 * this.lit + p.charge * 0.22 + this.swell * 0.25 + this.pop * 0.5 + this.flash * 0.3 + making.flare * 0.15) * Math.max(making.flame, making.flare, making.gather * 0.3) * (p.spell === 'bolt' ? 1 : 1.6);
     this.motes.forEach((mote, i) => {
       // The second set waits for the overcharge, and circles the other way, further out.
-      const extra = i >= MOTES;
-      mote.visible = extra ? this.swell > 0 : this.lit === 1;
+      const extra = i >= MOTES, gathering = making.gather < 1;
+      mote.visible = gathering ? making.gather > 0 : extra ? this.swell > 0 : this.lit === 1;
       const angle = this.time * (2.5 + p.charge * 9) * (extra ? -0.8 : 1) + (i * Math.PI * 2) / MOTES;
       const reach = 0.008 + size * (0.6 - p.charge * 0.2 + (extra ? 0.35 : 0));
       mote.material.color.copy(color);
+      if (gathering) {
+        // Sparks spiral in from all round the hand, one after another, and meet where the flame will stand.
+        const inwards = THREE.MathUtils.smoothstep(making.gather, (i % 4) * 0.08, 0.76 + (i % 4) * 0.08);
+        const turn = (i / this.motes.length) * Math.PI * 2 + inwards * 4, far = 0.1 * (1 - inwards);
+        mote.position.set(Math.cos(turn) * far, (0.35 - (i % 3) * 0.45) * far, Math.sin(turn) * far);
+        mote.scale.setScalar(0.016 * Math.min(1, making.gather * 5) * (1 - inwards * 0.4));
+        return;
+      }
       mote.position.set(Math.cos(angle) * reach, Math.sin(angle * 1.3 + i) * reach * 0.8, Math.sin(angle) * reach);
       // Where the glow is set back from the hand, the motes are too, so none shine through the fingers.
       if (pose.behind > 0) mote.position.add(this.halo.position);
