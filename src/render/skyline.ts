@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Theme } from '../sim/room';
+import { HAZE } from './mist';
 import { glowSprite, GOLD } from './palette';
 import { scatter } from './scatter';
 
@@ -74,7 +75,8 @@ class Mason {
   private worn = 1;
   private readonly tints: Record<keyof Tints | 'gold' | 'dark', THREE.Color>;
 
-  constructor(tints: Tints) {
+  /** `fine` adds the small details, which more than double the number of faces. */
+  constructor(tints: Tints, private readonly fine: boolean) {
     const color = (hex: number) => new THREE.Color(hex);
     this.tints = { stone: color(tints.stone), slate: color(tints.slate), cloth: color(tints.cloth), window: color(tints.window), gold: color(GOLD), dark: color(0x0b0c18) };
   }
@@ -92,7 +94,7 @@ class Mason {
   }
 
   /** A shape as if turned on a lathe. */
-  turned(profile: Profile, { sides = 18, round = true, phase = 0, broken }: Turning = {}, of: keyof Mason['tints'] = 'stone', shades?: number[]): void {
+  turned(profile: Profile, { sides = this.fine ? 18 : 10, round = true, phase = 0, broken }: Turning = {}, of: keyof Mason['tints'] = 'stone', shades?: number[]): void {
     const pile = of === 'slate' ? this.slate : this.stone;
     const widest = Math.max(...profile.map(([r]) => r));
     const around = Math.max(1, Math.round((2 * Math.PI * widest) / COURSE));
@@ -174,7 +176,7 @@ class Mason {
       if (this.random() < 0.08) continue;
       const h = 1 + this.random() * 0.12, x = (i + 0.5) * step - length / 2;
       this.block(x, y, z, step * 0.56, h, thick, 'stone', 1, 1.25);
-      this.block(x, y + h, z, step * 0.66, 0.14, thick + 0.16, 'stone', 1.2, 1.35);
+      if (this.fine) this.block(x, y + h, z, step * 0.66, 0.14, thick + 0.16, 'stone', 1.2, 1.35);
     }
   }
 
@@ -197,33 +199,32 @@ class Mason {
     this.stone.face(this.at, cloth.slice().reverse(), [n.clone().negate()], uv, [this.tint('cloth', 1.2)]);
   }
 
-  /** A gallery that juts out on stone brackets. Returns its outer radius. */
-  private gallery(radius: number, y: number, sides: number): number {
+  /** A gallery that juts out on stone brackets. */
+  private gallery(radius: number, y: number): void {
     const outer = radius + 0.85;
-    const brackets = Math.round((2 * Math.PI * outer) / 1.25);
+    const brackets = this.fine ? Math.round((2 * Math.PI * outer) / 1.25) : 0;
     for (let i = 0; i < brackets; i++) {
       this.stand(0, 0, 0, (i / brackets) * Math.PI * 2, () => {
         this.block(0, y - 1.05, radius + 0.3, 0.42, 1.05, 0.95, 'stone', 0.7, 1);
         this.block(0, y - 1.75, radius + 0.1, 0.42, 0.7, 0.55, 'stone', 0.6, 0.8);
       });
     }
-    this.turned([[radius, y - 0.05], [outer, y], [outer, y + 0.3], [outer - 0.08, y + 0.35], [outer - 0.08, y + 1.5], [outer - 0.6, y + 1.5], [outer - 0.6, y + 0.4], [0, y + 0.4]], { sides }, 'stone', [0.25, 0.7, 1.3, 1, 1.15, 1.2, 0.7, 0.6]);
+    this.turned([[radius, y - 0.05], [outer, y], [outer, y + 0.3], [outer - 0.08, y + 0.35], [outer - 0.08, y + 1.5], [outer - 0.6, y + 1.5], [outer - 0.6, y + 0.4], [0, y + 0.4]], {}, 'stone', [0.25, 0.7, 1.3, 1, 1.15, 1.2, 0.7, 0.6]);
     const teeth = Math.round((2 * Math.PI * outer) / 1.75);
     for (let i = 0; i < teeth; i++) {
       if (this.random() < 0.06) continue;
       this.stand(0, 0, 0, ((i + 0.5) / teeth) * Math.PI * 2, () => {
         this.block(0, y + 1.5, outer - 0.34, 0.95, 0.95, 0.52, 'stone', 1, 1.25);
-        this.block(0, y + 2.45, outer - 0.34, 1.1, 0.14, 0.7, 'stone', 1.2, 1.35);
+        if (this.fine) this.block(0, y + 2.45, outer - 0.34, 1.1, 0.14, 0.7, 'stone', 1.2, 1.35);
       });
     }
-    return outer;
   }
 
-  private shaft(radius: number, height: number, sides = 18): void {
+  private shaft(radius: number, height: number): void {
     const ring = (y: number): Profile => [[radius, y], [radius + 0.22, y + 0.16], [radius + 0.22, y + 0.5], [radius, y + 0.62]];
     this.turned(
       [[radius * 1.4, 0], [radius * 1.12, height * 0.2], [radius, height * 0.3], ...ring(height * 0.52), ...ring(height * 0.76), [radius, height]],
-      { sides },
+      {},
       'stone',
       [0.5, 0.75, 0.85, 0.92, 0.7, 1.35, 1.35, 0.95, 0.8, 1.35, 1.35, 0.95, 0.7],
     );
@@ -244,7 +245,7 @@ class Mason {
   roundTower(radius: number, height: number, roof: number, { turrets = 0, lit = 0.4, flag = false } = {}): void {
     this.worn = 0.9 + this.random() * 0.2;
     this.shaft(radius, height);
-    this.gallery(radius, height, 18);
+    this.gallery(radius, height);
     this.windows(radius, height * 0.36, height - 4.5, 0, lit);
     const drum = radius * 0.84, eaves = height + 3.9;
     this.turned([[drum, height + 0.3], [drum, eaves]], {}, 'stone', [0.6, 0.85]);
@@ -258,10 +259,10 @@ class Mason {
 
   /** A small turret that grows out of a wall. Its foot is at 0 and tapers away below. */
   turret(radius: number, height: number, roof: number, lit: number): void {
-    this.turned([[0.05, -radius * 2.6], [radius * 0.45, -radius * 1.7], [radius * 0.5, -radius * 1.5], [radius * 0.85, -radius * 0.7], [radius * 0.9, -radius * 0.5], [radius * 1.12, 0], [radius * 1.12, 0.3], [radius, 0.4], [radius, height]], { sides: 12 }, 'stone', [0.4, 0.5, 0.75, 0.6, 0.85, 0.8, 1.3, 1, 0.9]);
+    this.turned([[0.05, -radius * 2.6], [radius * 0.45, -radius * 1.7], [radius * 0.5, -radius * 1.5], [radius * 0.85, -radius * 0.7], [radius * 0.9, -radius * 0.5], [radius * 1.12, 0], [radius * 1.12, 0.3], [radius, 0.4], [radius, height]], { sides: this.fine ? 12 : 8 }, 'stone', [0.4, 0.5, 0.75, 0.6, 0.85, 0.8, 1.3, 1, 0.9]);
     this.windowAround((this.random() - 0.5) * 0.8, radius - 0.04, height * 0.45, 0.5, 1.4, this.random() < lit);
-    this.turned([[radius, height - 0.5], [radius + 0.25, height - 0.2], [radius + 0.25, height]], { sides: 12 }, 'stone', [0.7, 1.2, 1.3]);
-    this.roof(radius + 0.45, height, roof, { sides: 12 });
+    this.turned([[radius, height - 0.5], [radius + 0.25, height - 0.2], [radius + 0.25, height]], { sides: this.fine ? 12 : 8 }, 'stone', [0.7, 1.2, 1.3]);
+    this.roof(radius + 0.45, height, roof, { sides: this.fine ? 12 : 8 });
   }
 
   /** A round tower whose top has fallen in. */
@@ -289,7 +290,7 @@ class Mason {
     const wide = w + 1.7;
     for (let side = 0; side < 4; side++) {
       this.stand(0, 0, 0, (side * Math.PI) / 2, () => {
-        const brackets = Math.round(w / 1.25);
+        const brackets = this.fine ? Math.round(w / 1.25) : 0;
         for (let i = 0; i < brackets; i++) this.block(((i + 0.5) / brackets - 0.5) * w, height - 1.3, w / 2 + 0.35, 0.45, 1.3, 0.8, 'stone', 0.6, 1);
         this.teeth(wide, height + 1.4, wide / 2 - 0.3);
         if (side === 2) return; // looks away from the arena
@@ -432,15 +433,15 @@ function hazy<T extends THREE.Material>(material: T): T {
         graze *= smoothstep(0.0004, 0.004, length(fwidth(normal))); // a flat side would light up all at once
         totalEmissiveRadiance += diffuseColor.rgb * vec3(0.5, 0.62, 1.15) * graze * graze * graze;`,
       )
-      .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replaceAll('fogDensity', MIST.toFixed(4)));
+      .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replaceAll(HAZE, MIST.toFixed(4)));
   };
   material.customProgramCacheKey = () => 'hazy';
   return material;
 }
 
 /** The castle that stands around the arena. `edge` is how far the arena reaches from its middle. */
-export function skyline(edge: number, theme: Theme): THREE.Object3D[] {
-  const mason = new Mason(TINTS[theme]);
+export function skyline(edge: number, theme: Theme, fine: boolean): THREE.Object3D[] {
+  const mason = new Mason(TINTS[theme], fine);
   /** A place by its bearing in degrees, 0 being -z and 90 being +x, and its distance beyond the arena. */
   const place = (bearing: number, beyond: number) => {
     const a = THREE.MathUtils.degToRad(bearing);

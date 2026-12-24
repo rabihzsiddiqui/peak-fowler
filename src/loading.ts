@@ -14,7 +14,7 @@ export async function showLoading(ready: number): Promise<void> {
 
 /**
  * Offers the way into the game and waits for a click on it. Browsers only allow sound after a click, so this is where
- * the music can begin. `optimize` gets everything ready first, if the player asks for that. Leave it out if it is done.
+ * the music can begin. `optimize` gets everything ready first, if the player asks for that. Leave it out if that happens later anyway.
  */
 export function enter(optimize?: () => Promise<void>): Promise<void> {
   const screen = $('loading'), button = $<HTMLButtonElement>('enter'), first = $<HTMLButtonElement>('optimize');
@@ -26,7 +26,7 @@ export function enter(optimize?: () => Promise<void>): Promise<void> {
     first.disabled = !more;
     button.focus({ preventScroll: true });
   };
-  offer(optimize ? 'Ready' : 'Ready and optimized', !!optimize);
+  offer('Ready', !!optimize);
   first.addEventListener('click', async () => {
     screen.classList.remove('ready');
     screen.querySelector('.state')!.textContent = 'Optimizing';

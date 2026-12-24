@@ -101,6 +101,7 @@
           <div id="tabs" role="tablist" aria-label="Menu">
             <button type="button" role="tab" id="match-tab" aria-controls="match-page">Match</button>
             <button type="button" role="tab" id="controls-tab" aria-controls="controls-page">Controls</button>
+            <button type="button" role="tab" id="graphics-tab" aria-controls="graphics-page">Graphics</button>
             <button type="button" role="tab" id="settings-tab" aria-controls="settings-page">Settings</button>
           </div>
           <section role="tabpanel" id="match-page" aria-labelledby="match-tab">
@@ -134,6 +135,7 @@
               <dt>Menu</dt><dd><kbd>Esc</kbd></dd>
             </dl>
           </section>
+          <section role="tabpanel" id="graphics-page" aria-labelledby="graphics-tab" hidden></section>
           <section role="tabpanel" id="settings-page" aria-labelledby="settings-tab" hidden>
             <label for="sensitivity">Aim speed <output id="sensitivity-value"></output></label>
             <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />

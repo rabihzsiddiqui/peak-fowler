@@ -1093,6 +1093,23 @@ p {
   gap: 0;
 }
 
+/* A name next to its options, to keep the graphics page short. */
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.setting:first-child {
+  margin: 16px 0;
+}
+
+.setting h2 {
+  margin: 0;
+}
+
 .row button + button {
   border-left: 0;
 }
@@ -1408,5 +1425,17 @@ body:not(.touch) .touch-help {
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Upright phones: four tabs side by side. */
+@media (max-width: 420px) {
+  #tabs {
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  #tabs button {
+    font-size: 21px;
   }
 }

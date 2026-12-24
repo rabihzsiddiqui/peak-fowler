@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Room, Solid, SolidStyle, Theme } from '../sim/room';
 import { BLUE_FIRE, braziers, type Fire } from './fires';
 import { mewsOrnaments } from './mews';
+import type { Graphics } from '../settings';
+import { discard } from './discard';
+import { nightDome } from './night';
 import { scatter } from './scatter';
 import { skyline } from './skyline';
 import { crated, laid, weathered, wrapped } from './stonework';
@@ -219,6 +222,8 @@ function solidGeometry(s: Solid): THREE.BufferGeometry {
 
 export interface Scenery {
   group: THREE.Group;
+  /** Follows the player's graphics settings. */
+  adjust(graphics: Graphics): void;
   /** Stirs the flames, the mist and the drifting lights. */
   update(time: number, eye: THREE.Vector3): void;
 }
@@ -246,9 +251,20 @@ export function buildScenery(room: Room): Scenery {
   const ornaments = room.theme === 'mews' ? mewsOrnaments(top) : castleOrnaments(floor, top);
   const mist = lowMist(floor, look.mist);
   const motes = driftingLights(floor, look.motes);
-  group.add(battlements(floor, top, room.theme), ornaments.group, ...landscape(floor, room.theme), sky(), mist.group, motes.points);
+  const edge = Math.max(floor.max.x, floor.max.z);
+  const castle = new THREE.Group();
+  let built: Graphics['castle'] = 'off';
+  group.add(battlements(floor, top, room.theme), ornaments.group, deadWood(edge), castle, sky(), mist.group, motes.points);
   return {
     group,
+    adjust(graphics) {
+      mist.thicken(graphics.mist);
+      if (built === graphics.castle) return;
+      built = graphics.castle;
+      discard(castle);
+      castle.clear();
+      if (built !== 'off') castle.add(...skyline(edge, room.theme, built === 'full'));
+    },
     update(time, eye) {
       ornaments.update(time);
       mist.update(time, eye);
@@ -368,6 +384,9 @@ function lowMist(floor: Solid, colours: [number, number]) {
   });
   return {
     group,
+    thicken(amount: Graphics['mist']) {
+      banks.forEach(({ bank }, i) => (bank.visible = amount === 'full' || (amount === 'light' && i % 2 === 0)));
+    },
     update(time: number, eye: THREE.Vector3) {
       for (const { bank, material, x, z, y, phase } of banks) {
         bank.position.set(x + Math.sin(time * 0.07 + phase) * 3, y, z + Math.cos(time * 0.05 + phase) * 3);
@@ -407,11 +426,10 @@ function driftingLights(floor: Solid, colours: [number, number]) {
   };
 }
 
-/** Bare trees, a ruined castle and mountains beyond the walls. */
-function landscape(floor: Solid, theme: Theme): THREE.Object3D[] {
+/** Bare trees beyond the walls. */
+function deadWood(edge: number): THREE.Mesh {
   const random = scatter(77);
-  const edge = Math.max(floor.max.x, floor.max.z);
-  const wood: THREE.BufferGeometry[] = [], peaks: THREE.BufferGeometry[] = [];
+  const wood: THREE.BufferGeometry[] = [];
   const up = new THREE.Vector3(0, 1, 0);
 
   const branch = (from: THREE.Vector3, dir: THREE.Vector3, length: number, width: number, depth: number) => {
@@ -429,22 +447,8 @@ function landscape(floor: Solid, theme: Theme): THREE.Object3D[] {
     const far = edge * 1.42 + 3 + random() * 7;
     branch(new THREE.Vector3(Math.cos(angle) * far, 0, Math.sin(angle) * far), new THREE.Vector3((random() - 0.5) * 0.3, 1, (random() - 0.5) * 0.3).normalize(), 6 + random() * 3.5, 0.55, 3);
   }
-  // Two mountain ranges, one behind the other, each a single strip with a jagged crest.
-  for (const [distance, tallest, waves] of [[118, 66, 5], [135, 92, 4]] as const) {
-    const STEPS = 110, shift = random() * 7;
-    const crest = Array.from({ length: STEPS }, (_, i) => {
-      const a = (i / STEPS) * Math.PI * 2;
-      const ridge = 1 - Math.abs(Math.sin(a * waves + shift)) * 0.55 - Math.abs(Math.sin(a * waves * 2.5 + shift * 2)) * 0.25;
-      return tallest * (ridge + (random() - 0.5) * 0.16);
-    });
-    const range = new THREE.CylinderGeometry(distance, distance - 22, 1, STEPS, 1, true).scale(-1, 1, 1);
-    const pos = range.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) > 0 ? crest[(i % (STEPS + 1)) % STEPS]! : -3);
-    peaks.push(range);
-  }
-  // These are far beyond the reach of the shadows and mostly a silhouette.
-  const far = (parts: THREE.BufferGeometry[], color: number) => new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ color, flatShading: true }));
-  return [far(wood, LEATHER), ...skyline(edge, theme), far(peaks, 0x3a3f66)];
+  // They are beyond the reach of the shadows and mostly a silhouette.
+  return new THREE.Mesh(mergeGeometries(wood), new THREE.MeshLambertMaterial({ color: LEATHER, flatShading: true }));
 }
 
 /** Night sky: violet at the horizon, almost black above, with a large moon. */
@@ -461,6 +465,9 @@ function sky(): THREE.Group {
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false })));
+  const clouds = nightDome(176, 0.22);
+  Object.assign(clouds.material, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  group.add(clouds);
 
   const random = scatter(101);
   const stars: number[] = [];

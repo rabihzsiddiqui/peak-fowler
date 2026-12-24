@@ -12,6 +12,23 @@ export const CHOICES = {
   skill: ['easy', 'medium', 'hard'] as Skill[],
 };
 
+/** What each part of the picture can be set to, from the lightest to the best looking. */
+export const GRAPHICS = {
+  resolution: ['low', 'medium', 'high'],
+  shadows: ['off', 'soft', 'sharp'],
+  mist: ['off', 'light', 'full'],
+  castle: ['off', 'simple', 'full'],
+  reflections: ['off', 'on'],
+} as const;
+export type Graphics = { -readonly [K in keyof typeof GRAPHICS]: (typeof GRAPHICS)[K][number] };
+
+/** Ready-made picks for all of them. */
+export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
+  low: { resolution: 'low', shadows: 'off', mist: 'off', castle: 'simple', reflections: 'off' },
+  medium: { resolution: 'medium', shadows: 'soft', mist: 'light', castle: 'simple', reflections: 'on' },
+  high: { resolution: 'high', shadows: 'sharp', mist: 'full', castle: 'full', reflections: 'on' },
+};
+
 export interface Settings {
   sensitivity: number;
   aimHelp: boolean;
@@ -26,12 +43,14 @@ export interface Settings {
   /** Where matches are held. Practice has its own room. */
   arena: ArenaId;
   skill: Skill;
+  graphics: Graphics;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, optimize: false, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy' };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, optimize: false, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
 
-export function loadSettings(): Settings {
-  const settings = { ...DEFAULTS };
+/** `phone` starts with slightly lighter graphics. */
+export function loadSettings(phone: boolean): Settings {
+  const settings = { ...DEFAULTS, graphics: { ...PRESETS[phone ? 'medium' : 'high'] } };
   // Storage can be missing or blocked, for example in a private window.
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -44,6 +63,9 @@ export function loadSettings(): Settings {
     if (CHOICES.opponents.includes(saved.opponents)) settings.opponents = saved.opponents;
     if (CHOICES.arena.includes(saved.arena)) settings.arena = saved.arena;
     if (CHOICES.skill.includes(saved.skill)) settings.skill = saved.skill;
+    for (const key of Object.keys(GRAPHICS) as (keyof Graphics)[]) {
+      if ((GRAPHICS[key] as readonly string[]).includes(saved.graphics?.[key])) Object.assign(settings.graphics, { [key]: saved.graphics[key] });
+    }
   } catch {}
   return settings;
 }
