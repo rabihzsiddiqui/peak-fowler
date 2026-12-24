@@ -31,6 +31,7 @@
   --top: env(safe-area-inset-top, 0px);
   --bottom: env(safe-area-inset-bottom, 0px);
   /* The life bar's width. The score hangs below it. */
+  --sight: #2447d8;
   --arch: clamp(230px, 42vw, 580px);
 }
 
@@ -323,6 +324,42 @@ body {
   fill: #e0364c;
 }
 
+/* What grows out of the bar in your animal form. */
+#health .wild {
+  --grown: clamp(0, var(--beast, 0) * 1.5 - var(--late), 1);
+  display: none;
+  transform: scale(calc(0.4 + var(--grown) * 0.6), var(--grown));
+}
+
+#health.beast .wild {
+  display: inline;
+}
+
+#health .flight,
+#health .covert {
+  fill: url(#plume);
+  stroke: #0e1450;
+  stroke-width: 1;
+}
+
+#health .covert {
+  fill: #5a86f2;
+}
+
+#health .bristle {
+  fill: #2c1a15;
+  stroke: #0f0908;
+  stroke-width: 0.6;
+}
+
+#health .bristle.pale {
+  fill: #7a4a30;
+}
+
+#health .tusks > * {
+  transform: scale(calc(1 + var(--beast, 0) * 0.4), calc(1 + var(--beast, 0) * 0.15));
+}
+
 @keyframes flicker {
   from {
     fill: #e8641c;
@@ -341,6 +378,7 @@ body {
 
 /* Tusk's: stone like his mantle, bronze, and his ember. */
 [data-hunter='tusk'] #hud {
+  --sight: #b8431a;
   --display: Grenze, Georgia, serif;
 }
 
@@ -405,6 +443,16 @@ body {
 
 [data-hunter='tusk'] #health .facet {
   fill: #ffd890;
+}
+
+/* The ember blazes while he is the boar. */
+[data-hunter='tusk'] #health.beast .gem {
+  fill: color-mix(in srgb, #ffa22e calc(var(--beast, 0) * 100%), #f0691c);
+}
+
+[data-hunter='tusk'] #health.beast .facet {
+  fill: color-mix(in srgb, #fff3b8 calc(var(--beast, 0) * 100%), #ffd890);
+  opacity: calc(0.35 + var(--beast, 0) * 0.3);
 }
 
 [data-hunter='tusk'] #health.low .gem {
@@ -510,6 +558,14 @@ body {
   box-shadow: inset 0 0 90px 20px #c2283a;
 }
 
+/* The edges of your sight close in as the view passes through your eyes, on the way to your animal and back. */
+#sight {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, color-mix(in srgb, var(--sight) 38%, #05060f) 85%, #05060f 112%);
+}
+
 #hurt-from {
   position: absolute;
   left: 50%;
@@ -599,6 +655,27 @@ body {
 
 #crosshair.waiting .dot {
   opacity: 0.45;
+}
+
+/* In an animal: the bird's seeds, and the boar's charge. */
+#crosshair .core,
+#crosshair .charge {
+  fill: color-mix(in srgb, var(--spell) 75%, white);
+  stroke: none;
+}
+
+#crosshair .core {
+  opacity: 0;
+}
+
+#crosshair .line.spent {
+  fill: rgb(11 13 28 / 0.45);
+  stroke: color-mix(in srgb, var(--spell) 50%, white);
+}
+
+#crosshair.beast .ring {
+  fill: rgb(11 13 28 / 0.35);
+  stroke-width: 1.5;
 }
 
 /* Out of sight until you defeat someone. */

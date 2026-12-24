@@ -5,6 +5,16 @@ import type { HunterId } from './sim/arsenal';
 import { MAX_HEALTH, ranking, type Game } from './sim/game';
 import { SpellWheel } from './spellWheel';
 
+/** What the HUD needs to know about the view that it is drawn over. */
+interface Sight {
+  focalLength: number;
+  /** How far you have turned into your animal, from 0 to 1. */
+  beast: number;
+  /** How much the view is passing through your eyes, from 0 to 1. */
+  passing: number;
+  fps: number;
+}
+
 /** Everything drawn over the game while playing. */
 export class Hud {
   private reticle = new Reticle($('crosshair'));
@@ -38,14 +48,15 @@ export class Hud {
     }
   }
 
-  update(game: Game, yaw: number, focal: number, fps: number, dt: number): void {
+  update(game: Game, yaw: number, { focalLength, beast, passing, fps }: Sight, dt: number): void {
     const p = game.players[0]!;
     this.hitFlash -= dt;
     this.hurtFlash -= dt;
-    this.reticle.update(p, this.hitFlash > 0, focal, dt);
-    this.life.update(Math.max(0, p.health) / MAX_HEALTH, dt);
+    this.reticle.update(p, game.mines, this.hitFlash > 0, focalLength, beast, dt);
+    this.life.update(Math.max(0, p.health) / MAX_HEALTH, beast, dt);
     $('health').classList.toggle('burning', !!p.burn);
-    this.spells.update(p);
+    this.spells.update(p, beast > 0.5);
+    $('sight').style.opacity = passing.toFixed(2);
     $('hurt').style.opacity = String(Math.max(0, this.hurtFlash) * 0.8);
 
     const from = game.players[this.attacker]!.pos;

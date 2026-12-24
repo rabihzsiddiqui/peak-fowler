@@ -87,9 +87,10 @@ export class SpellWheel {
     root.append(label);
   }
 
-  update(p: Player): void {
+  /** `beast` says whether you look like your animal by now. */
+  update(p: Player, beast: boolean): void {
     const { spell: own, form } = HUNTERS[p.hunter];
-    const now = `${p.hunter}${p.inForm}${p.spell}${SPELL_ORDER.map((id) => p.ammo[id] ?? 0)}`;
+    const now = `${p.hunter}${beast}${p.spell}${SPELL_ORDER.map((id) => p.ammo[id] ?? 0)}`;
     if (now === this.drawn) return;
     this.drawn = now;
 
@@ -108,9 +109,9 @@ export class SpellWheel {
       const left = id === own ? 1 : (p.ammo[id] ?? 0) / SPELLS[id].ammo;
       ring.setAttribute('stroke-dashoffset', n(RING * (1 - left)));
     });
-    this.root.classList.toggle('in-form', p.inForm);
+    this.root.classList.toggle('in-form', beast);
     this.root.style.setProperty('--spell', css(SPELL_COLOURS[p.spell]));
-    this.name.textContent = p.inForm ? form.name : SPELLS[p.spell].name;
-    this.ammo.textContent = p.inForm || p.spell === own ? '' : `${p.ammo[p.spell] ?? 0} left`;
+    this.name.textContent = beast ? form.name : SPELLS[p.spell].name;
+    this.ammo.textContent = beast || p.spell === own ? '' : `${p.ammo[p.spell] ?? 0} left`;
   }
 }

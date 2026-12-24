@@ -174,6 +174,11 @@ const SPRINGS: Record<SpellId, { speed: number; damping: number }> = {
 const BRACED = 0.7;
 /** The share of a cast's push that the arm holds meanwhile, so it stays stretched out and each shot adds only a little. */
 const REACHING = 0.3;
+/**
+ * Every Bolt also fans the fingers out, from the thumb to the little finger, in radians. They spread sideways at once and
+ * come back slowly, so that a burst of shots only ripples through them.
+ */
+const FAN = { out: [0.1, 0.15, 0.03, -0.09, -0.19], straighten: 0.2, open: 0.045, close: 6.5 };
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -201,6 +206,7 @@ export class CastingArm {
   /** Seconds since the last cast, and how far the fingers are braced for the next. */
   private since = Infinity;
   private firm = 0;
+  private fan = 0;
   private along = new THREE.Vector3(); // the forearm, towards the elbow
   private flash = 0;
   private spin = 0; // which way the star of the last cast points
@@ -306,6 +312,7 @@ export class CastingArm {
     this.recoil += (this.kick - this.recoil) * (1 - Math.exp(-dt * 30));
     this.since += dt;
     this.firm += this.since < BRACED ? (1 - this.firm) * (1 - Math.exp(-dt * 26)) : -this.firm * (1 - Math.exp(-dt * 4));
+    this.fan += this.since < FAN.open ? (1 - this.fan) * (1 - Math.exp(-dt * 60)) : -this.fan * (1 - Math.exp(-dt * FAN.close));
     this.flash *= Math.exp(-dt * 16);
     if (this.thrown < LOB.release && this.thrown + dt >= LOB.release) this.flash = 1;
     this.thrown += dt;
@@ -376,12 +383,12 @@ export class CastingArm {
       const open = 1 - Math.max(lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + Math.max(0, making.gather * (1 - making.flame)) * 0.35;
       // The fingertips hook in around a charge. An overcharge pushes them out straight, trembling.
       const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! + this.swell * (Math.random() - 0.5) * 0.12;
-      const firm = this.firm * cast.open;
+      const firm = this.firm * cast.open, fan = this.fan * cast.open * 2, bent = open * (1 - firm) * (1 - fan * FAN.straighten);
       this.hand.bend(i, [
         f.curl[0] * open - idle * (1 - this.firm) - firm * 0.12,
-        f.curl[1] * open * (1 - firm) + hook * 0.26,
-        f.curl[2] * open * (1 - firm) + hook * 0.48,
-      ], f.spread * (1 + firm * 0.7), f.twist);
+        f.curl[1] * bent + hook * 0.26,
+        f.curl[2] * bent + hook * 0.48,
+      ], f.spread * (1 + firm * 0.7) + FAN.out[i]! * fan, f.twist);
     });
 
     const tip = new THREE.Vector3();

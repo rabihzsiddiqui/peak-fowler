@@ -240,7 +240,7 @@ function frame(now: number): void {
   view.showcase = !playing && !inProgress(game);
   view.render(game, previous, behind / TICK, controls.yaw, controls.pitch, dt, playing);
   $('crosshair').hidden = debugCamera.on;
-  hud.update(game, controls.yaw, view.focalLength, view.fps, playing ? dt : 0);
+  hud.update(game, controls.yaw, view, playing ? dt : 0);
   requestAnimationFrame(frame);
 }
 
