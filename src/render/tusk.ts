@@ -15,11 +15,11 @@ import { Cloth, type Limb } from './shape';
 const { lerp, smoothstep } = THREE.MathUtils;
 
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'paw', HandPose> = {
-  bolt: { roll: 1.1, wrist: 0.25, thumb: 0.1, index: 0.12, middle: 0.36, ring: 0.5, pinky: 0.6, palm: 1 },
+  bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
   ray: { roll: 0.6, wrist: 0, thumb: 0.45, index: 0, middle: 1, ring: 1.1, pinky: 1.15, palm: 0 },
-  // Between casts: claws half closed, ready to grab.
+  // The free hand between casts: claws half closed, ready to grab.
   guard: { roll: 0.15, wrist: 0, thumb: 0.4, index: 0.6, middle: 0.66, ring: 0.7, pinky: 0.74, palm: 1 },
   // Running: palms to his sides, claws half closed.
   run: { roll: 0, wrist: 0, thumb: 0.45, index: 0.7, middle: 0.78, ring: 0.82, pinky: 0.86, palm: 1 },
@@ -33,11 +33,11 @@ const STYLE: Style = {
   feet: { wide: 0.33, lead: 0.12, out: 0.4 },
   run: { cycle: 3.7, contact: 0.31, narrow: 0.13, kick: 0.26, lean: 0.52, bounce: 0.045, roll: 0.11, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
-  guard: { right: [0.6, 0.75, 0.3, 1.7], left: [0.5, 0.85, 0.25, 1.3], body: [-0.2, -0.1, 0.36, 0.12] },
   sprint: { right: [0.05, 0.38, 0.2, 1.4], left: [0.05, 0.38, 0.2, 1.4], body: [0, 0, 0.2, 0.06] },
   casts: {
     // A heavy shove with the open hand. Charging, he winds it up at his side.
     bolt: {
+      idle: { right: [0.8, 0.35, 0.3, 1.15], left: [0.5, 0.85, 0.25, 1.3], body: [-0.2, -0.1, 0.36, 0.12] },
       ready: { right: [1.3, 0.2, 0.1, 0.5], left: [0.5, 0.6, 0.4, 1.2], body: [-0.15, 0, 0.24, 0.09] },
       charge: { right: [0.7, 0.45, 0.3, 1.5], left: [1, 0.35, 0.6, 1], body: [-0.35, -0.4, 0.22, 0.14] },
       strike: { right: [1.6, 0.05, 0, 0.05], left: [-0.4, 0.7, 0.2, 1], body: [0.1, 0.4, 0.36, 0.12] },
@@ -45,12 +45,14 @@ const STYLE: Style = {
     },
     // A boulder throw: the fire is dragged back low, then hurled up and over.
     ember: {
+      idle: { right: [0.5, 0.4, 0.3, 1.2], left: [0.5, 0.85, 0.25, 1.3], body: [-0.25, -0.15, 0.32, 0.12] },
       ready: { right: [0.7, 0.45, 0, 1.25], left: [0.85, 0.5, 0.35, 0.8], body: [-0.25, -0.25, 0.24, 0.1] },
       charge: { right: [-0.65, 0.5, 0, 0.75], left: [1.2, 0.4, 0.3, 0.5], body: [-0.45, -0.65, 0.3, 0.17] },
       strike: { right: [2.1, 0.2, 0.1, 0.3], left: [-0.4, 0.75, 0.2, 0.8], body: [0.15, 0.5, 0.3, 0.06] },
       recover: 4.5,
     },
     ray: {
+      idle: { right: [0.95, 0.2, 0.2, 0.78], left: [0.4, 0.85, 0.25, 1.35], body: [-0.05, 0.15, 0.28, 0.11] },
       ready: { right: [1.54, 0.05, 0, 0.08], left: [0.3, 0.75, 0.4, 1.3], body: [0.1, 0.45, 0.16, 0.1] },
       charge: { right: [1.54, 0.05, 0, 0.08], left: [0.3, 0.75, 0.4, 1.3], body: [0.1, 0.45, 0.16, 0.1] },
       strike: { right: [2.1, 0.2, 0, 0.5], left: [-0.1, 0.9, 0.3, 1], body: [0, 0.25, -0.06, 0.13] },
@@ -345,8 +347,11 @@ export class Tusk implements Figure {
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], this.fighter.running);
-      this.pose[part] += (lerp(this.free[part], casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));
+      const { running } = this.fighter;
+      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], running);
+      // Standing, the hand keeps the gesture of the spell it holds.
+      const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], running);
+      this.pose[part] += (lerp(resting, casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));
     }
   }
 }
