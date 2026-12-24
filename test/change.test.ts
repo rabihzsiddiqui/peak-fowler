@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { HunterId } from '../src/sim/arsenal';
 import { advance, newChange, pathOf } from '../src/render/change';
 
-const open = { left: 1.6, right: 1.6, ahead: 1.6, behind: 1.6, above: 1.6 };
+const open = { left: 1.6, right: 1.6, ahead: 1.6, behind: 1.6, above: 1.6, headroom: 3.2 };
 
 /** Which way the head points a quarter of the way through the tumble, and how far round it has gone at the end. */
 function tumble(drift: { x: number; z: number }, space = open, hunter: HunterId = 'tusk') {

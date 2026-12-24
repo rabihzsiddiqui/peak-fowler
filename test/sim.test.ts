@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
 import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, SPELLS, type HunterId } from '../src/sim/arsenal';
-import { carries, createGame as create, eyeOf, IDLE, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
+import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
 import { arena, mews, testRoom, type Room, type Solid } from '../src/sim/room';
 
 const idle: Command = IDLE;
@@ -109,6 +109,17 @@ describe('movement', () => {
     expect(three).toBeGreaterThan(two + 0.9);
     expect(climb('kestrel', true, [2, 22, 42, 62])).toBeCloseTo(three);
     expect(climb('tusk', true, [2, 22, 42])).toBeCloseTo(climb('tusk', true, [2]));
+  });
+
+  it('counts down the jumps that are left until landing', () => {
+    const game = createGame(testRoom, 'kestrel'), p = game.players[0]!;
+    stepGame(game, [{ ...idle, form: true }]);
+    const seen: number[] = [];
+    for (let i = 0; i < 180; i++) {
+      stepGame(game, [{ ...idle, jump: [2, 22, 42, 62].includes(i) }]);
+      if (seen.at(-1) !== jumpsLeft(p)) seen.push(jumpsLeft(p));
+    }
+    expect(seen).toEqual([3, 2, 1, 0, 3]);
   });
 
   it('counts jumps across a change of form in the air', () => {
@@ -451,7 +462,9 @@ describe('space around an animal', () => {
   const still = { x: 0, y: 0, z: 0 };
 
   it('is open away from walls', () => {
-    expect(spaceAround(arena.solids, { x: 17, y: 0, z: 15 }, still, 0)).toEqual({ left: SPACE_REACH, right: SPACE_REACH, ahead: SPACE_REACH, behind: SPACE_REACH, above: SPACE_REACH });
+    const { headroom, ...sides } = spaceAround(arena.solids, { x: 17, y: 0, z: 15 }, still, 0);
+    expect(sides).toEqual({ left: SPACE_REACH, right: SPACE_REACH, ahead: SPACE_REACH, behind: SPACE_REACH, above: SPACE_REACH });
+    expect(headroom).toBeGreaterThan(2);
   });
 
   it('shows each wall of a tunnel on its own side', () => {
@@ -464,6 +477,7 @@ describe('space around an animal', () => {
     expect(across.behind).toBeCloseTo(0.4);
     expect(across.ahead).toBeCloseTo(1.6);
     expect(across.above).toBeCloseTo(0.8);
+    expect(across.headroom).toBeCloseTo(1.25);
   });
 
   it('sees a tunnel coming at full speed', () => {

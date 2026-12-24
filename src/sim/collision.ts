@@ -142,6 +142,8 @@ export interface Space {
   ahead: number;
   behind: number;
   above: number;
+  /** From the floor to the ceiling. */
+  headroom: number;
 }
 
 /** How far out `spaceAround` looks. Anything further away counts as this far. */
@@ -160,7 +162,7 @@ export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number):
     const far = Math.min(...[-0.1, 0.1].map((side) => look(from(middle, right, side), way, SPACE_REACH + moving))) - moving;
     return Math.max(PLAYER_RADIUS, far);
   };
-  const space: Space = { left: SPACE_REACH, right: SPACE_REACH, ahead: along(vec(-back.x, 0, -back.z)), behind: along(back), above: SPACE_REACH };
+  const space: Space = { left: SPACE_REACH, right: SPACE_REACH, ahead: along(vec(-back.x, 0, -back.z)), behind: along(back), above: SPACE_REACH, headroom: SPACE_REACH * 2 };
   for (const ahead of [0, 0.08, 0.16, 0.24]) {
     for (const along of [-0.15, 0.15, 0.45]) {
       const at = from(from(middle, vel, ahead), back, along);
@@ -169,8 +171,11 @@ export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number):
       space.left = Math.min(space.left, look(at, vec(-right.x, 0, -right.z)));
       space.right = Math.min(space.right, look(at, right));
     }
-    const at = from(middle, vel, ahead), top = vec(at.x, at.y + SPACE_REACH, at.z);
-    if (firstSolidHit(middle, at, solids) === null) space.above = Math.min(space.above, (firstSolidHit(at, top, solids) ?? 1) * SPACE_REACH);
+    const at = from(middle, vel, ahead);
+    if (firstSolidHit(middle, at, solids) !== null) continue;
+    const [above, below] = [1, -1].map((way) => (firstSolidHit(at, vec(at.x, at.y + way * SPACE_REACH, at.z), solids) ?? 1) * SPACE_REACH) as [number, number];
+    space.above = Math.min(space.above, above);
+    space.headroom = Math.min(space.headroom, above + below);
   }
   return space;
 }

@@ -145,6 +145,18 @@ function drive(sound, amount) {
   return sound.map((v) => Math.tanh((v / top) * amount * 2.2));
 }
 
+/**
+ * Holds a sound at the level that `shape` asks for, whatever its layers add up to at that moment. That is what makes a
+ * blast feel full: it starts at its loudest and stays there.
+ */
+function press(sound, shape) {
+  const quick = 1 - Math.exp(-1 / (0.018 * RATE)), ahead = Math.round(0.006 * RATE);
+  let power = 0;
+  const level = sound.map((v) => (power += quick * (v * v - power)));
+  // Looking a little ahead keeps the first instant from jumping out.
+  return sound.map((v, i) => Math.tanh((v / (Math.sqrt(level[Math.min(level.length - 1, i + ahead)]) + 1e-4)) * 0.75) * shape(i / RATE));
+}
+
 /** A piece of one of Rabih's recordings, the gold Bolt unless told otherwise, from `start` seconds in, played at another speed. */
 function grain(start, seconds, speed, shape, recording = 'bolt-release') {
   const file = readFileSync(new URL(`${recording}.wav`, OUT)), rate = file.readUInt32LE(24);
@@ -179,27 +191,6 @@ function echo(sound, amount, seconds, brightness = 0.55) {
     lines.forEach((line, k) => (line[i % lengths[k]] = dry - rumble + (outs[k] - sum) * 10 ** ((-3 * lengths[k]) / (seconds * RATE))));
     return dry + (amount * (outs[0] - outs[1] + outs[2] - outs[3] + outs[4] - outs[5] + outs[6] - outs[7])) / 2.8;
   });
-}
-
-/**
- * Open air instead of a courtyard: thousands of faint, scattered reflections that dull as they fade. `echo` repeats a
- * sound every few hundredths of a second, which makes something small and quick sound like it is inside a box.
- */
-function open(sound, amount, seconds) {
-  const count = Math.round(seconds * RATE), out = Float64Array.from(sound), every = 14;
-  let dull = 0;
-  const bright = sound.map((v) => v - (dull += 0.06 * (v - dull)));
-  for (let at = 0.004 * RATE; at < count; at += every) {
-    const from = Math.floor(at + random() * every), u = from / count;
-    const volume = (random() < 0.5 ? -1 : 1) * amount * 10 ** (-2.4 * u) * Math.sqrt(every / count) * 2;
-    for (let i = 0; i + from < out.length; i++) out[i + from] += bright[i] * volume;
-  }
-  return out;
-}
-
-/** Breath with a pitch: noise ringing at the notes of a chord. It sings without ever turning into a beep. */
-function chant(seconds, notes, glide, sharpness, shape) {
-  return mix(seconds, ...notes.map(([pitch, volume]) => [air(seconds, 'band', (u) => pitch * glide(u), sharpness, shape), volume / Math.sqrt(sharpness)]));
 }
 
 /** Loudness as an ear hears it (A-weighted), over the whole sound. */
@@ -258,21 +249,23 @@ function save(name, sound, target) {
 
 /** Name, how many takes, loudness to the ear, and the recipe. Sounds heard often get more takes. */
 const SOUNDS = [
-  // Bolt: a small dart of magic, thrown with a flick. The hand whips through the air, the palm snaps open, and the dart
-  // shoots off, spinning and singing, with the gold Bolt's recording played fast inside it. Hardly any bass, because a
-  // falling thump is a drum, and no courtyard.
-  ['bolt', 5, -40.5, () => {
-    const root = between(0.96, 1.05), spin = between(52, 62), leave = 0.026;
-    const whirl = (t) => 0.68 + 0.32 * Math.sin(2 * Math.PI * (spin * t - 55 * t * t));
-    const fly = blow(0.3, 0.62, 0.4);
-    return open(drive(mix(0.7,
-      [air(0.05, 'band', slide(900, 5200), 1.3, (t) => Math.min(1, t / 0.03) ** 2 * Math.min(1, (0.05 - t) / 0.014)), 0.9],
-      [air(0.009, 'high', () => 3600, 0.7, swell(0.0003, 0.009)), 1.5, leave],
-      [air(0.04, 'band', slide(2600, 1200), 0.9, swell(0.0006, 0.04)), 1.5, leave],
-      [thud(0.1, 185, 95, 0.02), 0.62, leave],
-      [air(0.5, 'band', tear(5600 * root, 1300, 0.55), 1.5, (t) => fly(t) * whirl(t)), 1.4, leave],
-      [chant(0.6, [[698, 0.8], [1047, 1], [1397, 0.9], [2093, 0.8], [3136, 0.5]], tear(1.42 * root, 0.9 * root, 0.4), 34, (t) => fly(t) * whirl(t + 0.01)), 4.2, leave],
-      [grain(between(0.09, 0.13), 0.5, 1.4 * root, fly), 4.2, leave]), 0.7), 0.5, 0.42);
+  // Bolt: a blast of magic let out of the palm. A hot rush of air at full strength from the first instant, two rough tones
+  // that fall away together as it flies off, a deep swell of pressure just behind it, and a long rumble in the open air.
+  ['bolt', 5, -38, () => {
+    const root = between(0.93, 1.07), fall = (from) => (u) => from * root * (240 / 2100) ** (u ** 1.25);
+    const crack = swell(0.0005, 0.12), rush = swell(0.001, 0.8), far = swell(0.03, 1.9);
+    return press(mix(1.25,
+      [air(0.014, 'high', () => 1800, 0.7, swell(0.0003, 0.014)), 1.1],
+      [air(0.2, 'band', slide(400 * root, 200), 1, crack), 4],
+      [surge(0.3, tear(300 * root, 90, 0.5), 9, swell(0.002, 0.3)), 0.9],
+      [air(0.42, 'band', fall(2100), 9, (t) => rush(t) * Math.min(1, (0.42 - t) / 0.1)), 0.9],
+      [air(0.42, 'band', fall(3150), 12, (t) => rush(t) * Math.min(1, (0.42 - t) / 0.2)), 0.4],
+      [air(0.9, 'band', tear(4600, 1300, 0.6), 0.55, rush), 1.25],
+      [air(1.25, 'low', tear(1300, 170, 0.6), 0.75, far), 2.6],
+      [grain(0.1, 0.5, 1.15 * root, swell(0.001, 0.5)), 2.2],
+      [air(1.25, 'low', slide(84, 46), 1.3, (t) => 0.45 * swell(0.002, 1.7)(t) + Math.sin(Math.PI * Math.min(1, t / 0.34) ** 0.8)), 5]),
+      // Full strength for a quarter of a second, then down to a rumble.
+      (t) => t < 0.24 ? 1 : 0.2 + 0.8 / (1 + ((t - 0.24) / 0.13) ** 2) - 0.2 * Math.min(1, (t - 0.24) / 1.0));
   }],
   // The full charge let go: the same blast with far more behind it, and a roar that rolls away.
   ['bolt-full', 2, -35.5, () => echo(drive(mix(1.7,

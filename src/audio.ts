@@ -17,6 +17,12 @@ const HOLD = 1;
 /** Gain at full volume. */
 const LOUDEST = 0.25;
 
+/** A sound that can still be cut short. */
+interface Playing {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
 const arriving = new Map<string, Promise<ArrayBuffer>>();
 
 /**
@@ -45,9 +51,11 @@ export class Sound {
   private takes = new Map<string, AudioBuffer[]>();
   private loaded?: Promise<void>;
   /** Each player's ready signal while it plays, so that letting go can cut it short. */
-  private signals = new Map<number, { source: AudioBufferSourceNode; gain: GainNode }>();
+  private signals = new Map<number, Playing>();
+  /** Each player's last quick Bolt. Its rumble is long, so the next one fades it out, or rapid fire would blur into a roar. */
+  private bolts = new Map<number, Playing>();
   /** Each player's Bolt while it fills. */
-  private charges = new Map<number, { source: AudioBufferSourceNode; gain: GainNode }>();
+  private charges = new Map<number, Playing>();
   /** From 0 to 1. */
   private volume = 1;
 
@@ -120,14 +128,17 @@ export class Sound {
       switch (e.type) {
         case 'fire':
           if (e.over) {
-            this.hush(e.by);
+            this.fade(this.signals, e.by, 0.02);
             this.play('bolt-release');
           } else if (e.spell === 'ray') this.play('ray');
           else if (e.charge >= HEAVY) this.play(e.spell === 'ember' ? 'ember-charged' : 'bolt-full');
-          else this.play(e.spell, 1 - 0.4 * e.charge);
+          else if (e.spell === 'bolt') {
+            this.fade(this.bolts, e.by, 0.04);
+            this.keep(this.bolts, e.by, this.play('bolt', 1 - 0.4 * e.charge));
+          } else this.play(e.spell, 1 - 0.4 * e.charge);
           break;
         case 'charged':
-          if (e.spell === 'bolt') this.play('bolt-overcharge', 1, e.by);
+          if (e.spell === 'bolt') this.keep(this.signals, e.by, this.play('bolt-overcharge'));
           else this.play('ember-ready');
           break;
         case 'burst': this.play('burst'); break;
@@ -160,7 +171,7 @@ export class Sound {
   private gather(p: Player, loudness: number): void {
     const filling = p.spell === 'bolt' && p.charge > GATHERING && p.over < 1 && p.health > 0;
     const playing = this.charges.get(p.id);
-    if (!filling) return this.release(p.id);
+    if (!filling) return this.fade(this.charges, p.id, 0.015);
     if (playing) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, 0.05);
     const sound = this.takes.get('bolt-charge')?.[0];
     if (!sound) return;
@@ -176,23 +187,15 @@ export class Sound {
     this.charges.set(p.id, { source, gain });
   }
 
-  private release(player: number): void {
-    const charge = this.charges.get(player);
-    if (!charge) return;
-    this.charges.delete(player);
-    charge.gain.gain.setTargetAtTime(0, this.context!.currentTime, 0.015);
-    charge.source.stop(this.context!.currentTime + 0.12);
-  }
-
   /** Ends the sounds that would otherwise go on while the game stands still. */
   pause(): void {
-    for (const player of [...this.charges.keys()]) this.release(player);
+    for (const player of [...this.charges.keys()]) this.fade(this.charges, player, 0.015);
   }
 
-  /** Plays one take of a sound. A lower `pitch` is deeper and slower. `signal` names the player whose ready signal this is. */
-  private play(name: string, pitch = 1, signal?: number): void {
+  /** Plays one take of a sound. A lower `pitch` is deeper and slower. */
+  private play(name: string, pitch = 1): Playing | undefined {
     const takes = this.takes.get(name);
-    if (!takes) return;
+    if (!takes) return undefined;
     // The take just played goes to the back, and only the ones before it are in the running.
     const [take] = takes.splice(Math.floor(Math.random() * Math.max(1, takes.length - 1)), 1);
     takes.push(take!);
@@ -203,15 +206,21 @@ export class Sound {
     gain.gain.value = (VOLUMES[name] ?? 1) * this.loudness;
     source.connect(gain).connect(this.out!);
     source.start();
-    if (signal !== undefined) this.signals.set(signal, { source, gain });
+    return { source, gain };
   }
 
-  /** Fades a player's ready signal out quickly. */
-  private hush(player: number): void {
-    const signal = this.signals.get(player);
-    if (!signal) return;
-    this.signals.delete(player);
-    signal.gain.gain.setTargetAtTime(0, this.context!.currentTime, 0.02);
-    signal.source.stop(this.context!.currentTime + 0.15);
+  /** Remembers a player's sound, so that it can be cut short. */
+  private keep(sounds: Map<number, Playing>, player: number, playing?: Playing): void {
+    if (playing) sounds.set(player, playing);
+  }
+
+  /** Fades a player's sound out: to about a third in `seconds`, and gone soon after. */
+  private fade(sounds: Map<number, Playing>, player: number, seconds: number): void {
+    const playing = sounds.get(player);
+    if (!playing) return;
+    sounds.delete(player);
+    const now = this.context!.currentTime;
+    playing.gain.gain.setTargetAtTime(0, now, seconds);
+    playing.source.stop(now + seconds * 8);
   }
 }
