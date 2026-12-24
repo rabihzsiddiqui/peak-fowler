@@ -39,7 +39,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
     - `room.ts` has the arena layouts: the Castle, the Mews and the practice room. Bots work out their own routes from them. A pickup marked `crowd` only appears with that many players or more.
 - `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch.
-- `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk.
+- `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk. All of it reshapes while you are an animal.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, and the rest built by `tools/bake-sounds.mjs`.
 - `src/loading.ts` runs the loading screen. `index.html` has its markup and a small script that shows the download, which works before the game's code has arrived. The game waits there for a click on Enter, because browsers only allow music after one. The optional Optimize button has `rehearse` in `src/render/view.ts` draw everything once, so nothing is left to load in the middle of a match. Players who chose it before get it when they press Play. Tips change every six seconds or on a click. Sounds and music are files of their own that download in the background, so they never hold up the way in.
@@ -56,6 +56,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.
     - `props.ts` has the pickups and the jump pads.
     - `lob.ts` is the timing of Ember's throw, shared by the hand, the body and the fireball.
+    - `flick.ts` is the cast of a quick Bolt in first person: the arm, the wrist and each finger, and how one shot flows into the next.
     - `downfall.ts` is what is seen when someone is defeated.
     - `eruption.ts` is Ember's blast: fire that turns to smoke, a wave as wide as the damage, a flash of light and a scorch mark.
     - `bloom.ts` draws the bird's seeds and the burst they open into, and `beam.ts` draws Ray.
@@ -64,7 +65,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `relief.ts` makes the castle's stone, wood and iron from their shape: colour, slope, shine, metal and shelter. This runs in workers (`relief.worker.ts`) while the rest of the game loads. `stonework.ts` turns those into materials and adds the damp.
     - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers. `skyline.ts` builds the ruined castle beyond the walls in code, as four meshes with two small pictures, so it adds almost nothing to the download. `sky.ts` sets the time of day in each arena, night for the castle and sunset for the Mews: a photographed sky, which also lights the reflections, and the light that goes with it. `mist.ts` has the haze and the fog on the ground.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
-- `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness.
+- `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness. Name some, as in `node tools/bake-sounds.mjs bolt`, to build only those.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
 - `tools/bake-bird.mjs` builds her bird, feather by feather. It needs no source files.
 - `tools/bake-tusk.mjs` builds Tusk from the same source files. `clay.mjs` is the sculpting kit, `sculpt-boar.mjs` the boar, `tusk-parts.mjs` their fur, horn and metal, and `mesh.mjs` what all the body tools share.

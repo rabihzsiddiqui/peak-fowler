@@ -3,6 +3,7 @@ import { HUNTERS, type HunterId, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { gathered, openHand } from './figure';
 import { Flame } from './flame';
+import { Flick, RELEASE } from './flick';
 import { Hand } from './hand';
 import { HandChain } from './jewellery';
 import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
@@ -34,11 +35,8 @@ interface Gesture {
   glow: number;
   /** Draws the glow this much further from the eye, so its flat picture never cuts through the hand. */
   behind: number;
-  /**
-   * How casting throws the hand at full strength: metres back along the forearm, or forward if below zero, metres straight
-   * towards the eye, how far the forearm and the wrist flick up, and how the fingers open.
-   */
-  cast: { slide: number; back: number; lift: number; flick: number; open: number };
+  /** How casting kicks the hand at full strength: metres towards the eye, and how far the forearm and the wrist flick up. A quick Bolt has a movement of its own instead. */
+  cast: { back: number; lift: number; flick: number };
 }
 
 const finger = (a: number, b: number, c: number, spread = 0, twist = 0): Finger => ({ curl: [a, b, c], spread, twist });
@@ -55,7 +53,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     focus: [-0.032, -0.028, -0.073],
     glow: 0.034,
     behind: 0.1,
-    cast: { slide: -0.085, back: 0, lift: 0, flick: 0.14, open: 0.5 },
+    cast: { back: 0, lift: 0, flick: 0 },
   },
   // The palm turns up and cups a flame.
   ember: {
@@ -67,7 +65,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     focus: [0, -0.078, -0.06],
     glow: 0.05,
     behind: -0.1,
-    cast: { slide: 0, back: 0, lift: 0, flick: 0, open: 0 },
+    cast: { back: 0, lift: 0, flick: 0 },
   },
   // One finger points at the target.
   ray: {
@@ -78,7 +76,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     digits: [finger(0.35, 0.35, 0.5, -0.55), finger(-0.02, 0.06, 0.04), finger(1.05, 1.35, 0.7, 0.02), finger(1.2, 1.45, 0.75), finger(1.25, 1.45, 0.75, -0.02)],
     glow: 0.034,
     behind: 0,
-    cast: { slide: 0, back: 0.085, lift: 0.2, flick: 0.32, open: 0 },
+    cast: { back: 0.085, lift: 0.2, flick: 0.32 },
   },
 };
 
@@ -96,7 +94,7 @@ const CHARGED: Gesture = {
   focus: [-0.012, -0.043, -0.051],
   glow: 0.05,
   behind: 0.12,
-  cast: { slide: 0, back: 0.085, lift: 0.24, flick: 0.2, open: 0.3 },
+  cast: { back: 0.085, lift: 0.24, flick: 0.2 },
 };
 
 /**
@@ -112,7 +110,7 @@ const HEAVY: Gesture = {
   focus: [-0.03, -0.047, -0.07],
   glow: 0.034,
   behind: 0.1,
-  cast: { slide: -0.095, back: 0, lift: 0, flick: 0.1, open: 0.45 },
+  cast: { back: 0, lift: 0, flick: 0 },
 };
 
 /** The same at full charge: the hand comes up and opens. */
@@ -123,7 +121,7 @@ const HEAVY_CHARGED: Gesture = {
   digits: [finger(0.1, 0.35, 0.7, -0.26, 0.2), finger(0, 0.2, 0.2, 0.22), finger(-0.03, 0.18, 0.2, 0.04), finger(0.02, 0.22, 0.2, -0.14), finger(0.08, 0.28, 0.25, -0.32)],
   glow: 0.05,
   behind: 0.12,
-  cast: { slide: 0, back: 0.085, lift: 0.24, flick: 0.2, open: 0.3 },
+  cast: { back: 0.085, lift: 0.24, flick: 0.2 },
 };
 
 /** Tusk's Ember, with the end of his thumb curled in over the flame. */
@@ -167,18 +165,8 @@ const SPRINGS: Record<SpellId, { speed: number; damping: number }> = {
   ray: { speed: 17, damping: 0.55 },
 };
 
-/**
- * Quick Bolts brace the fingers open. They stay that way until this many seconds after the last one, and only then
- * relax, slowly. Moving them with every shot looks like squeezing.
- */
-const BRACED = 0.7;
-/** The share of a cast's push that the arm holds meanwhile, so it stays stretched out and each shot adds only a little. */
-const REACHING = 0.3;
-/**
- * Every Bolt also fans the fingers out, from the thumb to the little finger, in radians. They spread sideways at once and
- * come back slowly, so that a burst of shots only ripples through them.
- */
-const FAN = { out: [0.1, 0.15, 0.03, -0.09, -0.19], straighten: 0.2, open: 0.045, close: 6.5 };
+/** How a quick Bolt opens the hand: the share of each finger's bend that it loses, and how far they fan out, from the thumb to the little finger, in radians. */
+const OPENED = { bend: 0.62, knuckle: 0.1, fan: [0.12, 0.17, 0.04, -0.1, -0.2] };
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -203,11 +191,10 @@ export class CastingArm {
   private jolt = 0;
   private jolting = 0;
   private lean = 0;
-  /** Seconds since the last cast, and how far the fingers are braced for the next. */
-  private since = Infinity;
-  private firm = 0;
-  private fan = 0;
-  private along = new THREE.Vector3(); // the forearm, towards the elbow
+  private flick: Flick;
+  /** Seconds until the light of a quick Bolt leaves the hand, and how strong it is. */
+  private waiting = 0;
+  private strength = 0;
   private flash = 0;
   private spin = 0; // which way the star of the last cast points
   /** Seconds since Ember was thrown, and how far the hand was drawn back at the time and is now. */
@@ -230,6 +217,7 @@ export class CastingArm {
 
   constructor(private hunter: HunterId) {
     const { size, tint, nail } = HANDS[hunter];
+    this.flick = new Flick(hunter);
     this.hand = new Hand(tint, nail, hunter === 'tusk');
     this.group.add(this.hand.root);
     this.group.scale.setScalar(size);
@@ -274,19 +262,23 @@ export class CastingArm {
     add(this.hand.root, band, gold);
   }
 
-  cast(spell: SpellId, strength: number): void {
+  /** `quick` is for a Bolt that was hardly charged. */
+  cast(spell: SpellId, strength: number, quick = false): void {
     if (spell === 'ember') {
       this.thrown = 0;
       this.from = this.drawn;
       return;
     }
-    this.kick = this.flash = Math.min(1, strength);
+    // A quick Bolt leaves as the palm opens.
+    this.strength = Math.min(1, strength);
+    this.waiting = quick ? RELEASE : 0;
+    if (!quick) this.kick = this.flash = this.strength;
     const { speed, damping } = SPRINGS[spell], loose = Math.sqrt(1 - damping ** 2);
-    // The push that carries the hand exactly this far. Quick shots kick more than their strength, or they would hardly show.
+    // The push that carries the hand exactly this far.
     const far = 0.35 + strength * 0.65 + this.swell * 0.3;
     this.jolting += far * speed * Math.exp((damping / loose) * Math.acos(damping));
     this.lean = (Math.random() * 2 - 1) * strength;
-    this.since = 0;
+    if (spell === 'bolt') this.flick.start(1 - this.opened);
     this.spin = Math.random() * Math.PI;
   }
 
@@ -310,9 +302,8 @@ export class CastingArm {
     this.settle(p.spell, dt);
     this.kick *= Math.exp(-dt * 11);
     this.recoil += (this.kick - this.recoil) * (1 - Math.exp(-dt * 30));
-    this.since += dt;
-    this.firm += this.since < BRACED ? (1 - this.firm) * (1 - Math.exp(-dt * 26)) : -this.firm * (1 - Math.exp(-dt * 4));
-    this.fan += this.since < FAN.open ? (1 - this.fan) * (1 - Math.exp(-dt * 60)) : -this.fan * (1 - Math.exp(-dt * FAN.close));
+    this.flick.update(dt);
+    if (this.waiting > 0 && (this.waiting -= dt) <= 0) this.kick = this.flash = this.strength;
     this.flash *= Math.exp(-dt * 16);
     if (this.thrown < LOB.release && this.thrown + dt >= LOB.release) this.flash = 1;
     this.thrown += dt;
@@ -359,21 +350,22 @@ export class CastingArm {
     });
 
     const { cast } = pose, { jolt } = this;
+    // A charged Bolt kicks back instead.
+    const quick = 1 - this.opened, { arm, wrist } = this.flick;
     // Kestrel's charged Bolt already holds the hand back, so it mostly jumps up before it springs forward.
     const braced = this.hunter === 'kestrel' && p.spell === 'bolt' ? this.opened * 0.6 : 0;
     const back = jolt * cast.back * (1 - braced) + (this.hunter === 'kestrel' && p.spell === 'bolt' ? this.swell * STRAINED : p.charge * 0.03);
     const breath = Math.sin(this.time * 1.7) * 0.003;
     const shake = p.charge * 0.002 + this.swell * 0.0045;
     this.group.position.set(
-      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08 + jolt * this.lean * 0.006,
-      -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up + jolt * cast.lift * 0.08,
-      -0.36 + pose.offset[2] + this.place[2] + back + drawn * DRAWN.place[2]! - lob.ahead,
+      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08 + jolt * this.lean * 0.006 - arm.across * quick,
+      -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up + jolt * cast.lift * 0.08 + arm.up * quick,
+      -0.36 + pose.offset[2] + this.place[2] + back + drawn * DRAWN.place[2]! - lob.ahead - arm.ahead * quick,
     );
     const strain = this.swell * 0.014;
-    this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03, 0);
-    this.group.position.addScaledVector(this.along.set(0, 0, 1).applyEuler(this.group.rotation), (jolt + this.firm * REACHING) * cast.slide);
-    this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05;
-    this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist, pose.wrist[1], 0);
+    this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + arm.tip * quick + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03 + arm.swing * quick, 0);
+    this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05 + arm.roll * quick;
+    this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist + wrist[0] * quick, pose.wrist[1] + wrist[1] * quick, 0);
 
     pose.digits.forEach((f, i) => {
       // A little life in the fingers, each slightly out of step.
@@ -383,12 +375,12 @@ export class CastingArm {
       const open = 1 - Math.max(lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + Math.max(0, making.gather * (1 - making.flame)) * 0.35;
       // The fingertips hook in around a charge. An overcharge pushes them out straight, trembling.
       const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! + this.swell * (Math.random() - 0.5) * 0.12;
-      const firm = this.firm * cast.open, fan = this.fan * cast.open * 2, bent = open * (1 - firm) * (1 - fan * FAN.straighten);
+      const cast = this.flick.finger(i), wide = cast.open * quick, bent = open * (1 - wide * OPENED.bend);
       this.hand.bend(i, [
-        f.curl[0] * open - idle * (1 - this.firm) - firm * 0.12,
+        f.curl[0] * open - idle - wide * OPENED.knuckle,
         f.curl[1] * bent + hook * 0.26,
         f.curl[2] * bent + hook * 0.48,
-      ], f.spread * (1 + firm * 0.7) + FAN.out[i]! * fan, f.twist);
+      ], f.spread + OPENED.fan[i]! * cast.fan * quick, f.twist);
     });
 
     const tip = new THREE.Vector3();
@@ -470,7 +462,7 @@ function mix(from: Gesture, to: Gesture, amount: number): Gesture {
     f.spread = between(f.spread, to.digits[i]!.spread);
     f.twist = between(f.twist, to.digits[i]!.twist);
   });
-  for (const key of ['slide', 'back', 'lift', 'flick', 'open'] as const) pose.cast[key] = between(from.cast[key], to.cast[key]);
+  for (const key of ['back', 'lift', 'flick'] as const) pose.cast[key] = between(from.cast[key], to.cast[key]);
   return pose;
 }
 

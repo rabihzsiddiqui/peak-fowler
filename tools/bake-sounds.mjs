@@ -1,4 +1,4 @@
-// Builds the spell and movement sounds: node tools/bake-sounds.mjs
+// Builds the spell and movement sounds: node tools/bake-sounds.mjs, or only some of them: node tools/bake-sounds.mjs bolt hit
 // Each one is layered from filtered noise, rough tones, struck stone, and a short echo, because bare tones sound like beeps.
 // The four recordings (bolt-overcharge, bolt-release, ember-charged, takedown) are not made here.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -181,6 +181,27 @@ function echo(sound, amount, seconds, brightness = 0.55) {
   });
 }
 
+/**
+ * Open air instead of a courtyard: thousands of faint, scattered reflections that dull as they fade. `echo` repeats a
+ * sound every few hundredths of a second, which makes something small and quick sound like it is inside a box.
+ */
+function open(sound, amount, seconds) {
+  const count = Math.round(seconds * RATE), out = Float64Array.from(sound), every = 14;
+  let dull = 0;
+  const bright = sound.map((v) => v - (dull += 0.06 * (v - dull)));
+  for (let at = 0.004 * RATE; at < count; at += every) {
+    const from = Math.floor(at + random() * every), u = from / count;
+    const volume = (random() < 0.5 ? -1 : 1) * amount * 10 ** (-2.4 * u) * Math.sqrt(every / count) * 2;
+    for (let i = 0; i + from < out.length; i++) out[i + from] += bright[i] * volume;
+  }
+  return out;
+}
+
+/** Breath with a pitch: noise ringing at the notes of a chord. It sings without ever turning into a beep. */
+function chant(seconds, notes, glide, sharpness, shape) {
+  return mix(seconds, ...notes.map(([pitch, volume]) => [air(seconds, 'band', (u) => pitch * glide(u), sharpness, shape), volume / Math.sqrt(sharpness)]));
+}
+
 /** Loudness as an ear hears it (A-weighted), over the whole sound. */
 function loudness(sound) {
   const size = 2 ** Math.ceil(Math.log2(sound.length)), re = new Float64Array(size), im = new Float64Array(size);
@@ -237,14 +258,22 @@ function save(name, sound, target) {
 
 /** Name, how many takes, loudness to the ear, and the recipe. Sounds heard often get more takes. */
 const SOUNDS = [
-  // Bolt: a blast of raw magic. A crack as it leaves the palm, a kick in the chest, the bolt tearing away,
-  // and under it the grain of the gold Bolt's recording, so that they are plainly the same spell.
-  ['bolt', 5, -40.5, () => echo(drive(mix(0.7,
-    [air(0.014, 'high', () => 1300, 0.7, swell(0.0004, 0.014)), 1.2],
-    [thud(0.26, between(200, 225), 60, 0.03), 0.95],
-    [surge(0.34, tear(between(850, 1000), between(105, 120), 0.35), 8, blow(0.18, 0.42, 0.25)), 1.1],
-    [air(0.5, 'band', tear(5000, 750, 0.45), 0.8, blow(0.18, 0.6, 0.22)), 1.5],
-    [grain(between(0.05, 0.09), 0.5, between(0.78, 0.86), blow(0.2, 0.6, 0.25)), 3.6]), 0.9), 0.3, 0.6, 0.5)],
+  // Bolt: a small dart of magic, thrown with a flick. The hand whips through the air, the palm snaps open, and the dart
+  // shoots off, spinning and singing, with the gold Bolt's recording played fast inside it. Hardly any bass, because a
+  // falling thump is a drum, and no courtyard.
+  ['bolt', 5, -40.5, () => {
+    const root = between(0.96, 1.05), spin = between(52, 62), leave = 0.026;
+    const whirl = (t) => 0.68 + 0.32 * Math.sin(2 * Math.PI * (spin * t - 55 * t * t));
+    const fly = blow(0.3, 0.62, 0.4);
+    return open(drive(mix(0.7,
+      [air(0.05, 'band', slide(900, 5200), 1.3, (t) => Math.min(1, t / 0.03) ** 2 * Math.min(1, (0.05 - t) / 0.014)), 0.9],
+      [air(0.009, 'high', () => 3600, 0.7, swell(0.0003, 0.009)), 1.5, leave],
+      [air(0.04, 'band', slide(2600, 1200), 0.9, swell(0.0006, 0.04)), 1.5, leave],
+      [thud(0.1, 185, 95, 0.02), 0.62, leave],
+      [air(0.5, 'band', tear(5600 * root, 1300, 0.55), 1.5, (t) => fly(t) * whirl(t)), 1.4, leave],
+      [chant(0.6, [[698, 0.8], [1047, 1], [1397, 0.9], [2093, 0.8], [3136, 0.5]], tear(1.42 * root, 0.9 * root, 0.4), 34, (t) => fly(t) * whirl(t + 0.01)), 4.2, leave],
+      [grain(between(0.09, 0.13), 0.5, 1.4 * root, fly), 4.2, leave]), 0.7), 0.5, 0.42);
+  }],
   // The full charge let go: the same blast with far more behind it, and a roar that rolls away.
   ['bolt-full', 2, -35.5, () => echo(drive(mix(1.7,
     [air(0.025, 'high', () => 1200, 0.7, swell(0.0004, 0.025)), 1.4],
@@ -369,6 +398,7 @@ const SOUNDS = [
 ];
 
 for (const [name, takes, target, recipe] of SOUNDS) {
+  if (process.argv.length > 2 && !process.argv.includes(name)) continue;
   // Each sound has its own seed, so changing one leaves the others alone.
   seed = [...name].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0), 7);
   for (let take = 1; take <= takes; take++) save(takes > 1 ? `${name}-${take}` : name, recipe(), target);

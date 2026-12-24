@@ -17,10 +17,10 @@ export const LOB = {
 const GATHER = 0.2, GROW = 0.24;
 
 /** Moments of a movement: the time, then every value at that time. */
-type Keys = readonly (readonly number[])[];
+export type Keys = readonly (readonly number[])[];
 
 /** Goes smoothly through the keys, without stopping at any but the first and last. */
-function follow(keys: Keys, t: number): number[] {
+export function follow(keys: Keys, t: number): number[] {
   const last = keys.length - 1;
   if (t <= keys[0]![0]! || t >= keys[last]![0]!) return keys[t <= keys[0]![0]! ? 0 : last]!.slice(1);
   const i = keys.findIndex((key) => key[0]! > t) - 1;
