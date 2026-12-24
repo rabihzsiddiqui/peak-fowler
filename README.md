@@ -77,3 +77,5 @@ The hand starts from the generic hand in [WebXR Input Profiles](https://github.c
 The bodies of the main character and Tusk start from the [MakeHuman](http://www.makehumancommunity.org/) base body, which is public domain (CC0). Their proportions, clothes and hair, her face, and his head, feet and boar are our own.
 
 The lettering is [Grenze](https://github.com/Omnibus-Type/Grenze) and [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch), under the SIL Open Font License in `public/font-license.txt`.
+
+The night sky starts from a daytime HDRI by [Poly Haven](https://polyhaven.com/hdris), as packed in [@pmndrs/assets](https://github.com/pmndrs/assets), in the public domain (CC0).
