@@ -7,6 +7,7 @@ import { Fixtures } from './fixtures';
 import { mewsOrnaments } from './mews';
 import type { Graphics } from '../settings';
 import { discard } from './discard';
+import { outerEdges } from './ledges';
 import { scatter } from './scatter';
 import { skyline } from './skyline';
 import { skyOver } from './sky';
@@ -81,8 +82,9 @@ export function buildScenery(room: Room): Scenery {
   }
   // Edges catch a little moonlight, so ledges and ramps stay easy to read in the dark.
   const raised = room.solids.filter((s) => s.style === 'platform' || s.style === 'crate');
-  const lines = raised.map((s) => new THREE.EdgesGeometry(solidGeometry(s)));
-  group.add(new THREE.LineSegments(mergeGeometries(lines), new THREE.LineBasicMaterial({ color: look.edges, transparent: true, opacity: 0.32 })));
+  const ledges = new THREE.BufferGeometry();
+  ledges.setAttribute('position', new THREE.BufferAttribute(outerEdges(raised.map(solidGeometry), room.solids), 3));
+  group.add(new THREE.LineSegments(ledges, new THREE.LineBasicMaterial({ color: look.edges, transparent: true, opacity: 0.32 })));
 
   const floor = room.solids.find((s) => s.style === 'floor')!;
   const top = Math.max(...room.solids.filter((s) => s.style === 'wall').map((s) => s.max.y));
