@@ -33,7 +33,7 @@ const STYLE: Style = {
   feet: { wide: 0.23, lead: 0.2, out: 0.35 },
   run: { cycle: 4.1, contact: 0.28, narrow: 0.06, kick: 0.4, lean: 0.46, bounce: 0.035, roll: 0.07, pump: 0.95 },
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },
-  sprint: { right: [0.02, 0.16, 0.12, 1.4], left: [0.02, 0.16, 0.12, 1.4], body: [0, 0, 0.1, 0.05] },
+  sprint: { right: [0.02, 0.16, -0.1, 1.4], left: [0.02, 0.16, -0.1, 1.4], body: [0, 0, 0.1, 0.05] },
   casts: {
     // A quick thrust of the palm. Charging, both hands gather the light by her shoulder.
     bolt: {

@@ -161,12 +161,13 @@ export class Fighter {
     const { right, left, body } = mix(mix(this.guard, style.sprint, moving), casting, raised);
     const beat = (stride / style.run.cycle) * Math.PI * 2;
     // The foot is furthest ahead a moment before it lands. The arms and shoulders turn with it, not with the landing.
+    // The hips turn to bring that leg forwards, and the chest turns the other way, to bring the opposite arm forwards.
     const step = Math.cos(beat + LEAD * Math.PI * 2);
     const breath = Math.sin(time * style.restless.pace), shift = Math.sin(time * style.restless.pace * 0.45);
 
     const lean = body[2] * (1 - moving * 0.25), into = style.run.lean * running * lerp(0.35, 1, forwards / 2 + 0.5);
-    const hips = lerp(body[0], face * 0.6, moving) - step * 0.2 * running * forwards;
-    const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) + step * 0.26 * running * forwards * (1 - raised * 0.6);
+    const hips = lerp(body[0], face * 0.6, moving) + step * 0.2 * running * forwards;
+    const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * running * forwards * (1 - raised * 0.6);
     const pelvis = turn(-lean * 0.35 + way.y * into * 0.5, hips, -way.x * into * 0.35 + Math.sin(beat) * style.run.roll * running + shift * 0.03 * still);
     const upper = turn(-lean + way.y * into + breath * 0.012, chest, -way.x * into * 0.5 - Math.sin(beat) * style.run.roll * 0.6 * running);
     const sink = lerp(body[3], body[3] * 0.4 + 0.04, moving) + this.squash + breath * style.restless.bob * still;
@@ -214,7 +215,8 @@ export class Fighter {
     }
 
     // ---- Arms ----
-    const pump = step * run.pump * running * forwards;
+    // Going sideways or backwards they stand straighter, and a full swing would bring the hands up to the face.
+    const pump = step * run.pump * running * forwards * lerp(0.6, 1, clamp(-way.y, 0, 1));
     for (const [i, [swing, splay, twist, elbow]] of [left, right].entries()) {
       const free = i ? 1 - raised * 0.9 : 1;
       const arm = this.arms[i]!;

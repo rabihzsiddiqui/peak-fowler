@@ -28,14 +28,17 @@ const STYLE: Style = {
 };
 
 function start() {
-  const fighter = new Fighter(makeBody(), STYLE);
+  const body = makeBody(), fighter = new Fighter(body, STYLE);
   let time = 0, stride = 0;
   const step = (spell: SpellId, charge = 0, speed = 0) => {
     time += 1 / 60;
     stride += speed / 60;
     const p = { spell, charge, grounded: true } as Player;
     fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, 0, -speed), pitch: 0, change: newChange() } as Motion);
-    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing };
+    const chest = new THREE.Quaternion(), ahead = (q: THREE.Quaternion) => new THREE.Vector3(1, 0, 0).applyQuaternion(q).z;
+    for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03']) chest.multiply(body.bones.get(name)!.quaternion);
+    // How much further ahead the left shoulder and hip are than the right ones.
+    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing, shoulders: ahead(chest), hips: ahead(body.bones.get('pelvis')!.quaternion) };
   };
   return step;
 }
@@ -53,6 +56,17 @@ describe('how hunters hold their arms', () => {
     expect(front).toBeGreaterThan(0.6);
     expect(back).toBeCloseTo(freeBack!, 1);
     expect(front).toBeCloseTo(freeFront!, 1);
+  });
+
+  it('brings the shoulder forwards with its arm on the run, and the hip with the opposite one', () => {
+    const step = start();
+    for (let i = 0; i < 90; i++) step('bolt', 0, 8);
+    const seen = Array.from({ length: 60 }, () => step('bolt', 0, 8));
+    const leftArm = seen.reduce((a, b) => (b.left > a.left ? b : a)), rightArm = seen.reduce((a, b) => (b.right > a.right ? b : a));
+    expect(leftArm.shoulders).toBeGreaterThan(0.15);
+    expect(leftArm.hips).toBeLessThan(-0.1);
+    expect(rightArm.shoulders).toBeLessThan(-0.15);
+    expect(rightArm.hips).toBeGreaterThan(0.1);
   });
 
   it('stands differently with each spell, and moves over smoothly', () => {
