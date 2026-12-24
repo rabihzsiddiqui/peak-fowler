@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EMBER, HUNTERS, MINE } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
-import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
+import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import type { Theme } from '../sim/room';
 import type { Graphics } from '../settings';
@@ -19,6 +19,7 @@ import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
 import { carved, glowSprite, GOLD, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
+import { RELEASE } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
 import { growTogether } from './morph';
@@ -393,7 +394,7 @@ export class View {
   /** Shows what happened in a tick. */
   handle(game: Game): void {
     for (const e of game.events) {
-      if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell, e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1);
+      if (e.type === 'fire' && e.by === 0) this.arm.cast(e.spell, e.spell === 'bolt' ? 0.45 + e.charge * 0.55 : 1, e.spell === 'bolt' && !e.charge);
       if (e.type === 'fire' && e.spell === 'ember') this.avatars[e.by]!.lobbed = 0;
       if (e.type === 'fire') this.avatars[e.by]!.hunter.cast?.(e.spell, e.charge);
       // Drawn once this frame's hands are in place.
@@ -674,6 +675,12 @@ export class View {
     }
   }
 
+  /** Seconds that a shot stays out of sight at first, because the hand hasn't let go of it yet. */
+  private holds(shot: Shot): number {
+    if (shot.kind === 'ember') return LOB.release;
+    return shot.owner === 0 && !this.outside && !shot.size ? RELEASE : 0;
+  }
+
   private updateShots(game: Game, alpha: number, dt: number): void {
     const flying = new Set(game.shots.map((shot) => shot.id));
     for (const id of this.launches.keys()) if (!flying.has(id)) this.launches.delete(id);
@@ -685,7 +692,7 @@ export class View {
       const velocity = new THREE.Vector3().copy(shot.vel);
       const place = new THREE.Vector3().copy(shot.pos).addScaledVector(velocity, -TICK * (1 - alpha));
       let launch = this.launches.get(shot.id);
-      if (!launch) this.launches.set(shot.id, (launch = { hand: this.handOf(game.players[shot.owner]!), start: place.clone(), held: shot.kind === 'ember' ? LOB.release : 0 }));
+      if (!launch) this.launches.set(shot.id, (launch = { hand: this.handOf(game.players[shot.owner]!), start: place.clone(), held: this.holds(shot) }));
       if (launch.held > 0) {
         launch.held -= dt;
         launch.hand = this.handOf(game.players[shot.owner]!);
