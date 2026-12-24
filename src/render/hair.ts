@@ -30,8 +30,12 @@ function along(points: [number, number][]): (y: number) => number {
 
 /** Half the width of the front tuft at each height, as an angle. It ends in a V between the brows. */
 const TUFT = along([[203, 0.8], [170, 0.76], [154, 0.76], [138, 0.7], [114, 0.59], [90, 0.475], [62, 0.315], [42, 0.19], [22, 0.06], [13, 0]]);
+/** How far forward the tuft reaches along its middle. */
+const KEEL = along([[150, 114], [136, 127], [120, 138], [104, 146], [88, 150], [64, 153], [46, 152], [34, 150], [22, 146], [13, 141]]);
+/** How far forward its two edges are: they lie on the forehead, and leave it only at the tip. */
+const TUCK = along([[120, 92], [99, 104], [83, 111], [59, 122.5], [33, 133], [22, 137], [13, 141]]);
 /** Where the hair at the sides begins. It comes out from under the tuft and passes the outer corner of the eye. */
-const EDGE = along([[203, 0.4], [110, 0.4], [88, 0.44], [58, 0.53], [30, 0.6], [6, 0.64], [-30, 0.66], [-62, 0.69], [-92, 0.72], [-132, 0.82], [-177, 0.97]]);
+const EDGE = along([[203, 0.4], [110, 0.4], [88, 0.455], [58, 0.57], [30, 0.64], [6, 0.665], [-30, 0.675], [-62, 0.695], [-92, 0.72], [-132, 0.82], [-177, 0.97]]);
 /** How far the back of the head has drawn in towards the neck, in depth and in width: full and round above, cut away below. */
 const NAPE = along([[70, 1], [46, 0.995], [22, 0.97], [-2, 0.92], [-26, 0.81], [-50, 0.68], [-74, 0.58], [-98, 0.53], [-120, 0.52]]);
 const NECK = along([[40, 1], [10, 0.98], [-20, 0.9], [-50, 0.74], [-75, 0.61], [-98, 0.54], [-120, 0.52]]);
@@ -50,6 +54,13 @@ function onHead(angle: number, y: number, lift: number, out: THREE.Vector3): THR
   const x = -round * wide, z = -deep;
   const outwards = 1 + (lift * Math.sqrt(1 - high ** 2)) / Math.max(1, Math.hypot(x, z));
   return out.set(x * outwards, y + lift * high, z * outwards);
+}
+
+/** A point on the front tuft, from one edge at -1 to the other at 1. It is a full, keeled lock, not a shell in front of the face. */
+function onTuft(across: number, y: number, lift: number, out: THREE.Vector3): THREE.Vector3 {
+  onHead(across * TUFT(y), y, lift, out);
+  const edge = TUCK(y), deep = lerp(edge, KEEL(y), 1 - Math.abs(across) ** 1.5);
+  return out.setZ(lerp(-deep - (lift - 9) / 2, out.z, smoothstep(y, 105, 145)));
 }
 
 let seed = 0;
@@ -82,10 +93,12 @@ interface Section {
   splits?: number[];
   /** Brightness, 1 being the hair's own colour. */
   shade?: (u: number, v: number) => number;
+  /** Where a point lies, if not on the outline of the head. */
+  place?: (u: number, y: number, lift: number, out: THREE.Vector3) => THREE.Vector3;
 }
 
 /** A wide layer of hair from the crown to its hem, with edges that turn under. */
-function section({ from, to, hem, lift, columns, strands, splits = [], shade = () => 1 }: Section): THREE.BufferGeometry {
+function section({ from, to, hem, lift, columns, strands, splits = [], shade = () => 1, place }: Section): THREE.BufferGeometry {
   const phase = seed * 1.7;
   const border = (u: number) => Math.abs(u * 2 - 1) ** (columns / 4);
   const split = (u: number) => splits.reduce((sum, at) => sum + Math.exp(-(((u - at) / 0.035) ** 2)), 0);
@@ -93,7 +106,9 @@ function section({ from, to, hem, lift, columns, strands, splits = [], shade = (
     const y = lerp(TOP, hem(u), v ** 1.6);
     const angle = lerp(from(y), to(y), u);
     const furrows = Math.sin(angle * 23 + phase * 2) * 0.6 * smoothstep(v, 0.25, 0.8) - 5 * split(u) * smoothstep(v, 0.45, 0.85);
-    onHead(angle, y, lift * smoothstep(v, 0, 0.35) + furrows - 5 * border(u) * smoothstep(v, 0.05, 0.3) - 3 * smoothstep(v, 0.93, 1), out);
+    const raised = lift * smoothstep(v, 0, 0.35) + furrows - 5 * border(u) * smoothstep(v, 0.05, 0.3) - 3 * smoothstep(v, 0.93, 1);
+    if (place) place(u, y, raised, out);
+    else onHead(angle, y, raised, out);
   });
   return dye(shape, (u, v, out) => {
     out.copy(DARK).lerp(MAIN, smoothstep(v, -0.3, 0.4)).lerp(BRIGHT, 0.4 * smoothstep(v, 0.6, 1));
@@ -251,8 +266,13 @@ export function buildHair(cloth?: number): THREE.Mesh {
   }
   parts.push(section({
     from: (y) => -TUFT(y), to: (y) => TUFT(y), hem: () => 13, lift: 9, columns: 40, strands: 1,
-    shade: (u) => (u > 0.5 ? 1.16 : 0.9),
+    shade: (u) => (u > 0.5 ? 1.16 : 0.9), place: (u, y, lift, out) => onTuft(u * 2 - 1, y, lift, out),
   }));
+  // The tuft is closed behind, so that nobody sees into it from below or from the side.
+  parts.push(dye(grid(6, 24, (u, v, out) => {
+    const y = lerp(110, 13, v), across = 0.98 - u * 1.96;
+    onTuft(across, y, 4, out).setZ(-TUCK(y) + (2 - 2 * (1 - across ** 2)) * smoothstep(y, 13, 32));
+  }), (_u, _v, out) => out.copy(DARK).lerp(MAIN, 0.35), 0.6));
 
   const [map, relief] = strandTextures();
   const material = surface(0xffffff, { map, roughness: 0.62, rim: 0.2, doubleSided: true });

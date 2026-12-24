@@ -20,13 +20,15 @@ function through(points) {
 }
 // The lines below are measured off the front and side views of the head sheet.
 /** Half the width of the face at each height, down to the chin. */
-const outline = through([[30, 70], [0, 69], [-20, 66], [-34, 61.5], [-44, 56.5], [-55.6, 50.5], [-63, 44.5], [-67, 40], [-72, 34], [-77.7, 27], [-84, 20.5], [-90, 13.5], [-97, 7]]);
+const outline = through([[30, 70], [6, 67], [-8, 64], [-20, 65.5], [-32, 63], [-44, 57], [-55.6, 50.5], [-63, 44.5], [-67, 39.5], [-72, 33], [-77.7, 26], [-84, 18.5], [-90, 10], [-97, 4]]);
 /** How far forward the middle of the face is below the eyes, without the nose and lips. */
 const front = through([[0, 134.4], [-11.1, 134.6], [-21.2, 135.5], [-36.3, 136.3], [-48.5, 135.4], [-59.6, 132.5], [-69.7, 128.9], [-75.8, 127.2], [-81.8, 126.2], [-87.9, 125.4], [-96, 123.5]]);
 /** How far forward the edge of the jaw is: it climbs from the chin to the corner under the ear, then goes up. */
 const jaw = through([[-21.2, 40], [-47.5, 45], [-59.6, 50], [-67.7, 58], [-79.8, 82], [-94, 108], [-99, 118]]);
 /** How far the nose stands out, from the brow to the lip: a gentle dip, then a small tip that turns up. */
 const nose = through([[24, 0], [10, 1.6], [2, 2.6], [-6, 2.7], [-13.1, 3.3], [-19.2, 4.9], [-25.7, 8.1], [-32.3, 12], [-36.7, 13.7], [-39.2, 13.4], [-41.4, 11.8], [-43.4, 9], [-45.4, 4.6], [-47.9, 1.3], [-50.5, 0]]);
+/** How far the forehead rounds out over the eyes, up to where her hair covers it. */
+const forehead = through([[88, 0], [66, 4], [50, 6.4], [36, 7.2], [24, 7], [15, 5.6], [8, 3.8], [2, 1.4], [-4, 0]]);
 /** The eyelids, from the inner corner to the outer one. */
 const UPPER = [[19, -6.3], [23, -1.4], [27.5, 2.2], [33, 4.4], [39, 5.1], [46, 4.9], [52.5, 3.8], [57, 2]];
 const LOWER = [[19, -6.3], [27, -7.7], [36, -8.6], [44, -8], [50.5, -5.3], [55, -1.4], [57, 2]];
@@ -34,7 +36,7 @@ const LOWER = [[19, -6.3], [27, -7.7], [36, -8.6], [44, -8], [50.5, -5.3], [55, 
 const IRIS = [36.5, -0.8];
 const LID = 80;
 /** The ball of the eye: its middle, how far forward it reaches and how round it is. */
-const EYE = { x: 35, y: -1, front: 125, radius: 26 };
+const EYE = { x: 35, y: -1, front: 124.5, radius: 25 };
 
 const curve = (points) => new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal').getSpacedPoints(LID).map((p) => [p.x, p.y]);
 const upper = curve(UPPER), lower = curve(LOWER);
@@ -55,9 +57,9 @@ function fromEye(x, y) {
 }
 
 /** How far the face curves back towards the temples. */
-const bend = (x, y) => 11 * smoothstep(Math.abs(x), 32, 78) ** 1.2 * (1 - below(y));
+const bend = (x, y) => 16 * smoothstep(Math.abs(x), 38, 70) * (1 - below(y));
 /** From 0 at the eyes to 1 where the cheeks, jaw and chin take their shape from the lines above. */
-const below = (y) => smoothstep(-y, 14, 36);
+const below = (y) => smoothstep(-y, 8, 30);
 const softMax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + (h * h * k) / 4; };
 
 /** Below zero inside the lower half of the face. z is how far forward. */
@@ -74,7 +76,7 @@ function lowerFace(x, y, z) {
 /** How far the face stands out from its smooth base. */
 function relief(x, y) {
   const a = Math.abs(x);
-  let out = 0;
+  let out = forehead(y) * bump(a, lerp(22, 38, smoothstep(y, 8, 35)));
   // A slim bridge that opens into a small round tip, with soft wings beside it.
   const tip = smoothstep(-y, 16, 36);
   out += nose(y - 0.035 * Math.min(a, 9) ** 2) * (0.8 * Math.exp(-((a / lerp(5, 7, tip)) ** 2.2)) + 0.2 * bump(a, 12));
@@ -87,15 +89,15 @@ function relief(x, y) {
   out += 2.6 * bump(a - 2.6, 9) * bump(y - line - 3.2, 2.7) + 3.8 * bump(a, 10) * bump(y - line + 5, 3.9);
   out -= 1.9 * bump(a, 13) * bump(y - line, 1);
   out -= 0.8 * bump(a - 17.5, 2.6) * bump(y + 59.3, 3);
-  // Soft cheeks.
-  out += 1.8 * bump(a - 40, 16) * bump(y + 27, 15);
+  // The cheekbones are the widest part of the face, below the eyes.
+  out += 5 * bump(a - 47, 14) * bump(y + 27, 14);
   return out;
 }
 
 /** The ball of the eye under its lids. It faces forward, well behind the bridge of the nose. */
 const ball = (x, y) => {
   const a = Math.abs(x) - EYE.x;
-  return EYE.front - EYE.radius + Math.sqrt(EYE.radius ** 2 - Math.min(a * a + (y - EYE.y) ** 2, (EYE.radius * 0.95) ** 2)) - 0.12 * a;
+  return EYE.front - EYE.radius + Math.sqrt(EYE.radius ** 2 - Math.min(a * a + (y - EYE.y) ** 2, (EYE.radius * 0.95) ** 2)) - 0.3 * a;
 };
 
 /** How far forward her skin is, given the smooth base of the head at that place. */
@@ -106,8 +108,8 @@ function skin(x, y, smooth) {
   const { d, edge, top } = fromEye(x, y), near = Math.max(0, d);
   // It is narrow towards the nose and the brow, and wide towards the cheek and the temple.
   const across = (a - edge[0]) / (near || 1), up = (y - edge[1]) / (near || 1);
-  const reach = (across < 0 ? 13 : 20) * across ** 2 + (up > 0 ? 14 : 25) * up ** 2;
-  const lid = (top ? 1.2 * bump(near - 1.5, 3) - 0.9 * bump(near - 6.6, 1.5) : 0.4 * bump(near - 1, 2.2)) * smoothstep(a, 14, 27);
+  const reach = (across < 0 ? 13 : 16) * across ** 2 + (up > 0 ? 14 : lerp(24, 14, smoothstep(edge[0], 36, 54))) * up ** 2;
+  const lid = (top ? 1.2 * bump(near - 1.5, 3) - 0.9 * bump(near - 6.6, 1.5) : 0.4 * bump(near - 1, 2.2)) * smoothstep(a, 14, 27) * (1 - smoothstep(a, 48, 58));
   return lerp(ball(...edge), z, smoothstep(near, 0, reach || 1)) + lid;
 }
 
@@ -256,7 +258,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       const t = i / LID, before = upper[Math.max(0, i - 1)], after = upper[Math.min(LID, i + 1)];
       const slope = Math.atan2(after[1] - before[1], after[0] - before[0]);
       const lean = lerp(Math.PI / 2, 0.62, smoothstep(t, 0.6, 1)) + slope * 0.6;
-      const long = lerp(0.4, 4.6, t ** 2.6);
+      const long = lerp(0.4, 3.8, t ** 2.6);
       [[-0.7, 0.2], [0.5, 0.9 + long * 0.25], [1, 0.4 + long * 0.55]].forEach(([k, lift]) => {
         const px = x + Math.cos(lean) * long * k, py = y + Math.sin(lean) * (k < 0 ? 0.7 * k : long * k);
         lashes.verts.push(point(new THREE.Vector3(side * px * MM, eyeLevel + py * MM, -(skin(px, py, -depth(px, py) / MM) + lift) * MM)));
