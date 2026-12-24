@@ -2,7 +2,7 @@ import { BOLT } from './sim/arsenal';
 import type { Game, Player } from './sim/game';
 
 /** Every sound file by name. Most come from `tools/bake-sounds.mjs`. A number at the end marks one of several takes. */
-const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?inline', import: 'default', eager: true });
+const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-inline', import: 'default', eager: true });
 
 /** Set so that each recording is about as loud to the ear, over its whole length, as the baked sounds around it. */
 const VOLUMES: Record<string, number> = { 'ember-charged': 0.72, 'bolt-overcharge': 0.98, 'bolt-release': 0.56, takedown: 0.56 };
@@ -17,17 +17,24 @@ const HOLD = 1;
 /** Gain at full volume. */
 const LOUDEST = 0.25;
 
-/** Decodes a sound that ships inside the page as a data address. */
-export function decode(context: AudioContext, address: string): Promise<AudioBuffer> {
-  return context.decodeAudioData(toBytes(address));
-}
+const arriving = new Map<string, Promise<ArrayBuffer>>();
 
-/** Reads a data address. For a whole track this takes long enough to hold up a frame. */
-export function toBytes(address: string): ArrayBuffer {
-  const text = atob(address.slice(address.indexOf(',') + 1));
-  const bytes = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
-  return bytes.buffer;
+/**
+ * Downloads a sound once, however often it is asked for. Sound stays out of the page itself, so that nobody has to wait
+ * for it to get into the game.
+ */
+export function download(address: string): Promise<ArrayBuffer> {
+  let bytes = arriving.get(address);
+  if (!bytes) {
+    bytes = fetch(address).then((answer) => {
+      if (!answer.ok) throw new Error(`${address}: ${answer.status}`);
+      return answer.arrayBuffer();
+    });
+    // After a failure, the next one to ask tries again.
+    bytes.catch(() => arriving.delete(address));
+    arriving.set(address, bytes);
+  }
+  return bytes;
 }
 
 /** The sounds of spells, hits and movement. */
@@ -54,6 +61,11 @@ export class Sound {
     return LOUDEST * this.volume ** 2;
   }
 
+  /** Downloads every sound ahead of time. */
+  prepare(): void {
+    for (const address of Object.values(FILES)) download(address).catch(() => {});
+  }
+
   /** Browsers only allow sound after a click or tap, so call this from one. */
   start(): void {
     try {
@@ -62,7 +74,7 @@ export class Sound {
         this.out = this.context.createGain();
         this.out.gain.value = this.level;
         this.out.connect(this.context.destination);
-        this.loaded = this.load(this.context).catch(() => {});
+        this.loaded = this.load(this.context);
       }
       void this.context.resume().catch(() => {});
     } catch {
@@ -73,8 +85,13 @@ export class Sound {
   private async load(context: AudioContext): Promise<void> {
     await Promise.all(Object.entries(FILES).map(async ([path, address]) => {
       const name = path.replace(/^.*\/|(-\d)?\.wav$/g, '');
-      const sound = await decode(context, address);
-      this.takes.set(name, [...(this.takes.get(name) ?? []), sound]);
+      try {
+        // Unpacking uses up what it is given, and nothing else needs it.
+        const sound = await context.decodeAudioData(await download(address));
+        this.takes.set(name, [...(this.takes.get(name) ?? []), sound]);
+      } catch {
+        // The game plays fine without one of its sounds.
+      }
     }));
   }
 

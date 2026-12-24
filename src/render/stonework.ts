@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Solid } from '../sim/room';
-import { blotches, relief, RELIEF_SPAN, type ReliefKind } from './relief';
+import { blotches, relief, RELIEF_SPAN, type Relief, type ReliefKind } from './relief';
+import ReliefWorker from './relief.worker?worker&inline';
 
 /** Phones get smaller pictures: a quarter of the memory, and their screens would not show the difference. */
 const SIZE = matchMedia('(pointer: coarse)').matches ? 512 : 1024;
@@ -26,14 +27,37 @@ function picture(pixels: Uint8Array, size: number, sharpness = 8, format: THREE.
 const made = new Map<ReliefKind, Maps>();
 let weather: THREE.Texture | undefined;
 
+/** Makes every surface's pictures at the same time, away from the page. Without this they are made when first needed. */
+export async function loadStone(): Promise<void> {
+  await Promise.all((Object.keys(RELIEF_SPAN) as ReliefKind[]).map(async (kind) => {
+    let worker: Worker | undefined;
+    try {
+      const done = await new Promise<Relief>((resolve, reject) => {
+        worker = new ReliefWorker();
+        worker.onmessage = ({ data }: MessageEvent<Relief>) => resolve(data);
+        worker.onerror = (e) => {
+          e.preventDefault();
+          reject(new Error(e.message));
+        };
+        worker.postMessage([kind, SIZE]);
+      });
+      if (!made.has(kind)) made.set(kind, upload(done));
+    } catch {
+      // Some browsers may refuse this. The page then makes them itself.
+    }
+    worker?.terminate();
+  }));
+}
+
+function upload({ size, colour, normal, detail }: Relief): Maps {
+  const maps = { colour: picture(colour, size), normal: picture(normal, size), detail: picture(detail, size, 4) };
+  maps.colour.colorSpace = THREE.SRGBColorSpace;
+  return maps;
+}
+
 function maps(kind: ReliefKind): Maps {
   let found = made.get(kind);
-  if (!found) {
-    const { size, colour, normal, detail } = relief(kind, SIZE);
-    found = { colour: picture(colour, size), normal: picture(normal, size), detail: picture(detail, size, 4) };
-    found.colour.colorSpace = THREE.SRGBColorSpace;
-    made.set(kind, found);
-  }
+  if (!found) made.set(kind, (found = upload(relief(kind, SIZE))));
   return found;
 }
 

@@ -92,7 +92,7 @@ export class View {
   // The arm is drawn in a second pass, so it never pokes through walls.
   private armScene = new THREE.Scene();
   private armCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 10);
-  private arm = new CastingArm('kestrel');
+  private arm!: CastingArm;
 
   private avatars: Avatar[] = [];
   private targets: THREE.Mesh[] = [];
@@ -294,7 +294,7 @@ export class View {
     this.launches.clear();
     this.rayCasts = [];
 
-    this.armScene.remove(this.arm.group);
+    if (this.arm) this.armScene.remove(this.arm.group);
     this.arm = new CastingArm(game.players[0]!.hunter);
     this.armScene.add(this.arm.group);
     this.formBlend = 0;

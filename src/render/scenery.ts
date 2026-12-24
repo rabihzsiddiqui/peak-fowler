@@ -28,9 +28,9 @@ const CASTLE: Styles = {
 };
 /** The same stone, baked to rust and ochre, and dry but for a little seepage. */
 const MEWS: Styles = {
-  floor: { material: () => weathered('flagstones', 0xc2a27c, { damp: 0.35 }), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
+  floor: { material: () => weathered('flagstones', 0xc2a27c), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
   wall: { material: () => weathered('ashlar', 0xb18a62, { damp: 0.25 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
-  platform: { material: () => weathered('ashlar', 0xd0a67a, { damp: 0.25 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
+  platform: { material: () => weathered('ashlar', 0xd0a67a), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
   crate: { material: () => weathered('planks', 0xffe2c0), shape: (s) => crated(solidGeometry(s), s) },
 };
 const LOOKS: Record<Theme, { styles: Styles; edges: number; motes: [number, number]; mist: [number, number] }> = {

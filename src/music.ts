@@ -1,6 +1,6 @@
-import match from './assets/music/match.mp3?inline';
-import menu from './assets/music/menu.mp3?inline';
-import { toBytes } from './audio';
+import match from './assets/music/match.mp3?no-inline';
+import menu from './assets/music/menu.mp3?no-inline';
+import { download } from './audio';
 
 /**
  * Each track and where it repeats, in seconds. The files end with their own opening mixed under the last notes,
@@ -26,7 +26,6 @@ export class Music {
   private context?: AudioContext;
   private out?: GainNode;
   private track?: Track;
-  private ready = new Map<Track, ArrayBuffer>();
   private buffer?: AudioBuffer;
   private source?: AudioBufferSourceNode;
   private voice?: GainNode; // of the source, so one track can fade out as another starts
@@ -40,9 +39,9 @@ export class Music {
     if (this.playing) this.fadeTo(this.level);
   }
 
-  /** Reads every track ahead of time, so that starting one never holds up the game. */
-  prepare(): void {
-    for (const track of ['menu', 'match'] as const) if (!this.ready.has(track)) this.ready.set(track, toBytes(TRACKS[track].file));
+  /** Downloads a track ahead of time, so that it can start at once. */
+  async prepare(track: Track): Promise<void> {
+    if (this.volume) await download(TRACKS[track].file).catch(() => {});
   }
 
   /**
@@ -63,7 +62,10 @@ export class Music {
       if (track !== this.track) {
         this.stop();
         this.track = track;
-        void this.load(track).catch(() => {});
+        void this.load(track).catch(() => {
+          // Forget the track, so that the next call tries again.
+          if (this.track === track) this.track = undefined;
+        });
       }
       void this.context.resume().catch(() => {});
       this.begin();
@@ -114,7 +116,7 @@ export class Music {
   }
 
   private async load(track: Track): Promise<void> {
-    const buffer = await this.context!.decodeAudioData(this.ready.get(track)?.slice(0) ?? toBytes(TRACKS[track].file));
+    const buffer = await this.context!.decodeAudioData((await download(TRACKS[track].file)).slice(0));
     if (this.track !== track) return;
     const start = Math.round(TRACKS[track].start * buffer.sampleRate);
     const end = Math.round(TRACKS[track].end * buffer.sampleRate);

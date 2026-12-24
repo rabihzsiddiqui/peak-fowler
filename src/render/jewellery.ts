@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DIGITS, type Hand } from './hand';
 import { HERO, shaded, surface } from './palette';
 import { grid } from './shape';
+import { surfaceRay } from './surfaceRay';
 
 // The gold hand chain: a bangle at the wrist, chains wrapping to a gem on the back of the hand,
 // and more chains from the gem down to a ring. Lengths are in metres, in the hand's own space.
@@ -19,13 +20,12 @@ interface Spot {
 
 export class HandChain {
   private chains: { spots: Spot[]; links: THREE.InstancedMesh }[] = [];
-  private skin: THREE.Mesh;
-  private ray = new THREE.Raycaster();
+  private ray: ReturnType<typeof surfaceRay>;
   private gold = surface(HERO.gold, { metalness: 0.9, roughness: 0.28 });
 
   constructor(private hand: Hand) {
-    // Everything is fitted to the hand at rest. Rays start inside it, so they need the inner faces too.
-    this.skin = new THREE.Mesh(hand.skin.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    // Everything is fitted to the hand at rest.
+    this.ray = surfaceRay(hand.skin.geometry);
     this.addBangle();
     this.addGem();
     const ring = this.addRing();
@@ -86,11 +86,10 @@ export class HandChain {
   }
 
   private hit(origin: THREE.Vector3, direction: THREE.Vector3, lift = 0.0006): Spot {
-    this.ray.set(origin, direction);
-    const [first] = this.ray.intersectObject(this.skin);
-    if (!first?.face) return { rest: origin.clone(), vertex: 0, normal: new THREE.Vector3(0, 1, 0) };
-    const normal = first.face.normal.clone();
-    return { rest: first.point.clone().addScaledVector(normal, lift), vertex: first.face.a, normal };
+    const touch = this.ray(origin, direction);
+    if (!touch) return { rest: origin.clone(), vertex: 0, normal: new THREE.Vector3(0, 1, 0) };
+    const { point, normal, vertex } = touch;
+    return { rest: point.addScaledVector(normal, lift), vertex, normal };
   }
 
   /** The skin around the hand's long axis. A quarter turn is the back of the hand. */

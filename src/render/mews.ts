@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AMBER_FIRE, braziers, type Fire } from './fires';
 import type { Graphics } from '../settings';
-import { carved, glowSprite, GOLD, HERO, painted, surface } from './palette';
+import { carved, glowSprite, GOLD, HERO, painted } from './palette';
 import { SKIES } from './sky';
 import { scatter } from './scatter';
 
@@ -17,10 +17,9 @@ const CAGE_RADIUS = 2.1;
 export function mewsOrnaments(top: number) {
   const fires = braziers(FIRES, AMBER_FIRE);
   const cage = greatCage(top);
-  const water = wellWater();
   const group = new THREE.Group();
   const beams = sunbeams();
-  group.add(fires.group, cage.group, water.group, beams.group, ribs(top), perches());
+  group.add(fires.group, cage.group, beams.group, ribs(top), perches());
   for (const end of [1, -1]) {
     const falcon = stoneFalcon();
     falcon.position.set(0, 6.6, 21.95 * end);
@@ -35,7 +34,6 @@ export function mewsOrnaments(top: number) {
       beams.update(time, eye);
       fires.update(time);
       cage.update(time);
-      water.update(time);
     },
   };
 }
@@ -159,34 +157,6 @@ function greatCage(top: number) {
       glow.scale.setScalar(6 * beat);
       light.intensity = 60 * beat;
       group.rotation.set(Math.sin(time * 0.5) * 0.012, Math.sin(time * 0.13) * 0.08, Math.cos(time * 0.4) * 0.012);
-    },
-  };
-}
-
-/** Glowing water inside the rim, with slow rings spreading over it. */
-function wellWater() {
-  const group = new THREE.Group();
-  const pool = new THREE.Mesh(
-    new THREE.CircleGeometry(2.3, 40).rotateX(-Math.PI / 2).translate(0, 0.02, 0),
-    surface(0x12308f, { roughness: 0.12, metalness: 0.3, glow: 0.55 }),
-  );
-  pool.receiveShadow = true;
-  group.add(pool);
-  const rings = [0, 1, 2].map((i) => {
-    const material = new THREE.MeshBasicMaterial({ color: 0x8fb4ff, transparent: true, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), material);
-    ring.position.y = 0.035 + i * 0.004;
-    group.add(ring);
-    return { ring, material };
-  });
-  return {
-    group,
-    update(time: number) {
-      rings.forEach(({ ring, material }, i) => {
-        const age = (time * 0.22 + i / rings.length) % 1;
-        ring.scale.setScalar(0.2 + age * 2.05);
-        material.opacity = (1 - age) * 0.5;
-      });
     },
   };
 }
