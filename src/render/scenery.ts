@@ -4,8 +4,9 @@ import type { Room, Solid, SolidStyle, Theme } from '../sim/room';
 import { BLUE_FIRE, braziers, type Fire } from './fires';
 import { mewsOrnaments } from './mews';
 import { scatter } from './scatter';
+import { skyline } from './skyline';
 import { crated, laid, weathered, wrapped } from './stonework';
-import { carved, glowSprite, GOLD, HERO, LEATHER, shaded, STONE, surface } from './palette';
+import { carved, glowSprite, GOLD, HERO, LEATHER, shaded, surface } from './palette';
 
 const TILE = 2; // metres covered by one texture, unless its style says otherwise
 const SIZE = 512;
@@ -245,7 +246,7 @@ export function buildScenery(room: Room): Scenery {
   const ornaments = room.theme === 'mews' ? mewsOrnaments(top) : castleOrnaments(floor, top);
   const mist = lowMist(floor, look.mist);
   const motes = driftingLights(floor, look.motes);
-  group.add(battlements(floor, top, room.theme), ornaments.group, ...landscape(floor), sky(), mist.group, motes.points);
+  group.add(battlements(floor, top, room.theme), ornaments.group, ...landscape(floor, room.theme), sky(), mist.group, motes.points);
   return {
     group,
     update(time, eye) {
@@ -406,11 +407,11 @@ function driftingLights(floor: Solid, colours: [number, number]) {
   };
 }
 
-/** Bare trees, ruined spires and mountains beyond the walls. */
-function landscape(floor: Solid): THREE.Mesh[] {
+/** Bare trees, a ruined castle and mountains beyond the walls. */
+function landscape(floor: Solid, theme: Theme): THREE.Object3D[] {
   const random = scatter(77);
   const edge = Math.max(floor.max.x, floor.max.z);
-  const wood: THREE.BufferGeometry[] = [], spires: THREE.BufferGeometry[] = [], peaks: THREE.BufferGeometry[] = [];
+  const wood: THREE.BufferGeometry[] = [], peaks: THREE.BufferGeometry[] = [];
   const up = new THREE.Vector3(0, 1, 0);
 
   const branch = (from: THREE.Vector3, dir: THREE.Vector3, length: number, width: number, depth: number) => {
@@ -428,25 +429,22 @@ function landscape(floor: Solid): THREE.Mesh[] {
     const far = edge * 1.42 + 3 + random() * 7;
     branch(new THREE.Vector3(Math.cos(angle) * far, 0, Math.sin(angle) * far), new THREE.Vector3((random() - 0.5) * 0.3, 1, (random() - 0.5) * 0.3).normalize(), 6 + random() * 3.5, 0.55, 3);
   }
-  for (let i = 0; i < 9; i++) {
-    const angle = (i / 9) * Math.PI * 2 + random() * 0.4;
-    const far = edge + 34 + random() * 22;
-    const x = Math.cos(angle) * far, z = Math.sin(angle) * far, height = 22 + random() * 22, width = 3 + random() * 2;
-    spires.push(
-      new THREE.CylinderGeometry(width * 0.8, width, height, 8).translate(x, height / 2, z),
-      new THREE.ConeGeometry(width * 1.05, height * 0.6, 8).translate(x, height * 1.3, z),
-      new THREE.CylinderGeometry(width * 0.35, width * 0.4, height * 0.75, 6).translate(x + width * 1.2, height * 0.375, z),
-      new THREE.ConeGeometry(width * 0.5, height * 0.35, 6).translate(x + width * 1.2, height * 0.92, z),
-    );
-  }
-  for (let i = 0; i < 15; i++) {
-    const angle = (i / 15) * Math.PI * 2 + random() * 0.3;
-    const height = 34 + random() * 40;
-    peaks.push(new THREE.ConeGeometry(height * 0.6, height, 5).rotateY(random() * 3).translate(Math.cos(angle) * 125, height / 2 - 3, Math.sin(angle) * 125));
+  // Two mountain ranges, one behind the other, each a single strip with a jagged crest.
+  for (const [distance, tallest, waves] of [[118, 66, 5], [135, 92, 4]] as const) {
+    const STEPS = 110, shift = random() * 7;
+    const crest = Array.from({ length: STEPS }, (_, i) => {
+      const a = (i / STEPS) * Math.PI * 2;
+      const ridge = 1 - Math.abs(Math.sin(a * waves + shift)) * 0.55 - Math.abs(Math.sin(a * waves * 2.5 + shift * 2)) * 0.25;
+      return tallest * (ridge + (random() - 0.5) * 0.16);
+    });
+    const range = new THREE.CylinderGeometry(distance, distance - 22, 1, STEPS, 1, true).scale(-1, 1, 1);
+    const pos = range.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) > 0 ? crest[(i % (STEPS + 1)) % STEPS]! : -3);
+    peaks.push(range);
   }
   // These are far beyond the reach of the shadows and mostly a silhouette.
   const far = (parts: THREE.BufferGeometry[], color: number) => new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ color, flatShading: true }));
-  return [far(wood, LEATHER), far(spires, STONE), far(peaks, 0x3a3f66)];
+  return [far(wood, LEATHER), ...skyline(edge, theme), far(peaks, 0x3a3f66)];
 }
 
 /** Night sky: violet at the horizon, almost black above, with a large moon. */
