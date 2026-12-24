@@ -6,6 +6,10 @@ import type { Settings } from '../settings';
 
 const MAX_PITCH = 1.5;
 const AIM_TICKS = 12;
+/** How fast a joystick at its rim turns the view, in radians per second at aim speed 1. */
+const TURN = { yaw: 3.8, pitch: 2.1 };
+/** Above 1, a joystick turns slowly near its middle, for exact aiming. */
+const TURN_CURVE = 1.7;
 
 export type Action = 'jump' | 'fire' | 'form';
 const ACTIONS: Action[] = ['jump', 'fire', 'form'];
@@ -18,6 +22,12 @@ export class Controls {
   moveY = 0;
   /** Multiplier for touch aiming, lowered while the crosshair is over a target. */
   touchSlowdown = 1;
+
+  /** The joystick a thumb is aiming with, if any: one that casts by itself, or one that charges first. */
+  joystick: 'aim' | 'charge' | null = null;
+  /** How far it is pushed right and down, together at most 1. */
+  pushX = 0;
+  pushY = 0;
 
   /** Ticks left in which a thumb still counts as aiming after it last moved. */
   private aimed = 0;
@@ -46,6 +56,14 @@ export class Controls {
     this.pitch = clamp(this.pitch - dy * scale, -MAX_PITCH, MAX_PITCH);
   }
 
+  /** Turns the view as far as the joystick does in `dt` seconds. */
+  steer(dt: number): void {
+    const push = Math.hypot(this.pushX, this.pushY);
+    if (!this.joystick || !push) return;
+    const scale = push ** (TURN_CURVE - 1) * this.touchSlowdown * dt;
+    this.look(this.pushX * TURN.yaw, this.pushY * TURN.pitch, scale);
+  }
+
   /** Notes that a thumb is aiming, not a mouse. */
   aimedByTouch(): void {
     this.aimed = AIM_TICKS;
@@ -53,7 +71,7 @@ export class Controls {
 
   /** What the thumbs are up to in this tick. */
   thumbs(): Thumbs {
-    return { aiming: this.aimed > 0, firing: this.held.get('fire')!.size > 0, moving: Math.hypot(this.moveX, this.moveY) > 0.1 };
+    return { aiming: this.aimed > 0 || !!this.joystick, firing: this.held.get('fire')!.size > 0, moving: Math.hypot(this.moveX, this.moveY) > 0.1 };
   }
 
   /** The command for the next tick. */
@@ -66,6 +84,7 @@ export class Controls {
       pitch: this.pitch,
       jump: active('jump'),
       fire: active('fire'),
+      charge: false,
       form: active('form'),
       select: this.select,
       cycle: this.cycle,
@@ -75,7 +94,8 @@ export class Controls {
   }
 
   reset(): void {
-    this.moveX = this.moveY = 0;
+    this.moveX = this.moveY = this.pushX = this.pushY = 0;
+    this.joystick = null;
     for (const sources of this.held.values()) sources.clear();
     this.forget();
   }

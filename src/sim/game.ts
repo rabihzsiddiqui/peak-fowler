@@ -38,7 +38,8 @@ const BLAST_PUSH = 8.5;
 const TARGET_RESPAWN = 2.5;
 const PICKUP_REACH = 1.2;
 const PICKUP_RESPAWN = 8;
-const MIN_CHARGE = 0.25; // releasing earlier fires an ordinary shot
+/** Letting go of less than this casts no charge. */
+export const MIN_CHARGE = 0.25;
 
 export interface Command {
   /** Strafe right and move forward, together at most length 1. */
@@ -48,6 +49,8 @@ export interface Command {
   pitch: number;
   jump: boolean;
   fire: boolean;
+  /** Gathers a charge without the quick cast that `fire` begins with. Letting go casts it. */
+  charge: boolean;
   /** Switches between the hunter and their movement form on each press. */
   form: boolean;
   /** Spell to switch to, if carried. */
@@ -57,7 +60,7 @@ export interface Command {
 }
 
 export const IDLE: Command = {
-  moveX: 0, moveY: 0, yaw: 0, pitch: 0, jump: false, fire: false, form: false, select: null, cycle: 0,
+  moveX: 0, moveY: 0, yaw: 0, pitch: 0, jump: false, fire: false, charge: false, form: false, select: null, cycle: 0,
 };
 
 /** Fire that keeps hurting after a blast. */
@@ -220,6 +223,12 @@ export function createGame(room: Room, entrants: Entrant[], match = false): Game
 
 export const eyeOf = (p: Player): Vec3 => ({ x: p.pos.x, y: p.pos.y + EYE_HEIGHT, z: p.pos.z });
 
+/** Whether a player can charge the spell in their hand. Anyone can charge Bolt, but only Tusk can charge Ember. */
+export const chargeable = (p: Player) => p.spell === 'bolt' || (p.spell === 'ember' && p.spell === HUNTERS[p.hunter].spell);
+
+/** Whether holding on would add nothing more. For Kestrel's own Bolt that is the overcharge. */
+export const fullyCharged = (p: Player) => (p.spell === 'bolt' && p.spell === HUNTERS[p.hunter].spell ? p.over : p.charge) >= 1;
+
 export const carries = (p: Player, spell: SpellId): boolean =>
   spell === HUNTERS[p.hunter].spell || (p.ammo[spell] ?? 0) > 0;
 
@@ -377,12 +386,13 @@ function useSpell(game: Game, p: Player, cmd: Command): void {
   const own = spell === HUNTERS[p.hunter].spell;
 
   // Spells that charge cast on each press, then charge for as long as the press lasts. Letting go casts the charge.
-  // The others keep casting while held. Anyone can charge Bolt, but only Tusk can charge Ember.
+  // The others keep casting while held.
   let charge = 0, over = false;
-  if (spell === 'bolt' || (spell === 'ember' && own)) {
+  if (chargeable(p)) {
     if (cmd.fire && !p.fireHeld) p.fireQueued = true;
-    if (cmd.fire && !p.fireQueued && ready) build(game, p, own);
-    if (!cmd.fire) {
+    const held = cmd.fire || cmd.charge;
+    if (held && !p.fireQueued && ready) build(game, p, own);
+    if (!held) {
       if (p.charge >= MIN_CHARGE) charge = p.charge;
       over = p.over >= 1;
       p.charge = p.over = 0;
