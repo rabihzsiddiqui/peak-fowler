@@ -1,4 +1,4 @@
-import { GLYPHS } from './glyphs';
+import { GLYPHS, HEADS } from './glyphs';
 import { gathered } from './render/figure';
 import { atPeak, css, OVERCHARGED, SPELL_COLOURS } from './render/palette';
 import { HUNTERS, MINE, RAM, type HunterId } from './sim/arsenal';
@@ -57,8 +57,6 @@ interface Set {
   arrow: string;
   /** What casting does as an animal. */
   attack: Art;
-  /** The thickness of the hand's fingers, on the button that turns you back into a hunter. */
-  fingers: number;
 }
 
 const KESTREL: Set = {
@@ -87,7 +85,6 @@ const KESTREL: Set = {
   ring: circle(36.8),
   arrow: 'M0-27C5-15 12-8 21-3C13-4 6-7 0-12C-6-7-13-4-21-3C-12-8-5-15 0-27ZM0-7C5 4 12 11 20 15C13 14 6 12 0 7C-6 12-13 14-20 15C-12 11-5 4 0-7Z',
   attack: [],
-  fingers: 2.5,
 };
 
 const TUSK: Set = {
@@ -123,16 +120,12 @@ const TUSK: Set = {
     ['ivory', 'M-4 25C-22 27-33 13-30-7C-29-14-27-19-23-24C-23-9-20 4-12 10C-9 13-6 14-3 15Z'],
     ['sign', 'M0-28L13-13V-5L0-18-13-5V-13ZM0-12L10 0V8L0-3-10 8V0Z'],
   ],
-  fingers: 3.7,
 };
 const SETS: Record<HunterId, Set> = { kestrel: KESTREL, tusk: TUSK };
 
 /** One of the bird's seeds, and where the three of them sit. */
 const SEED = 'M0-14C7-6 9 0 9 4.500A9 9 0 0 1-9 4.500C-9 0-7-6 0-14Z';
 const SEEDS = ['0-13', '-14 11', '14 11'];
-/** An open hand: four fingers and a thumb. */
-const HAND = 'M-3.200 2L-4.600-7M0 1.500L0-10M3.200 2L4.500-8.500M6 4.500L8.800-3.500M-4.200 6.500L-9.500 1';
-const PALM = 'M-4.800 1.500H7L5.800 8.500 4 12H-2L-4.800 8Z';
 
 export class TouchButtons {
   private cast: HTMLElement;
@@ -149,7 +142,7 @@ export class TouchButtons {
     hunter: HunterId,
   ) {
     this.set = SETS[hunter];
-    const { cast, jump, form, next, stick, knob, ring, arrow, attack, fingers } = this.set;
+    const { cast, jump, form, next, stick, knob, ring, arrow, attack } = this.set;
     this.cast = root.querySelector('#fire')!;
     const button = this.art('#fire', cast);
     svg('path', 'track', button, { d: ring });
@@ -163,9 +156,9 @@ export class TouchButtons {
 
     const change = this.art('#form', form);
     svg('path', 'sign as-hunter', change, { d: GLYPHS[hunter], 'fill-rule': 'evenodd', transform: 'scale(1.7)' });
-    const hand = svg('g', 'hand as-animal', change, { transform: 'translate(-1 -1) scale(1.7)', 'stroke-width': fingers });
-    svg('path', '', hand, { d: HAND });
-    svg('path', 'palm', hand, { d: PALM });
+    // Changing back shows the hunter.
+    const head = svg('g', 'head as-animal', change, { transform: 'scale(1.7)' });
+    for (const [part, d] of HEADS[hunter]) svg('path', part, head, { d });
 
     this.next = root.querySelector('#next')!;
     this.nextGlyph = svg('path', 'sign', this.art('#next', next), { 'fill-rule': 'evenodd', transform: 'scale(1.55)' });

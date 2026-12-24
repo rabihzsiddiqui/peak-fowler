@@ -983,6 +983,8 @@ body {
     stroke-linejoin: round;
   }
 
+  svg { --enamel: color-mix(in srgb, white calc(var(--lit) * 30%), color-mix(in srgb, var(--tint) var(--deep-tint, 58%), #0a0b1c)); }
+
   .gold { fill: url(#touch-gold); }
   .bronze { fill: url(#touch-bronze); }
   .stone { fill: url(#touch-stone); }
@@ -995,7 +997,7 @@ body {
   .rim { fill: rgb(10 11 28 / 0.4); stroke: var(--gold); stroke-width: 3; }
 
   .enamel {
-    fill: color-mix(in srgb, white calc(var(--lit) * 30%), color-mix(in srgb, var(--tint) var(--deep-tint, 58%), #0a0b1c));
+    fill: var(--enamel);
   }
 
   .sign {
@@ -1032,16 +1034,15 @@ body {
     stroke: #a99be8;
   }
 
-  .hand path {
-    fill: none;
-    stroke: white;
-    stroke-width: inherit;
-    stroke-linecap: round;
+  .head path {
+    fill: white;
+    stroke: var(--enamel);
+    stroke-width: 1.1;
+    paint-order: stroke;
   }
 
-  .hand .palm {
-    fill: white;
-    stroke-width: 1;
+  .head .gap {
+    fill: var(--enamel);
   }
 
   &:not(.in-form) .as-animal,
