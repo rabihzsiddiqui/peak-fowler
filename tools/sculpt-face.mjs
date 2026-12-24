@@ -29,11 +29,14 @@ const jaw = through([[-21.2, 40], [-47.5, 45], [-59.6, 50], [-67.7, 58], [-79.8,
 const nose = through([[24, 0], [10, 1.6], [2, 2.6], [-6, 2.7], [-13.1, 3.3], [-19.2, 4.9], [-25.7, 8.1], [-32.3, 12], [-36.7, 13.7], [-39.2, 13.4], [-41.4, 11.8], [-43.4, 9], [-45.4, 4.6], [-47.9, 1.3], [-50.5, 0]]);
 /** How far the forehead rounds out over the eyes, up to where her hair covers it. */
 const forehead = through([[88, 0], [66, 4], [50, 6.4], [36, 7.2], [24, 7], [15, 5.6], [8, 3.8], [2, 1.4], [-4, 0]]);
-/** The eyelids, from the inner corner to the outer one. */
-const UPPER = [[19, -6.3], [23, -1.4], [27.5, 2.2], [33, 4.4], [39, 5.1], [46, 4.9], [52.5, 3.8], [57, 2]];
-const LOWER = [[19, -6.3], [27, -7.7], [36, -8.6], [44, -8], [50.5, -5.3], [55, -1.4], [57, 2]];
+/** The edges of the eyelids, from the inner corner to the outer one, which is the higher of the two. */
+const UPPER = [[18.5, -7.4], [22, -4.3], [26, -1], [30, 1.7], [34.5, 3.6], [40, 4.6], [46, 4.9], [51, 4.8], [55.5, 4.3]];
+const LOWER = [[18.5, -7.4], [22.5, -6.7], [28, -7.5], [35, -8.3], [41, -7.8], [46, -6.2], [50.5, -3], [53.5, 0.7], [55.5, 4.3]];
+/** The dark line on the upper lid: its upper edge, and the wing that carries it past the outer corner. */
+const LINER = [[18.5, -7.4], [21.5, -3.8], [25, 0.2], [30, 3.8], [35, 6.2], [40, 7.8], [45.5, 8.8], [51, 9.1], [57, 8.9], [63, 7.8]];
+const WING = [[55.5, 4.3], [58.5, 5], [63, 7.4]];
 /** The middle of each iris. */
-const IRIS = [36.5, -0.8];
+const IRIS = [36.5, 0];
 const LID = 80;
 /**
  * The surface of the eye: where it is furthest forward, how far that is, and how round it is from side to side and
@@ -42,7 +45,7 @@ const LID = 80;
  */
 const EYE = { x: 21, y: -1, front: 125.2, wide: 47, tall: 25 };
 
-const curve = (points) => new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal').getSpacedPoints(LID).map((p) => [p.x, p.y]);
+const curve = (points, count = LID) => new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal').getSpacedPoints(count).map((p) => [p.x, p.y]);
 const upper = curve(UPPER), lower = curve(LOWER);
 const contour = [...upper, ...lower.slice(1, -1).reverse()];
 
@@ -113,7 +116,7 @@ function skin(x, y, smooth) {
   // It is narrow towards the nose and the brow, and wide towards the cheek and the temple.
   const across = (a - edge[0]) / (near || 1), up = (y - edge[1]) / (near || 1);
   const reach = (across < 0 ? 13 : 16) * across ** 2 + (up > 0 ? 14 : lerp(24, 14, smoothstep(edge[0], 36, 54))) * up ** 2;
-  const lid = (top ? 1.2 * bump(near - 1.5, 3) - 0.9 * bump(near - 6.6, 1.5) : 0.4 * bump(near - 1, 2.2)) * smoothstep(a, 14, 27) * (1 - smoothstep(a, 48, 58));
+  const lid = (top ? 0.9 * bump(near - 1.5, 3) - 0.6 * bump(near - 5.4, 1.8) : 0.4 * bump(near - 1, 2.2)) * smoothstep(a, 14, 27) * (1 - smoothstep(a, 48, 58));
   return lerp(ball(...edge), z, smoothstep(near, 0, reach || 1)) + lid;
 }
 
@@ -240,8 +243,8 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   // Around the eyes the light follows the true shape, not the net, whose cut edge is uneven there.
   for (const v of head.verts) {
     const x = v.p.x / MM, y = (v.p.y - eyeLevel) / MM;
-    if (v.p.z > centre.z || Math.abs(y) > 20 || Math.abs(x) > 72) continue;
-    const share = 1 - smoothstep(fromEye(x, y).d, 5, 10);
+    if (v.p.z > centre.z || Math.abs(y) > 34 || Math.abs(x) > 72) continue;
+    const share = 1 - smoothstep(fromEye(x, y).d, 9, 17);
     if (share) v.n.lerp(new THREE.Vector3(surface(x - 0.7, y) - surface(x + 0.7, y), surface(x, y - 0.7) - surface(x, y + 0.7), -1.4).normalize(), share).normalize();
   }
   // The seam at the back of the head shares its direction of light.
@@ -271,19 +274,35 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       const a = first + j * (N + 1) + i;
       if (i < N && j < N && fromEye(x, y).d < 5) eyes.faces.push(side > 0 ? [a, a + N + 1, a + N + 2, a + 1] : [a, a + 1, a + N + 2, a + N + 1]);
     }
-    // Lashes: a dark sweep along the upper lid that grows into a wing at the outer corner.
-    const start = lashes.verts.length;
-    upper.forEach(([x, y], i) => {
-      const t = i / LID, before = upper[Math.max(0, i - 1)], after = upper[Math.min(LID, i + 1)];
-      const slope = Math.atan2(after[1] - before[1], after[0] - before[0]);
-      const lean = lerp(Math.PI / 2, 0.62, smoothstep(t, 0.6, 1)) + slope * 0.6;
-      const long = lerp(0.4, 2.7, t ** 2.6);
-      [[-0.7, 0.2], [0.5, lerp(1, 0.5, t)], [1, lerp(0.6, 0.15, t)]].forEach(([k, lift]) => {
-        const px = x + Math.cos(lean) * long * k, py = y + Math.sin(lean) * (k < 0 ? 0.7 * k : long * k);
-        lashes.verts.push(point(new THREE.Vector3(side * px * MM, eyeLevel + py * MM, -(surface(px, py) + lift) * MM)));
-      });
-      if (i < LID) for (const k of [0, 1]) { const a = start + i * 3 + k; lashes.faces.push([a, a + 3, a + 4, a + 1]); }
+    const put = (x, y, lift) => lashes.verts.push(point(new THREE.Vector3(side * x * MM, eyeLevel + y * MM, -(surface(x, y) + lift) * MM))) - 1;
+    // The dark line lies along the lid, thickest over the outer half, and runs out into the wing.
+    const low = [...upper, ...curve(WING, 16).slice(1)], high = curve(LINER, low.length - 1);
+    const rows = [[-0.08, 0.3], [0.12, 0.8], [0.55, 0.8], [1, 0.3]];
+    low.forEach(([x, y], i) => {
+      const flat = 1 - 0.6 * smoothstep(x, 44, 56);
+      const at = rows.map(([k, lift]) => put(lerp(x, high[i][0], k), lerp(y, high[i][1], k), lift * flat));
+      if (i) for (let k = 1; k < rows.length; k++) lashes.faces.push([at[k - 1] - rows.length, at[k - 1], at[k], at[k] - rows.length]);
     });
+    /** One lash: two thin blades across each other, on a curve from the lid towards its bend and on to its tip. */
+    const lash = (root, towards, tip, wide) => {
+      const along = [0, 0.3, 0.6].map((t) => root.map((v, k) => v * (1 - t) ** 2 + towards[k] * 2 * t * (1 - t) + tip[k] * t * t));
+      for (const [w, h] of [[wide, 0], [0, wide]]) {
+        const at = along.map(([x, y, lift], i) => [-1, 1].map((k) => put(x + k * w * (1 - i * 0.25), y + k * h * (1 - i * 0.25), lift)));
+        lashes.faces.push(...[0, 1].map((i) => [at[i][0], at[i][1], at[i + 1][1], at[i + 1][0]]), [...at[2], put(...tip)]);
+      }
+    };
+    // The upper lashes curl forward and up. They get shorter towards the outer corner, where they would break the line of her face.
+    for (let k = 0; k < 10; k++) {
+      const t = 0.26 + k * 0.062, [x, y] = upper[Math.round(t * LID)], long = (k % 2 ? 1 : 1.25) * (1 - 0.65 * smoothstep(t, 0.5, 0.82));
+      lash([x, y + 0.5, 0.5], [x + 0.8 * long, y + 0.4, 3.4 * long], [x + 2 * long, y + 3.6 * long, 4.6 * long], 0.2);
+    }
+    // The lower ones are fine and lie against her cheek, only below the outer half of the eye.
+    for (let k = 0; k < 11; k++) {
+      const t = 0.56 + k * 0.036, i = Math.round(t * LID), [x, y] = lower[i], [bx, by] = lower[i + 2];
+      const turn = Math.atan2(by - y, bx - x) - 0.95, long = (k % 2 ? 2.1 : 2.9) * smoothstep(t, 0.48, 0.7);
+      const cos = Math.cos(turn) * long, sin = Math.sin(turn) * long;
+      lash([x, y, 0.2], [x + cos * 0.5, y + sin * 0.7, 0.4], [x + cos * 1.05, y + sin * 0.9, 0.4], 0.18);
+    }
   }
   for (const m of [eyes, lashes]) normals(m);
   for (const v of eyes.verts) if (v.n.z > 0) v.n.negate();
