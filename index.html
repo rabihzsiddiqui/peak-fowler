@@ -17,6 +17,11 @@
       <p class="name">Peak Fowler</p>
       <p class="state">Loading</p>
       <p class="tip"></p>
+      <div class="actions">
+        <button id="enter" type="button" disabled>Enter</button>
+        <button id="optimize" type="button" disabled>Optimize first</button>
+      </div>
+      <p class="note">Optimizing takes a few seconds and helps prevent stutters.</p>
     </div>
     <script>
       // Runs before the rest of the page has arrived. src/loading.ts takes over once the game's code starts.
@@ -41,7 +46,7 @@
           screen.style.setProperty('--loaded', String(Math.min(1, arrived / size) * 0.7));
         }, 150);
         const failed = (e) => {
-          if (!document.body.classList.contains('loading') || (e.type === 'error' && !(e instanceof ErrorEvent) && e.target.tagName !== 'SCRIPT')) return;
+          if (!document.body.classList.contains('loading') || screen.classList.contains('ready') || (e.type === 'error' && !(e instanceof ErrorEvent) && e.target.tagName !== 'SCRIPT')) return;
           clearInterval(timer);
           screen.classList.add('failed');
           screen.querySelector('.state').textContent = 'The game could not start';
@@ -136,6 +141,7 @@
             <input id="music" type="range" min="0" max="1" step="0.05" />
             <label for="effects">Effects volume <output id="effects-value"></output></label>
             <input id="effects" type="range" min="0" max="1" step="0.05" />
+            <label class="check">Optimize before matches <input id="optimize-always" type="checkbox" /></label>
             <label class="check touch-help">Aim assist <input id="aim-help" type="checkbox" /></label>
           </section>
         </div>

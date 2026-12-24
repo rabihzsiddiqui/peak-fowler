@@ -5,7 +5,7 @@ import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
 import { Hud } from './hud';
-import { finishLoading, showLoading } from './loading';
+import { enter, finishLoading, showLoading } from './loading';
 import { Music } from './music';
 import { inProgress, setupChoices, setupPages, showMenu } from './menu';
 import { DebugCamera } from './render/debugCamera';
@@ -72,8 +72,27 @@ const useTouch = (on: boolean) => {
 useTouch(touching);
 window.addEventListener('pointerdown', (e) => useTouch(e.pointerType !== 'mouse'), true);
 
+/** Gets everything ready that would otherwise be loaded in the middle of a match. */
+async function optimize(): Promise<void> {
+  if (view.rehearsed) return;
+  // This holds up the page, so let what was just clicked be drawn first.
+  await new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn)));
+  music.prepare();
+  view.rehearse();
+  draw();
+}
+
 async function play(): Promise<void> {
   if (game.match?.over) newGame();
+  if (settings.optimize && !view.rehearsed) {
+    const button = $<HTMLButtonElement>('play'), label = button.textContent;
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Optimizing';
+    await optimize();
+    button.disabled = false;
+    button.textContent = label;
+  }
   playing = true;
   sound.start();
   if (!inProgress(game)) music.stop();
@@ -122,7 +141,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     pause();
     music.pause();
-  } else if (!playing) menuMusic();
+  } else if (!playing && !document.body.classList.contains('loading')) menuMusic();
 });
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && !touching) pause();
@@ -141,15 +160,18 @@ setupChoices(settings, (key) => {
 
 const sensitivity = $<HTMLInputElement>('sensitivity');
 const aimHelp = $<HTMLInputElement>('aim-help');
+const optimizeAlways = $<HTMLInputElement>('optimize-always');
 const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
 sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
+optimizeAlways.checked = settings.optimize;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
 function applySettings(): void {
   settings.sensitivity = Number(sensitivity.value);
   settings.aimHelp = aimHelp.checked;
+  settings.optimize = optimizeAlways.checked;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
   music.setVolume(settings.music);
@@ -158,7 +180,7 @@ function applySettings(): void {
   for (const key of ['music', 'effects'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, musicVolume, effectsVolume]) {
+for (const input of [sensitivity, aimHelp, optimizeAlways, musicVolume, effectsVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
@@ -220,13 +242,25 @@ await showLoading(0.4);
 newGame();
 await showLoading(0.7);
 await warmUp();
+if (settings.optimize) await optimize();
+await enter(settings.optimize ? undefined : async () => {
+  await optimize();
+  optimizeAlways.checked = true;
+  applySettings();
+  saveSettings(settings);
+});
+sound.start();
+menuMusic();
 finishLoading();
 last = performance.now();
 requestAnimationFrame(frame);
 
+function draw(): void {
+  view.render(game, previous, 0, controls.yaw, controls.pitch, 0, false);
+}
+
 /** Draws the menu's scene behind the loading screen until it no longer stutters, as the first frames take the longest. */
 async function warmUp(): Promise<void> {
-  const draw = () => view.render(game, previous, 0, controls.yaw, controls.pitch, 0, false);
   view.showcase = true;
   draw();
   await showLoading(1);
@@ -240,12 +274,6 @@ async function warmUp(): Promise<void> {
     before = now;
   }
 }
-
-// Most browsers hold the menu music back until the first click.
-menuMusic();
-window.addEventListener('click', () => {
-  if (!playing) menuMusic();
-}, { once: true });
 
 // Lets browser tests read the state. Not part of the built game.
 if (import.meta.env.DEV) {

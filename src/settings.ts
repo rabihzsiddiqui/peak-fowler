@@ -15,6 +15,8 @@ export const CHOICES = {
 export interface Settings {
   sensitivity: number;
   aimHelp: boolean;
+  /** Whether to load everything a match can show before it starts, so that nothing holds up the game later. */
+  optimize: boolean;
   /** Volumes, from 0 to 1. */
   music: number;
   effects: number;
@@ -26,7 +28,7 @@ export interface Settings {
   skill: Skill;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy' };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, optimize: false, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy' };
 
 export function loadSettings(): Settings {
   const settings = { ...DEFAULTS };
@@ -34,7 +36,7 @@ export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     if (saved.sensitivity >= 0.3 && saved.sensitivity <= 2.5) settings.sensitivity = saved.sensitivity;
-    if (typeof saved.aimHelp === 'boolean') settings.aimHelp = saved.aimHelp;
+    for (const key of ['aimHelp', 'optimize'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
     // Older saves only had sound on or off.
     if (saved.sound === false) settings.music = settings.effects = 0;
     for (const key of ['music', 'effects'] as const) if (typeof saved[key] === 'number' && saved[key] >= 0 && saved[key] <= 1) settings[key] = saved[key];

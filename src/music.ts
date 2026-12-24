@@ -1,6 +1,6 @@
 import match from './assets/music/match.mp3?inline';
 import menu from './assets/music/menu.mp3?inline';
-import { decode } from './audio';
+import { toBytes } from './audio';
 
 /**
  * Each track and where it repeats, in seconds. The files end with their own opening mixed under the last notes,
@@ -26,6 +26,7 @@ export class Music {
   private context?: AudioContext;
   private out?: GainNode;
   private track?: Track;
+  private ready = new Map<Track, ArrayBuffer>();
   private buffer?: AudioBuffer;
   private source?: AudioBufferSourceNode;
   private voice?: GainNode; // of the source, so one track can fade out as another starts
@@ -37,6 +38,11 @@ export class Music {
   setVolume(volume: number): void {
     this.volume = volume;
     if (this.playing) this.fadeTo(this.level);
+  }
+
+  /** Reads every track ahead of time, so that starting one never holds up the game. */
+  prepare(): void {
+    for (const track of ['menu', 'match'] as const) if (!this.ready.has(track)) this.ready.set(track, toBytes(TRACKS[track].file));
   }
 
   /**
@@ -108,7 +114,7 @@ export class Music {
   }
 
   private async load(track: Track): Promise<void> {
-    const buffer = await decode(this.context!, TRACKS[track].file);
+    const buffer = await this.context!.decodeAudioData(this.ready.get(track)?.slice(0) ?? toBytes(TRACKS[track].file));
     if (this.track !== track) return;
     const start = Math.round(TRACKS[track].start * buffer.sampleRate);
     const end = Math.round(TRACKS[track].end * buffer.sampleRate);
