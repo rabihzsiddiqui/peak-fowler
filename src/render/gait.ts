@@ -12,6 +12,8 @@ export interface Gait {
   /** Where a foot lands ahead of the hips and leaves the ground behind them, in metres. */
   ahead: number;
   behind: number;
+  /** How much lower the hips are than on the run, which lets the legs reach further. */
+  low?: number;
   /** How far the ankle has risen as the toes push off. */
   push: number;
   /** The leg in the air: share of the way through, thigh ahead of straight down and bend of the knee, in radians. */
@@ -52,8 +54,8 @@ export class Steps {
   readonly contact: number;
   private table: Footing[];
 
-  constructor(readonly gait: Gait, leg: Leg, backwards = false) {
-    const { ahead, behind, cycle, push } = gait;
+  constructor(readonly gait: Gait, { hip, ...parts }: Leg, backwards = false) {
+    const { ahead, behind, cycle, push, low = 0 } = gait, leg = { hip: hip - low, ...parts };
     const contact = (this.contact = (ahead + behind) / cycle);
     // Going backwards is much like a run in reverse: the toes land first, behind the hips, and the foot leaves in front.
     const down = (t: number): Footing => {

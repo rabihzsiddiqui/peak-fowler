@@ -34,9 +34,9 @@ const STYLE: Style = {
   feet: { wide: 0.23, lead: 0.2, out: 0.35 },
   gaits: {
     run: { cycle: 4.1, ahead: 0.27, behind: 0.56, push: 0.15, swing: [[0.14, -0.38, 1], [0.34, 0.12, 2.05], [0.54, 0.86, 1.95], [0.7, 1.12, 1.4], [0.87, 0.86, 0.66]] },
-    // Quick, low steps that cross in front of each other, with the chest still towards the opponent.
-    strafe: { cycle: 3.1, ahead: 0.36, behind: 0.44, push: 0.11, swing: [[0.18, -0.22, 0.95], [0.4, 0.2, 1.5], [0.62, 0.66, 1.4], [0.84, 0.62, 0.75]] },
-    back: { cycle: 2.8, ahead: 0.42, behind: 0.3, push: 0.12, swing: [[0.2, 0.62, 1.15], [0.45, 0.4, 1.5], [0.7, -0.08, 1.2], [0.88, -0.32, 0.75]] },
+    // Long, low strides that reach out to the side and cross in front of each other, with the chest still towards the opponent.
+    strafe: { cycle: 5, ahead: 0.46, behind: 0.6, low: 0.1, push: 0.13, swing: [[0.16, -0.42, 1.15], [0.38, 0.12, 1.75], [0.6, 0.84, 1.75], [0.82, 1.16, 1.3]] },
+    back: { cycle: 4.6, ahead: 0.5, behind: 0.36, low: 0.07, push: 0.13, swing: [[0.14, 0.98, 1.45], [0.38, 0.66, 1.75], [0.64, 0.08, 1.6], [0.86, -0.36, 1.25]] },
   },
   run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },

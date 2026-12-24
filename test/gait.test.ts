@@ -3,7 +3,8 @@ import { type Footing, type Gait, Steps } from '../src/render/gait';
 
 const LEG = { hip: 0.77, thigh: 0.385, shin: 0.45 };
 const RUN: Gait = { cycle: 4.1, ahead: 0.27, behind: 0.56, push: 0.15, swing: [[0.14, -0.38, 1], [0.34, 0.12, 2.05], [0.54, 0.86, 1.95], [0.7, 1.12, 1.4], [0.87, 0.86, 0.66]] };
-const BACK: Gait = { cycle: 2.8, ahead: 0.42, behind: 0.3, push: 0.12, swing: [[0.2, 0.62, 1.15], [0.45, 0.4, 1.5], [0.7, -0.08, 1.2], [0.88, -0.32, 0.75]] };
+const SIDE: Gait = { cycle: 5, ahead: 0.46, behind: 0.6, low: 0.1, push: 0.13, swing: [[0.16, -0.42, 1.15], [0.38, 0.12, 1.75], [0.6, 0.84, 1.75], [0.82, 1.16, 1.3]] };
+const BACK: Gait = { cycle: 4.6, ahead: 0.5, behind: 0.36, low: 0.07, push: 0.13, swing: [[0.14, 0.98, 1.45], [0.38, 0.66, 1.75], [0.64, 0.08, 1.6], [0.86, -0.36, 1.25]] };
 
 const at = (steps: Steps, phase: number) => {
   const foot: Footing = { along: 0, up: 0, tilt: 0 };
@@ -18,10 +19,10 @@ const knee = ({ along, up }: Footing) => {
 };
 
 describe('steps', () => {
-  const run = new Steps(RUN, LEG), back = new Steps(BACK, LEG, true);
+  const run = new Steps(RUN, LEG), side = new Steps(SIDE, LEG), back = new Steps(BACK, LEG, true);
 
   it('keep a foot that is down in place while the body passes over it', () => {
-    for (const [steps, way] of [[run, 1], [back, -1]] as const) {
+    for (const [steps, way] of [[run, 1], [side, 1], [back, -1]] as const) {
       const a = at(steps, 0.02).along, b = at(steps, steps.contact * 0.8).along;
       expect((a - b) * way).toBeCloseTo((steps.contact * 0.8 - 0.02) * steps.gait.cycle, 2);
     }
@@ -44,8 +45,15 @@ describe('steps', () => {
     expect(lifted).toBeLessThan(0.85);
   });
 
+  it('lift a foot clear of the ground on its way through a long, low stride', () => {
+    for (const steps of [side, back]) {
+      const air = (t: number) => at(steps, steps.contact + (1 - steps.contact) * t);
+      for (let t = 0.2; t < 0.8; t += 0.05) expect(air(t).up).toBeGreaterThan(0.06);
+    }
+  });
+
   it('never jump or go through the ground', () => {
-    for (const steps of [run, back]) {
+    for (const steps of [run, side, back]) {
       for (let i = 0; i < 400; i++) {
         const a = at(steps, i / 400), b = at(steps, (i + 1) / 400);
         expect(a.up).toBeGreaterThan(-0.001);

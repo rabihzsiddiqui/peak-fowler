@@ -307,11 +307,11 @@ export class Fighter {
     const lean = body[2] * (1 - moving * 0.25) - arch * 0.3, into = style.run.lean * moving * (1 - air * lerp(0.2, 0.7, falling)) * lerp(0.35, 1, forwards / 2 + 0.5);
     // Backing away they still lean towards the opponent, not away from them.
     const onward = Math.max(0, -way.y) * into;
-    const hips = lerp(body[0], face * 0.6, moving) + step * 0.2;
+    const hips = lerp(body[0], face * lerp(0.6, 0.36, aside), moving) + step * 0.2;
     const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * (1 - raised * 0.6);
     const pelvis = turn(-lean * 0.35 - onward * 0.5, hips, -way.x * into * 0.35 + Math.cos(beat - middleOfStep) * style.run.roll * running + shift * 0.03 * still);
     const upper = turn(-lean - onward + breath * 0.012, chest, -way.x * into * 0.5 - Math.cos(beat - middleOfStep) * style.run.roll * 0.6 * running);
-    const sink = lerp(body[3], runningSink(style) + 0.03 * aside, moving) + this.squash + breath * style.restless.bob * still;
+    const sink = lerp(body[3], runningSink(style) + blend((s) => s.gait.low ?? 0), moving) + this.squash + breath * style.restless.bob * still;
     // The body is lowest over a foot on the ground, and highest in the air between steps.
     const bounce = -Math.cos((beat - middleOfStep) * 2) * style.run.bounce * running;
     const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * still, -sink * (1 - air * 0.6) + bounce, (lean * 0.12 - lunge * 0.1) * still));
@@ -341,7 +341,7 @@ export class Fighter {
       const beside = facing(face).cross(new THREE.Vector3(0, 1, 0)).multiplyScalar(side * run.narrow);
       const stepping = new THREE.Vector3(middle.x + beside.x + way.x * foot.along * forwards, ankle.y + foot.up, middle.z + hipBack + beside.z + way.y * foot.along * forwards);
       at.lerp(stepping, moving);
-      toes = lerp(toes, face * 0.75, moving);
+      toes = lerp(toes, face * lerp(0.75, 0.5, aside), moving);
       tilt = lerp(tilt, foot.tilt, moving);
 
       // In the air one knee drives up while the other leg trails, and both reach down to land.
