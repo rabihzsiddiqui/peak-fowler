@@ -79,8 +79,8 @@ export class Steps {
         const m = slopes[i]![k - 1]! * span, n = slopes[i + 1]![k - 1]! * span, from = a[k]!, to = b[k]!;
         return from + s * (m + s * (3 * (to - from) - 2 * m - n + s * (2 * (from - to) + m + n)));
       }) as [number, number];
-      // The foot hangs off the shin, and comes level again to land.
-      const shin = thigh - knee, hang = shin * 0.85 - 0.15;
+      // The foot hangs off the shin, and comes level again to land. Going backwards it stays flatter, with the toes reaching back.
+      const shin = thigh - knee, hang = backwards ? shin * 0.35 - 0.1 : shin * 0.85 - 0.15;
       const tilt = mix(mix(down(1).tilt, hang, smooth(u, 0, 0.25)), down(0).tilt, smooth(u, 0.6, 1));
       return { along: leg.thigh * sin(thigh) + leg.shin * sin(shin), up: max(0.02 * smooth(u, 0, 0.1) * smooth(1 - u, 0, 0.1), leg.hip - leg.thigh * cos(thigh) - leg.shin * cos(shin)), tilt };
     };
