@@ -50,6 +50,8 @@ function faceTexture(cloth?: number): THREE.Texture {
       // Smoky blue on the lids, darkest at the outer corner.
       soft(39, -7, 11, '70 70 146 / 0.7', 2);
       soft(53, -7, 9, '26 26 86 / 0.85', 1.6);
+      c.fillStyle = 'rgb(176 116 110)'; // the inner edge of the lids
+      c.fill(new Path2D('M19 6.3 C25 -1.6 30.5 -5.5 39 -5.4 C47 -5.3 53 -4 57 -2 Q55.5 1.8 51 5.6 Q45 8.8 36 9.2 Q27 8.6 19 6.3 Z'));
       c.strokeStyle = 'rgb(92 62 110 / 0.5)'; // the fold of the lid
       c.lineWidth = 0.7;
       c.stroke(new Path2D('M23 -3 Q30 -10.8 41 -11.4 Q51 -11.2 60 -8.4'));

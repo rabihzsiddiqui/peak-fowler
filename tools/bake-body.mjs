@@ -301,7 +301,7 @@ function relaxTable() {
 function headSize() {
   const skull = head.verts.map((v) => v.p).filter((p) => p.y > cube('joint-l-eye').y);
   const reach = (f) => +Math.max(...skull.map(f)).toFixed(4);
-  return { chin: +CHIN().toFixed(4), eyes: +cube('joint-l-eye').y.toFixed(4), crown: reach((p) => p.y), front: -reach((p) => -p.z), back: reach((p) => p.z), half: +Math.max(...skull.filter((p) => p.y > cube('joint-l-eye').y + 0.03).map((p) => p.x)).toFixed(4) };
+  return { chin: +CHIN().toFixed(4), eyes: +cube('joint-l-eye').y.toFixed(4), crown: reach((p) => p.y), front: Math.min(...skull.filter((p) => p.y < cube('joint-l-eye').y + 0.003).map((p) => +p.z.toFixed(4))), back: reach((p) => p.z), half: +Math.max(...skull.filter((p) => p.y > cube('joint-l-eye').y + 0.03).map((p) => p.x)).toFixed(4) };
 }
 const header = {
   eyes: irises.map((p) => p.toArray().map((x) => +x.toFixed(5))),
