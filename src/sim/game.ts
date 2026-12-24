@@ -123,6 +123,8 @@ export interface Shot {
   radius: number;
   /** Seconds of burning it sets off. */
   burn: number;
+  /** How far it was charged, from 0 to 1. */
+  charge: number;
   /** Whether it is an overcharged Bolt. */
   over: boolean;
   /** Who an overcharged Bolt is drawn to, by the key of the victim. */
@@ -159,8 +161,8 @@ export type GameEvent =
   /** `seed` is one of the bird's going off, not an Ember. */
   | { type: 'blast'; by: number; pos: Vec3; radius: number; burning: boolean; seed: boolean }
   | { type: 'impact'; by: number; pos: Vec3 }
-  /** An overcharged Bolt has struck something. */
-  | { type: 'burst'; by: number; pos: Vec3 }
+  /** A charged Bolt has struck something. `body` is whether that was a hunter, and not a wall or a practice orb. */
+  | { type: 'burst'; by: number; pos: Vec3; charge: number; over: boolean; body: boolean }
   | { type: 'burn'; by: number; pos: Vec3; victim?: number }
   | { type: 'hit'; by: number; pos: Vec3; victim?: number }
   | { type: 'destroyed'; by: number; pos: Vec3; victim?: number };
@@ -416,7 +418,7 @@ function useSpell(game: Game, p: Player, cmd: Command): void {
   const dir = lookDirection(p.yaw, p.pitch);
   const push = (kind: Shot['kind'], speed: number, lift: number, life: number, dmg: number, size: number, radius = 0, burn = 0) =>
     game.shots.push({
-      id: game.nextId++, owner: p.id, kind, pos: eye, life, damage: dmg * bonus, size, radius, burn, over,
+      id: game.nextId++, owner: p.id, kind, pos: eye, life, damage: dmg * bonus, size, radius, burn, charge, over,
       vel: { x: dir.x * speed, y: dir.y * speed + lift, z: dir.z * speed },
     });
   if (spell === 'bolt') {
@@ -568,7 +570,9 @@ function stepShots(game: Game): void {
       } else {
         game.events.push({ type: 'impact', by: shot.owner, pos: hit.pos });
       }
-      if (shot.over) game.events.push({ type: 'burst', by: shot.owner, pos: hit.pos });
+      if (shot.kind === 'bolt' && shot.charge) {
+        game.events.push({ type: 'burst', by: shot.owner, pos: hit.pos, charge: shot.charge, over: shot.over, body: !!hit.victim?.player });
+      }
       return false;
     }
     shot.pos = to;

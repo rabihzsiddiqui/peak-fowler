@@ -185,6 +185,17 @@ function press(sound, shape) {
   return sound.map((v, i) => Math.tanh((v / (Math.sqrt(level[Math.min(level.length - 1, i + ahead)]) + 1e-4)) * 0.75) * shape(i / RATE));
 }
 
+/** Takes out what is too low to hear, below about 30 Hz, which would otherwise use up the room for the rest. */
+function clear(sound) {
+  const step = 1 - Math.exp((-2 * Math.PI * 30) / RATE);
+  let first = 0, second = 0;
+  return sound.map((v) => {
+    first += step * (v - first);
+    second += step * (v - first - second);
+    return v - first - second;
+  });
+}
+
 /** A piece of one of Rabih's recordings, the gold Bolt unless told otherwise, from `start` seconds in, played at another speed. */
 function grain(start, seconds, speed, shape, recording = 'bolt-release') {
   const file = readFileSync(new URL(`${recording}.wav`, OUT)), rate = file.readUInt32LE(24);
@@ -349,13 +360,45 @@ const SOUNDS = [
     [grain(0.1, 1.9, 0.78, swell(0.01, 2.3), 'ember-charged'), 2.4],
     [thud(1, 105, 36, 0.1), 0.9],
     [thud(0.4, 70, 34, 0.08), 0.5, 0.11]), 0.45, 1.5, 0.35)],
-  // The strongest Bolt going off: the air is punched in, then roars back out.
-  ['burst', 2, -35, () => echo(mix(1.4,
-    [air(0.05, 'band', () => 1700, 0.7, swell(0.0006, 0.05)), 1.5],
-    [surge(0.8, slide(420, 48), 8, swell(0.004, 0.8)), 0.8],
-    [air(0.7, 'band', slide(3200, 240), 1, swell(0.004, 0.75)), 1.1],
-    [thud(0.8, 190, 38, 0.06), 1],
-    [flame(1.2, slide(1700, 200), swell(0.03, 1.5), 24), 1.4]), 0.55, 1.4, 0.4)],
+  // Charged Bolts landing. A clean low note that drops, or a short echo, sounds like knocking on an empty tube, so the
+  // weight here is all rumbling air, and `press` keeps the body full instead of letting it die behind the first knock.
+  // The full charge: it slams in, splits open and hisses away.
+  ['bolt-land', 3, -35.5, () => {
+    const root = between(0.92, 1.08);
+    return press(clear(mix(1.3,
+      [air(0.02, 'high', () => 1500, 0.7, swell(0.0003, 0.02)), 1.3],
+      [air(0.3, 'low', slide(2600 * root, 260), 0.6, swell(0.0008, 0.3)), 3.2],
+      [air(1.2, 'low', slide(150 * root, 60), 0.7, swell(0.004, 1.5)), 9],
+      [air(0.7, 'band', tear(3000 * root, 700, 0.6), 0.7, swell(0.002, 0.8)), 1.3],
+      [grain(0.06, 0.7, 0.8 * root, swell(0.002, 0.8)), 2.6],
+      [air(1.2, 'band', slide(5200, 2400), 0.8, swell(0.02, 1.3)), 0.22],
+      [roar(1.3, slide(900, 160), swell(0.03, 1.7)), 2])),
+      (t) => t < 0.13 ? 1 + 0.7 * Math.exp(-t / 0.03) : 0.16 * Math.max(0, 1 - (t - 0.13) / 1.17) + 0.84 / (1 + ((t - 0.13) / 0.11) ** 2) - 0.0075);
+  }],
+  // The gold one: a slam, then what was held inside breaks out a moment later, wider and deeper, and rolls away.
+  ['burst', 3, -32.5, () => {
+    const root = between(0.93, 1.07), after = 0.085;
+    return press(clear(mix(2.1,
+      [air(0.05, 'high', () => 1200, 0.7, swell(0.0003, 0.05)), 2.4],
+      [air(0.25, 'low', slide(2400 * root, 300), 0.6, swell(0.0008, 0.2)), 3],
+      [air(0.05, 'high', () => 900, 0.7, swell(0.001, 0.05)), 1, after],
+      [air(0.6, 'low', slide(3400 * root, 180), 0.6, swell(0.002, 0.6)), 3.4, after],
+      [air(2, 'low', slide(125 * root, 48), 0.7, swell(0.004, 2.6)), 10],
+      [surge(0.6, tear(240 * root, 60, 0.5), 11, swell(0.003, 0.6)), 0.5, after],
+      [air(1.2, 'band', tear(4600 * root, 700, 0.6), 0.5, swell(0.003, 1.3)), 1.3, after],
+      [grain(0.04, 1.4, 0.62 * root, swell(0.004, 1.6)), 4, after],
+      [air(1.7, 'band', slide(7000, 2800), 0.6, swell(0.05, 1.9)), 0.4, after],
+      [roar(2, slide(1100, 130), swell(0.06, 2.6)), 2.6, after])),
+      // A short dip parts the two blows.
+      (t) => t < 0.055 ? 1.1 : t < after ? 0.45 : t < 0.32 ? 1 + 0.7 * Math.exp((after - t) / 0.035) : 0.22 * Math.max(0, 1 - (t - 0.32) / 1.78) + 0.78 / (1 + ((t - 0.32) / 0.17) ** 2) - 0.007);
+  }],
+  // What a charged Bolt does to a body: a dense blow with no ring to it, and something giving way.
+  ['slam', 3, -37, () => press(clear(mix(0.5,
+    [air(0.12, 'low', slide(between(1900, 2300), 380), 0.6, swell(0.0008, 0.13)), 3.2],
+    [air(0.45, 'low', slide(190, 75), 0.7, swell(0.002, 0.45)), 8],
+    [wet(0.34, 260, between(1200, 1500)), 3.2, 0.012],
+    [air(0.3, 'band', slide(1700, 380), 0.6, swell(0.008, 0.3)), 0.8])),
+    (t) => t < 0.05 ? 1 : 1.02 / (1 + ((t - 0.05) / 0.06) ** 2) - 0.02)],
   // Still alight: a short lick of flame.
   ['burn', 3, -49, () => mix(0.45,
     [roar(0.43, slide(between(1900, 2300), 600), swell(0.06, 0.4)), 1],
