@@ -15,7 +15,7 @@ interface Finger {
 
 /**
  * Left half: a stick that appears under the thumb and stays there until the thumb lands somewhere else. Right half: drag to
- * aim, also from a button while holding it. The spell triangle on the left switches spells.
+ * aim, also from a button while holding it. Spells switch with a button next to the right thumb, or on the triangle on the left.
  */
 export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): void } {
   const stick = layer.querySelector<HTMLElement>('#stick')!;
@@ -60,9 +60,10 @@ export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): v
     if (e.pointerType === 'mouse') return;
     layer.setPointerCapture(e.pointerId);
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-action]') ?? undefined;
-    const switching = button?.dataset.action === 'switch';
+    const wanted = button?.dataset.action, switching = wanted === 'switch';
     if (switching) switchSpell(button!, e.clientY);
-    const action = switching ? undefined : (button?.dataset.action as Action | undefined);
+    if (wanted === 'next') controls.cycle = 1;
+    const action = switching || wanted === 'next' ? undefined : (wanted as Action | undefined);
     const moving = [...fingers.values()].some((f) => f.role === 'move');
     const role = switching ? 'tap' : !button && !moving && e.clientX < layer.clientWidth / 2 ? 'move' : 'look';
     const finger: Finger = { role, action, button, x: e.clientX, y: e.clientY };

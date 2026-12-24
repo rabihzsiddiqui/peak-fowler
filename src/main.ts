@@ -174,14 +174,15 @@ const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
 sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
-autoFiring.checked = settings.autoFire;
+autoFiring.checked = settings.autoCast;
 optimizeAlways.checked = settings.optimize;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
 function applySettings(): void {
   settings.sensitivity = Number(sensitivity.value);
   settings.aimHelp = aimHelp.checked;
-  settings.autoFire = autoFiring.checked;
+  settings.autoCast = autoFiring.checked;
+  $('auto-note').hidden = !settings.autoCast;
   settings.optimize = optimizeAlways.checked;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
@@ -212,7 +213,8 @@ function tick(): void {
   else thumbHelp.reset();
   controls.touchSlowdown = thumbHelp.slowdown;
   const command = controls.take();
-  if (touching && settings.autoFire) autoFire.guide(game, command);
+  if (touching && settings.autoCast) autoFire.guide(game, command);
+  else autoFire.onEnemy = false;
   const respawning = game.players[0]!.health <= 0;
   stepGame(game, [respawning ? IDLE : command, ...bots.map((bot) => bot.think(game))]);
   // A new life starts somewhere else, so jump there and face the way the spawn point does.
@@ -246,7 +248,7 @@ function frame(now: number): void {
   view.showcase = !playing && !inProgress(game);
   view.render(game, previous, behind / TICK, controls.yaw, controls.pitch, dt, playing);
   $('crosshair').hidden = debugCamera.on;
-  hud.update(game, controls.yaw, view, playing ? dt : 0);
+  hud.update(game, controls.yaw, view, autoFire.onEnemy, playing ? dt : 0);
   requestAnimationFrame(frame);
 }
 

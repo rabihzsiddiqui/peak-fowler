@@ -307,13 +307,15 @@ function switchForm(game: Game, p: Player, cmd: Command): void {
   game.events.push({ type: 'form', by: p.id });
 }
 
+/** The spell that comes after or before the one in use, among those a player carries. It is the same one if there is no other. */
+export function spellAfter(p: Player, step: number): SpellId {
+  const carried = SPELL_ORDER.filter((w) => carries(p, w));
+  const at = carried.indexOf(p.spell) + Math.sign(step);
+  return carried[(at + carried.length) % carried.length] ?? p.spell;
+}
+
 function switchSpell(game: Game, p: Player, cmd: Command): void {
-  let wanted = cmd.select;
-  if (cmd.cycle) {
-    const carried = SPELL_ORDER.filter((w) => carries(p, w));
-    const at = carried.indexOf(p.spell) + Math.sign(cmd.cycle);
-    wanted = carried[(at + carried.length) % carried.length] ?? null;
-  }
+  const wanted = cmd.cycle ? spellAfter(p, cmd.cycle) : cmd.select;
   if (!wanted || wanted === p.spell || !carries(p, wanted)) return;
   equip(game, p, wanted);
 }
@@ -622,7 +624,8 @@ function stepPickups(game: Game): void {
     }
     const isNew = !carries(taker, pickup.kind);
     taker.ammo[pickup.kind] = SPELLS[pickup.kind].ammo;
-    if (isNew) equip(game, taker, pickup.kind);
+    // A new spell goes straight into the hand, unless that would throw away a charge.
+    if (isNew && !taker.charge) equip(game, taker, pickup.kind);
   }
 }
 

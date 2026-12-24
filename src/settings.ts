@@ -32,8 +32,8 @@ export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
 export interface Settings {
   sensitivity: number;
   aimHelp: boolean;
-  /** Whether spells cast themselves on phones while the crosshair is on someone. */
-  autoFire: boolean;
+  /** Auto fire: whether spells cast themselves on touchscreens while the crosshair is on someone. */
+  autoCast: boolean;
   /** Whether to load everything a match can show before it starts, so that nothing holds up the game later. */
   optimize: boolean;
   /** Volumes, from 0 to 1. */
@@ -48,7 +48,7 @@ export interface Settings {
   graphics: Graphics;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoFire: false, optimize: false, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
 
 /** `phone` starts with slightly lighter graphics. */
 export function loadSettings(phone: boolean): Settings {
@@ -57,7 +57,8 @@ export function loadSettings(phone: boolean): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     if (saved.sensitivity >= 0.3 && saved.sensitivity <= 2.5) settings.sensitivity = saved.sensitivity;
-    for (const key of ['aimHelp', 'autoFire', 'optimize'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+    // Older saves have an "autoFire" from when it was off at first, which most players never chose. It is left behind.
+    for (const key of ['aimHelp', 'autoCast', 'optimize'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
     // Older saves only had sound on or off.
     if (saved.sound === false) settings.music = settings.effects = 0;
     for (const key of ['music', 'effects'] as const) if (typeof saved[key] === 'number' && saved[key] >= 0 && saved[key] <= 1) settings[key] = saved[key];

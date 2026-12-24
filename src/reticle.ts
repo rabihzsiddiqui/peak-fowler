@@ -35,6 +35,8 @@ interface Shape {
 
 /** How far away Ember lands at each of its lines, in metres, when aiming level. */
 const EMBER_RANGES = [14, 17, 20] as const;
+/** How far Bolt's lines move in once auto fire has someone in the crosshair, in pixels. */
+const CLOSER = 5;
 const HALF = 42; // points along each half of the ring. Three of these steps lead from one corner of the triangle to the next
 const { lerp } = THREE.MathUtils;
 
@@ -204,16 +206,19 @@ export class Reticle {
     }
   }
 
-  /** `beast` is how far you have turned into your animal, from 0 to 1. */
-  update(p: Player, mines: Mine[], hit: boolean, focal: number, beast: number, dt: number): void {
+  /** `beast` is how far you have turned into your animal, from 0 to 1, and `onEnemy` whether auto fire has someone in its sight. */
+  update(p: Player, mines: Mine[], hit: boolean, focal: number, beast: number, onEnemy: boolean, dt: number): void {
     this.time += dt;
     const heavy = p.hunter === 'tusk';
     const goal = shapeOf(p, focal);
+    // Bolt's lines close in on them. Ember's stay put, since they mark distances.
+    if (onEnemy && p.spell === 'bolt') for (const line of goal.line) line.distance -= CLOSER;
     approach(goal, beastShape(p), beast);
     const shape = (this.shape ??= goal);
     approach(shape, goal, 1 - Math.exp(-dt * 13));
 
     this.root.classList.toggle('hit', hit);
+    this.root.classList.toggle('on-enemy', onEnemy);
     this.root.classList.toggle('over', atPeak(p) && beast < 0.5);
     this.root.classList.toggle('beast', beast > 0.5);
     // The bird flies in the middle of the screen, so her crosshair moves up to where it doesn't cover her.

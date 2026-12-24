@@ -89,6 +89,20 @@ describe('auto fire', () => {
   });
 });
 
+describe('the crosshair with auto fire', () => {
+  it('knows when it is on someone, also between two casts, but not as an animal', () => {
+    const game = duel(), auto = new AutoFire();
+    const at = (aim: Partial<Command>) => {
+      hold(game, false, TICK, aim, undefined, auto);
+      return auto.onEnemy;
+    };
+    expect(Array.from({ length: 20 }, () => at({}))).toEqual(Array(20).fill(true));
+    expect(at({ yaw: 0.5 })).toBe(false);
+    at({ form: true });
+    expect(at({})).toBe(false);
+  });
+});
+
 describe('holding the spell button with auto fire', () => {
   it('waits for the gold charge as Kestrel, casts by itself and starts again', () => {
     const casts = hold(duel(), true, 3.2);

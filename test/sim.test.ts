@@ -404,6 +404,23 @@ describe('matches', () => {
     expect(timed.match!.over).toBe(true);
   });
 
+  it.each([['kestrel', 'bolt', 'ray'], ['tusk', 'ember', 'bolt']] as const)('keeps the charge of %s when walking over a new spell', (hunter, own, found) => {
+    const game = createGame({ ...testRoom, pickups: [] }, hunter), p = game.players[0]!;
+    const hold = { ...IDLE, charge: true };
+    for (let i = 0; i < 40; i++) stepGame(game, [hold]);
+    const before = p.charge;
+    expect(before).toBeGreaterThan(0.5);
+    game.pickups.push({ kind: found, pos: { ...p.pos }, respawn: 0 });
+    stepGame(game, [hold]);
+    expect(p.ammo[found]).toBe(SPELLS[found].ammo);
+    expect(p.spell).toBe(own);
+    expect(p.charge).toBeGreaterThan(before);
+    stepGame(game, [IDLE]);
+    expect(game.events.find((e) => e.type === 'fire')).toMatchObject({ spell: own });
+    for (let i = 0; i < 60; i++) stepGame(game, [IDLE]);
+    expect(p.spell).toBe(own);
+  });
+
   it('heals with a health pickup, but not at full health', () => {
     const game = duel();
     const a = game.players[0]!;
