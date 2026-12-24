@@ -35,8 +35,8 @@ interface Gesture {
   /** Draws the glow this much further from the eye, so its flat picture never cuts through the hand. */
   behind: number;
   /**
-   * How casting throws the hand at full strength: metres back along the forearm, metres straight towards the eye, how far
-   * the forearm and the wrist flick up, and how the fingers open.
+   * How casting throws the hand at full strength: metres back along the forearm, or forward if below zero, metres straight
+   * towards the eye, how far the forearm and the wrist flick up, and how the fingers open.
    */
   cast: { slide: number; back: number; lift: number; flick: number; open: number };
 }
@@ -55,7 +55,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     focus: [-0.032, -0.028, -0.073],
     glow: 0.034,
     behind: 0.1,
-    cast: { slide: 0.032, back: 0, lift: 0, flick: 0.03, open: 0.5 },
+    cast: { slide: -0.085, back: 0, lift: 0, flick: 0.14, open: 0.5 },
   },
   // The palm turns up and cups a flame.
   ember: {
@@ -112,7 +112,7 @@ const HEAVY: Gesture = {
   focus: [-0.03, -0.047, -0.07],
   glow: 0.034,
   behind: 0.1,
-  cast: { slide: 0.035, back: 0, lift: 0, flick: 0.03, open: 0.45 },
+  cast: { slide: -0.095, back: 0, lift: 0, flick: 0.1, open: 0.45 },
 };
 
 /** The same at full charge: the hand comes up and opens. */
@@ -172,6 +172,8 @@ const SPRINGS: Record<SpellId, { speed: number; damping: number }> = {
  * relax, slowly. Moving them with every shot looks like squeezing.
  */
 const BRACED = 0.7;
+/** The share of a cast's push that the arm holds meanwhile, so it stays stretched out and each shot adds only a little. */
+const REACHING = 0.3;
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -362,7 +364,7 @@ export class CastingArm {
     );
     const strain = this.swell * 0.014;
     this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03, 0);
-    this.group.position.addScaledVector(this.along.set(0, 0, 1).applyEuler(this.group.rotation), jolt * cast.slide);
+    this.group.position.addScaledVector(this.along.set(0, 0, 1).applyEuler(this.group.rotation), (jolt + this.firm * REACHING) * cast.slide);
     this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05;
     this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist, pose.wrist[1], 0);
 

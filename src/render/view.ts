@@ -13,6 +13,7 @@ import type { DebugCamera } from './debugCamera';
 import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
 import type { Figure } from './figure';
+import { Eruptions } from './eruption';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
@@ -56,6 +57,9 @@ const STARDUST: Spray = { color: 0xffffff, spread: 0.3, speed: 6.5, life: 1.2, s
 const ASH: Spray = { color: 0xffffff, spread: 0.34, speed: 0.8, life: 1.1, size: 0.12, weight: -2.6 };
 /** One big light that is gone in a moment. */
 const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5, weight: 0 };
+
+/** How far a blast shakes the view, as a multiple of its size, and by how much: metres, radians and how fast it settles. */
+const QUAKE = { reach: 3.2, shift: 0.035, tilt: 0.022, fade: 6 };
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
@@ -108,6 +112,7 @@ export class View {
   private reflections = new Map<Theme, THREE.Texture>();
   private scenery!: Scenery;
   private blooms!: Blooms;
+  private eruptions!: Eruptions;
   private downfalls!: Downfalls;
   private rays: Beam[] = [];
   private puffs: { mesh: Glow; age: number }[] = [];
@@ -129,6 +134,8 @@ export class View {
   private stride = 0;
   private lastPos = vec();
   private time = 0;
+  private quake = 0; // how hard the ground shakes, from 0 to 1
+  private still = matchMedia('(prefers-reduced-motion: reduce)');
   private scale = 0;
   private frameTime = 1 / 60;
   private sinceScale = 0;
@@ -282,6 +289,8 @@ export class View {
     });
     this.blooms = new Blooms(game.players.map(skinOf));
     add(this.blooms.group);
+    this.eruptions = new Eruptions(game.room.solids);
+    add(this.eruptions.group);
     this.downfalls = new Downfalls();
     add(this.downfalls.group);
     this.rays = Array.from({ length: RAY_POOL }, () => new Beam());
@@ -386,10 +395,12 @@ export class View {
         this.sparks.spray(1, e.pos, { ...FLASH, color: light.getHex(), size: 3.2 });
         this.sparks.spray(16, e.pos, { ...STARDUST, color: light.getHex() });
         this.sparks.spray(14, e.pos, { ...STARDUST, color: deep.getHex(), size: 0.2 });
-      } else if (e.type === 'blast') this.puff(e.pos, e.radius / 0.24, SPELL_COLOURS.ember);
-      if (e.type === 'blast' && e.burning) {
-        this.sparks.spray(70, e.pos, FIREBALL);
-        this.sparks.spray(1, e.pos, { ...FLASH, color: FIRE, size: 7 });
+      } else if (e.type === 'blast') {
+        this.eruptions.burst(e.pos, e.radius, e.burning);
+        this.sparks.spray(1, e.pos, { ...FLASH, color: FIRE, size: e.radius * 2.6 });
+        if (e.burning) this.sparks.spray(50, e.pos, FIREBALL);
+        const away = new THREE.Vector3().copy(e.pos).distanceTo(this.camera.position) / (e.radius * QUAKE.reach);
+        this.quake = Math.max(this.quake, Math.max(0, 1 - away) * (e.burning ? 1 : 0.7));
       }
       // From outside, a flash tells everyone that Tusk's fire is ready.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
@@ -483,6 +494,7 @@ export class View {
     const you = game.players[0]!;
     this.frame++;
     this.placeCamera(game, at[0]!, yaw, pitch, step);
+    if (playing && !this.still.matches) this.shake(step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
@@ -498,6 +510,7 @@ export class View {
     });
     for (const pad of this.pads) pad.children[1]!.rotation.y = -this.time * 5;
     this.blooms.update(step, game.mines, MINE.fuse);
+    this.eruptions.update(step);
     this.downfalls.update(step);
     for (const avatar of this.avatars) avatar.lobbed += step;
     if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
@@ -528,6 +541,16 @@ export class View {
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
+  }
+
+  /** Rocks the view after a blast close by. It only tilts and shifts, so the middle of the screen stays exactly on your aim. */
+  private shake(dt: number): void {
+    this.quake *= Math.exp(-dt * QUAKE.fade);
+    if (this.quake < 0.01) return;
+    const { camera, time } = this, amount = this.quake ** 1.5;
+    camera.position.add(new THREE.Vector3(Math.sin(time * 71), Math.sin(time * 83 + 2), 0).multiplyScalar(amount * QUAKE.shift).applyQuaternion(camera.quaternion));
+    camera.rotateZ(Math.sin(time * 57) * amount * QUAKE.tilt);
+    camera.updateMatrixWorld();
   }
 
   /** Has your hunter arrive in the menu by changing out of their animal form. */
