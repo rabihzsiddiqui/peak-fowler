@@ -1,6 +1,6 @@
 // Turns a daytime HDRI into the moonlit sky that the game's metal, gems and wet stone reflect.
 //   node tools/bake-night.mjs path/to/sky.exr
-// The source is "Kloofendal 48d Partly Cloudy" from Poly Haven (CC0), as packed at 512x256 in @pmndrs/assets (hdri/sky).
+// The source is hdri/sky.exr.js in the npm package @pmndrs/assets, which packs HDRIs from Poly Haven at 512x256 (CC0).
 // Film makers shoot night scenes by day in the same way: darker, bluer, and with the sun standing in for the moon.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
