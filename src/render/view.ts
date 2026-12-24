@@ -8,7 +8,7 @@ import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
 import { Blooms } from './bloom';
-import { advance, newChange, animalShows, hunterShows, type Change } from './change';
+import { advance, animalShows, ease, hunterShows, newChange, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
@@ -33,7 +33,8 @@ const SHOT_POOL = 48;
 const RAY_POOL = 4;
 const PUFF_POOL = 24;
 const PUFF_TIME = 0.24;
-const FORM_SWITCH_TIME = 0.26;
+/** The way between your eyes and the place behind your animal: seconds out and back, and how much wider the view gets on the way, in degrees. */
+const FLIGHT = { out: 0.42, back: 0.34, wide: 17 };
 const FORM_CAMERA_DISTANCE = 4.2;
 const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
 const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its true path
@@ -130,6 +131,7 @@ export class View {
   private frustum = new THREE.Frustum();
   private frame = 0;
   private outside = false; // whether your own hunter is in view
+  private fov = VERTICAL_FOV;
   private formBlend = 0; // 0 in first person, 1 behind the animal form
   private stride = 0;
   private lastPos = vec();
@@ -349,13 +351,23 @@ export class View {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = this.armCamera.aspect = width / height;
     // Upright phones would otherwise see a very narrow slice of the arena.
-    this.camera.fov = this.posing ? PORTRAIT_FOV : width < height ? 85 : VERTICAL_FOV;
+    this.fov = this.camera.fov = this.posing ? PORTRAIT_FOV : width < height ? 85 : VERTICAL_FOV;
     // The menu covers the left side, or the bottom of an upright screen.
     if (!this.posing) this.camera.clearViewOffset();
     else if (width < height) this.camera.setViewOffset(width, height, 0, height * 0.2, width, height);
     else this.camera.setViewOffset(width, height, -width * 0.2, 0, width, height);
     this.camera.updateProjectionMatrix();
     this.armCamera.updateProjectionMatrix();
+  }
+
+  /** How far your view has gone over to your animal, from 0 to 1. The HUD changes with it. */
+  get beast(): number {
+    return ease(this.avatars[0]?.change.amount ?? 0, 0.1, 0.6);
+  }
+
+  /** From 0 to 1, how much your view is passing through your eyes, on its way out or back in. */
+  get passing(): number {
+    return this.outside ? 0 : Math.sin(Math.PI * Math.min(1, this.formBlend * 1.6) ** 0.45);
   }
 
   /** Turns a slope away from the aim into pixels on the screen. */
@@ -578,11 +590,15 @@ export class View {
   private placeCamera(game: Game, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const p = game.players[0]!;
     // Changing back, the camera waits until the hunter has taken shape before it returns to their eyes.
-    const outside = p.inForm || p.health <= 0 || this.avatars[0]!.change.amount > 0.4;
-    const change = dt / FORM_SWITCH_TIME;
-    this.formBlend = Math.min(1, Math.max(0, this.formBlend + (outside ? change : -change)));
-
-    const pulled = this.formBlend * this.formBlend * (3 - 2 * this.formBlend);
+    const outside = p.inForm || p.health <= 0 || this.avatars[0]!.change.amount > 0.46;
+    this.formBlend = THREE.MathUtils.clamp(this.formBlend + (outside ? dt / FLIGHT.out : -dt / FLIGHT.back), 0, 1);
+    // It bursts out of your eyes and settles behind the animal, then falls back into them faster and faster.
+    const pulled = 1 - (1 - this.formBlend) ** 2.4;
+    const wider = this.still.matches || this.posing ? 0 : FLIGHT.wide * Math.sin(Math.PI * Math.sqrt(this.formBlend));
+    if (Math.abs(this.camera.fov - this.fov - wider) > 0.01) {
+      this.camera.fov = this.fov + wider;
+      this.camera.updateProjectionMatrix();
+    }
 
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
     this.camera.position.set(pos.x, pos.y + EYE_HEIGHT, pos.z);
