@@ -3,6 +3,7 @@ import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Body } from './body';
 import { openHand, type Motion } from './figure';
+import { type Force, throwBody, throwEnd } from './flick';
 import { type Footing, type Gait, Steps } from './gait';
 import { turn, type ArmPose } from './limbs';
 import { kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
@@ -74,6 +75,10 @@ export class Fighter {
   private strike = 0;
   private sinceCast = 9;
   private power = 1;
+  /** A charged Bolt is thrown with the whole body: how hard, how far the hips lunge after it and how far it throws the arm up. */
+  private force: Force = 'quick';
+  private lunge = 0;
+  private kick = 0;
   /** Seconds since Ember was thrown, and how far the arm was drawn back at the time. */
   private thrown = Infinity;
   private from = 0;
@@ -104,20 +109,23 @@ export class Fighter {
   }
 
   /** The spell leaves the hand. */
-  cast(spell: SpellId, charge: number): void {
+  cast(spell: SpellId, charge: number, force: Force = 'quick'): void {
     this.hold = 0.9;
     this.raised = Math.max(this.raised, 0.45);
     this.sinceCast = 0;
-    if (spell === 'ember') {
-      this.thrown = 0;
-      this.from = this.drawn;
-    }
+    this.force = force;
+    this.from = this.drawn;
+    if (spell === 'ember') this.thrown = 0;
     this.power = spell === 'bolt' ? lerp(0.6, 1, charge) : 1;
   }
 
   /** How much of Ember's flame is in the hand, from 0 to 1. A new one grows after every throw. */
   get held(): number {
     return this.thrown < LOB.release ? 1 : Math.max(0, kindle(lobKindled(this.thrown)).flame);
+  }
+  /** Whether they are throwing a charged Bolt. */
+  get throwing(): boolean {
+    return this.force !== 'quick' && this.sinceCast < throwEnd(this.force);
   }
   /** How far the wrist is flicked down by a throw, in radians. */
   get flick(): number {
@@ -138,7 +146,11 @@ export class Fighter {
     this.hold = p.charge > 0 ? 0.5 : this.hold - dt;
     this.raised += ((this.hold > 0 ? 1 : 0) - this.raised) * near(this.hold > 0 ? 24 : 5);
     const striking = this.sinceCast < 0.09;
-    this.strike += ((striking ? this.power : 0) - this.strike) * near(striking ? 32 : style.casts[p.spell].recover);
+    const thrown = p.spell === 'bolt' && this.force !== 'quick' && this.throwing ? throwBody(this.force, this.sinceCast) : undefined;
+    if (thrown) this.strike += (thrown.strike - this.strike) * near(90);
+    else this.strike += ((striking ? this.power : 0) - this.strike) * near(striking ? 32 : style.casts[p.spell].recover);
+    this.lunge += ((thrown?.lunge ?? 0) - this.lunge) * near(thrown ? 60 : 14);
+    this.kick += ((thrown?.kick ?? 0) - this.kick) * near(thrown ? 60 : 14);
     const draw = openHand(p.charge);
     this.drawn += (draw - this.drawn) * near(draw > this.drawn ? 30 : 22);
 
@@ -178,13 +190,17 @@ export class Fighter {
     // ---- The pose from the hips up ----
     const spell = style.casts[p.spell];
     this.guard = this.guard ? mix(this.guard, spell.idle, near(10)) : spell.idle;
-    let casting = mix(mix(spell.ready, spell.charge, this.drawn), spell.strike, this.strike);
+    let casting = mix(mix(spell.ready, spell.charge, thrown ? this.from * thrown.coil : this.drawn), spell.strike, this.strike);
     if (p.spell === 'ember' && this.thrown < LOB.back) {
       // The body turns into the throw while the hand goes round: forwards and up, over with a flick, down and back.
       casting = mix(mix(spell.ready, spell.charge, this.from * lobDrawn(this.thrown)), spell.strike, lobPush(this.thrown));
       const { swing, elbow } = lobArm(this.thrown), from = mix(spell.ready, spell.charge, this.from * lobDrawn(this.thrown)).right;
       casting.right = [from[0] + swing, from[1], from[2], from[3] + elbow];
     }
+    // A charged Bolt pulls the body after the hand, and then its force throws the arm up and the shoulders back.
+    const { lunge, kick } = this, [swing, splay, twist, elbow] = casting.right, [hipTurn, chestTurn, bend, low] = casting.body;
+    casting.right = [swing + kick * 0.42, splay + kick * 0.06, twist, elbow + kick * 0.55];
+    casting.body = [hipTurn + lunge * 0.1, chestTurn + lunge * 0.14 - kick * 0.22, bend + lunge * 0.1 - kick * 0.16, low + lunge * 0.025];
     // The free arm balances a cast made standing. On the run it swings with the legs instead, cast or no cast.
     casting.left = mix(casting, style.sprint, moving).left;
     const { right, left, body } = mix(mix(this.guard, style.sprint, sprint), casting, raised);
@@ -209,7 +225,7 @@ export class Fighter {
     const sink = lerp(body[3], runningSink(style) + 0.03 * aside, moving) + this.squash + breath * style.restless.bob * still;
     // The body is lowest over a foot on the ground, and highest in the air between steps.
     const bounce = -Math.cos((beat - middleOfStep) * 2) * style.run.bounce * running;
-    const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * still, -sink * (1 - air * 0.6) + bounce, lean * 0.12 * still));
+    const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * still, -sink * (1 - air * 0.6) + bounce, (lean * 0.12 - lunge * 0.1) * still));
     bone('pelvis').position.copy(middle);
     bone('pelvis').quaternion.copy(pelvis);
     const third = new THREE.Quaternion().slerp(pelvis.clone().invert().multiply(upper), 1 / 3);
