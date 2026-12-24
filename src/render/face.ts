@@ -39,13 +39,13 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.restore();
     };
     c.lineCap = c.lineJoin = 'round';
-    soft(0, 37.5, 9, '222 124 112 / 0.3', 1.2); // the tip of the nose
+    soft(0, 37.5, 9, '222 124 112 / 0.22', 1.2); // the tip of the nose
     soft(0, 84.5, 16, '222 140 126 / 0.22', 1.5); // the chin
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
       soft(44, 27, 24, '232 116 110 / 0.27', 1.2); // cheeks
-      soft(4.6, 43, 2.4, '140 66 62 / 0.75', 1.2); // nostrils
+      soft(4.6, 42.4, 1.6, '150 74 68 / 0.5', 1.4); // nostrils
       // Smoky blue on the lids, darkest at the outer corner.
       soft(39, -7, 11, '70 70 146 / 0.7', 2);
       soft(53, -7, 9, '26 26 86 / 0.85', 1.6);
@@ -69,10 +69,10 @@ function faceTexture(cloth?: number): THREE.Texture {
     // Lips.
     c.translate(0, -3.7);
     c.fillStyle = '#d4626a';
-    c.fill(new Path2D('M-16.5 61.6 Q-9 58.4 -3.4 56.9 Q0 58.6 3.4 56.9 Q9 58.4 16.5 61.6 Q0 64.4 -16.5 61.6 Z'));
+    c.fill(new Path2D('M-17 61.6 Q-9 59.6 -3.2 58 Q0 59.6 3.2 58 Q9 59.6 17 61.6 Q0 64.4 -17 61.6 Z'));
     c.fillStyle = '#ea8885';
-    c.fill(new Path2D('M-14.5 61.8 Q0 64.2 14.5 61.8 Q9.5 69 0 69.4 Q-9.5 69 -14.5 61.8 Z'));
-    soft(0, 66.5, 4, '255 224 220 / 0.55', 1.5);
+    c.fill(new Path2D('M-15 61.8 Q0 64.2 15 61.8 Q9 70.4 0 70.6 Q-9 70.4 -15 61.8 Z'));
+    soft(0, 67, 4, '255 224 220 / 0.55', 1.5);
     c.strokeStyle = 'rgb(132 34 52 / 0.85)';
     c.lineWidth = 0.8;
     c.stroke(new Path2D('M-17 60.7 Q-7 63 0 62 Q7 63 17 60.7'));
