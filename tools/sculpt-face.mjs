@@ -107,17 +107,27 @@ function relief(x, y) {
 const arc = (away, radius) => radius - Math.sqrt(radius ** 2 - Math.min(Math.abs(away), radius * 0.95) ** 2);
 const ball = (x, y) => EYE.front - arc(Math.abs(x) - EYE.x, EYE.wide) - arc(y - EYE.y, EYE.tall);
 
+/** The socket the eye sits in, at a place outside the lids: how much of it is felt there, and how far forward the lids are. */
+function socket(x, y) {
+  const { d, edge, top } = fromEye(x, y), near = Math.max(0, d);
+  // It is narrow towards the nose and the brow, and wide towards the cheek and the temple.
+  const across = (Math.abs(x) - edge[0]) / (near || 1), up = (y - edge[1]) / (near || 1);
+  const reach = (across < 0 ? 13 : 16) * across ** 2 + (up > 0 ? 14 : lerp(24, 14, smoothstep(edge[0], 36, 54))) * up ** 2;
+  return { near, top, share: 1 - smoothstep(near, 0, reach || 1), level: ball(...edge) };
+}
+
 /** How far forward her skin is, given the smooth base of the head at that place. */
 function skin(x, y, smooth) {
   const a = Math.abs(x), z = smooth + relief(x, y);
   if (a > 80 || y > 30 || y < -44) return z;
-  // The eye sits in a socket: the skin sinks from the bridge, the brow and the cheek to the lids.
-  const { d, edge, top } = fromEye(x, y), near = Math.max(0, d);
-  // It is narrow towards the nose and the brow, and wide towards the cheek and the temple.
-  const across = (a - edge[0]) / (near || 1), up = (y - edge[1]) / (near || 1);
-  const reach = (across < 0 ? 13 : 16) * across ** 2 + (up > 0 ? 14 : lerp(24, 14, smoothstep(edge[0], 36, 54))) * up ** 2;
+  // The skin sinks from the bridge, the brow and the cheek to the lids.
+  const { near, top, share, level } = socket(a, y);
+  let sunk = (level - z) * share;
+  // Away from the lids it is evened out, or a crease would run down from each corner of the eye.
+  const even = smoothstep(near, 1, 6);
+  if (even) sunk = lerp(sunk, [[-4, 0], [-2, 0], [2, 0], [4, 0], [0, -2.5], [0, 2.5]].reduce((sum, [i, j]) => { const s = socket(a + i, y + j); return sum + ((s.level - z) * s.share) / 6; }, 0), even);
   const lid = (top ? 0.9 * bump(near - 1.5, 3) - 0.6 * bump(near - 5.4, 1.8) : 0.4 * bump(near - 1, 2.2)) * smoothstep(a, 14, 27) * (1 - smoothstep(a, 48, 58));
-  return lerp(ball(...edge), z, smoothstep(near, 0, reach || 1)) + lid;
+  return z + sunk + lid;
 }
 
 export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
@@ -244,7 +254,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   for (const v of head.verts) {
     const x = v.p.x / MM, y = (v.p.y - eyeLevel) / MM;
     if (v.p.z > centre.z || Math.abs(y) > 34 || Math.abs(x) > 72) continue;
-    const share = 1 - smoothstep(fromEye(x, y).d, 9, 17);
+    const wide = lerp(7, 17, smoothstep(y, -8, 3)), share = 1 - smoothstep(fromEye(x, y).d, wide / 2, wide);
     if (share) v.n.lerp(new THREE.Vector3(surface(x - 0.7, y) - surface(x + 0.7, y), surface(x, y - 0.7) - surface(x, y + 0.7), -1.4).normalize(), share).normalize();
   }
   // The seam at the back of the head shares its direction of light.
