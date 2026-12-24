@@ -49,6 +49,8 @@ function tumbleFor(drift: { x: number; z: number }, space: Space): Change['tumbl
   return { x, z };
 }
 
+const backTime = (change: Change, hunter: HunterId) => (change.dive && hunter === 'kestrel' ? DIVE : BACK[hunter]);
+
 /** Moves a change along. Returns true at the moment the two swap. `drift` is their velocity in their own space. */
 export function advance(change: Change, hunter: HunterId, inForm: boolean, grounded: boolean, drift: { x: number; z: number }, space: Space, dt: number): boolean {
   const goal = inForm ? 1 : 0;
@@ -67,10 +69,13 @@ export function advance(change: Change, hunter: HunterId, inForm: boolean, groun
   }
   // Jumping just after pressing the button still counts as being in the air.
   if (!grounded && Math.abs(before - goal) > 0.7) change.air += (1 - change.air) * (1 - Math.exp(-dt * 20));
-  change.amount = inForm ? Math.min(1, before + dt / (change.leap && hunter === 'kestrel' ? LEAP : INTO[hunter])) : Math.max(0, before - dt / (change.dive && hunter === 'kestrel' ? DIVE : BACK[hunter]));
+  change.amount = inForm ? Math.min(1, before + dt / (change.leap && hunter === 'kestrel' ? LEAP : INTO[hunter])) : Math.max(0, before - dt / backTime(change, hunter));
   const middle = (HUNTER_UNTIL + ANIMAL_FROM) / 2;
   return before < middle !== change.amount < middle;
 }
+
+/** Seconds until someone turning back is wholly a hunter again. */
+export const untilHunter = (change: Change, hunter: HunterId) => change.amount * backTime(change, hunter);
 
 /** Where the middle of the body is during a change, and how it is turned. */
 export interface Path {

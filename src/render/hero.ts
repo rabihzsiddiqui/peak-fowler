@@ -84,6 +84,7 @@ for (const [s, side] of [['l', -1], ['r', 1]] as const) {
 export class Hero implements Figure {
   readonly group = new THREE.Group();
   readonly focus = new THREE.Object3D();
+  readonly eyes = new THREE.Object3D();
   private figure = new THREE.Group();
   private body = new Body(this.figure, bodyData);
   private outfit: Outfit;
@@ -112,7 +113,8 @@ export class Hero implements Figure {
     const { head } = this.body.size;
     const hair = buildHair(cloth);
     hair.position.set(0, head.eyes, (head.front + head.back) / 2);
-    this.body.anchor('head').add(hair);
+    this.eyes.position.set(0, head.eyes, head.front);
+    this.body.anchor('head').add(hair, this.eyes);
     // A head a little larger than life, as in an animated film.
     this.body.bones.get('head')!.scale.setScalar(HEAD);
 

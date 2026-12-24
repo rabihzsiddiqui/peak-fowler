@@ -195,6 +195,7 @@ function stripTexture(cloth: number, broad: boolean): THREE.Texture {
 export class Tusk implements Figure {
   readonly group = new THREE.Group();
   readonly focus = new THREE.Object3D();
+  readonly eyes = new THREE.Object3D();
   private figure = new THREE.Group();
   private body = new Body(this.figure, tuskData);
   private arms = [-1, 1].map((side) => new Arm(this.body, side));
@@ -219,6 +220,8 @@ export class Tusk implements Figure {
     this.ember = new Ember(jewel);
     this.body.anchor('spine_03').add(this.ember.group);
     this.addSkirt(skin.dye!, hips);
+    this.eyes.position.set(0, 1.7, -0.22);
+    this.body.anchor('head').add(this.eyes);
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic, this.flame.mesh);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember);
