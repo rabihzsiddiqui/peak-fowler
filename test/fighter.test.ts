@@ -36,11 +36,12 @@ const STYLE: Style = {
 function start() {
   const body = makeBody(), fighter = new Fighter(body, STYLE, 'kestrel');
   let time = 0, stride = 0;
-  const step = (spell: SpellId, charge = 0, speed = 0) => {
+  /** `rising` is how fast they go up in the air. Without it they are on the ground. */
+  const step = (spell: SpellId, charge = 0, speed = 0, rising?: number) => {
     time += 1 / 60;
-    stride += speed / 60;
-    const p = { spell, charge, grounded: true } as Player;
-    fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, 0, -speed), pitch: 0, change: newChange() } as Motion);
+    if (rising === undefined) stride += speed / 60;
+    const p = { spell, charge, grounded: rising === undefined } as Player;
+    fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, rising ?? 0, -speed), pitch: 0, change: newChange() } as Motion);
     const chest = new THREE.Quaternion(), ahead = (q: THREE.Quaternion) => new THREE.Vector3(1, 0, 0).applyQuaternion(q).z;
     for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03']) chest.multiply(body.bones.get(name)!.quaternion);
     // How much further ahead the left shoulder and hip are than the right ones.
@@ -87,6 +88,41 @@ describe('how hunters hold their arms', () => {
         last = right;
       }
       expect(last).toBeCloseTo(swing, 1);
+    }
+  });
+});
+
+describe('how hunters jump from a run', () => {
+  /** A run of some length, a jump of 0.72 s and the landing, one step at a time. */
+  const jump = (run: number, again = Infinity) => {
+    const step = start(), air = [], after = [];
+    for (let i = 0; i < run; i++) step('bolt', 0, 8);
+    for (let i = 0, up = 7.2; i < 43; i++, up -= 1 / 3) {
+      if (i === again) up = 6.8;
+      air.push(step('bolt', 0, 8, up));
+    }
+    for (let i = 0; i < 20; i++) after.push(step('bolt', 0, 8));
+    return { air, after };
+  };
+
+  it('leaps with the arms far apart, opposite to the legs', () => {
+    for (let run = 90; run < 120; run += 5) {
+      const { left, right, hips } = jump(run).air[14]!;
+      expect(Math.abs(left - right)).toBeGreaterThan(1.6);
+      // The hip on the side of the arm that is behind is ahead.
+      expect(Math.sign(hips)).toBe(Math.sign(right - left));
+    }
+  });
+
+  it('changes legs and arms with a second jump', () => {
+    const once = jump(90).air[36]!, twice = jump(90, 20).air[36]!;
+    expect(Math.sign(twice.left - twice.right)).toBe(-Math.sign(once.left - once.right));
+  });
+
+  it('lands without a jerk', () => {
+    for (let run = 90; run < 120; run += 5) {
+      const { air, after } = jump(run), seen = [...air.slice(-3), ...after];
+      for (const part of ['left', 'right', 'hips', 'shoulders'] as const) seen.slice(1).forEach((now, i) => expect(Math.abs(now[part] - seen[i]![part])).toBeLessThan(0.45));
     }
   });
 });

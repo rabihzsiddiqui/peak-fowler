@@ -113,6 +113,12 @@ export class Fighter {
   private aside = 0;
   private forwards = 1;
   private air = 0;
+  /** Which knee drives up in a jump: 1 is the right one. From a run, it is the one that was coming forwards. */
+  private drive = 1;
+  private lead = 1;
+  /** How far they are from rising to falling, from 0 to 1, and how fast they went up in the last frame. */
+  private falling = 0;
+  private rose = 0;
   private squash = 0;
   private landed = true;
 
@@ -157,6 +163,11 @@ export class Fighter {
       return hand;
     }
     return this.thrown < LOB.back ? { ...held, wrist: held.wrist + lobArm(this.thrown).wrist * this.raised } : held;
+  }
+
+  /** How far the right knee is ahead of the left one at some point in their steps, from -1 to 1. */
+  private stepAt(phase: number): number {
+    return Math.cos((phase + LEAD) * Math.PI * 2);
   }
 
   /** Poses everything but the arms, which are left in `arms`. */
@@ -204,13 +215,24 @@ export class Fighter {
     // Hips face the way they run. Going backwards or sideways they stay turned towards the fight.
     const heading = clamp(Math.atan2(-way.x * facingBack, -way.y * facingBack), -1.5, 1.5);
     this.face += (heading * this.moving - this.face) * near(11);
-    if (!p.grounded) this.landed = false;
-    else if (!this.landed) {
+    if (!p.grounded && this.landed) {
+      this.landed = false;
+      this.drive = this.lead = this.moving > 0.5 && this.stepAt(this.phase) < 0 ? -1 : 1;
+      this.falling = 0;
+    } else if (p.grounded && !this.landed) {
       this.landed = true;
       this.squash = 0.13;
+      // Out of a leap they run on from the leg that was ahead.
+      if (this.moving > 0.5) this.phase = this.drive > 0 ? 0.94 : 0.44;
     }
+    // A second jump in the air takes another step.
+    if (!p.grounded && drift.y > this.rose + 3 && this.air > 0.5 && this.moving > 0.5) this.drive *= -1;
+    this.rose = drift.y;
+    this.lead += (this.drive - this.lead) * near(16);
+    // On the ground they stay the way they came down.
+    if (!p.grounded) this.falling += (smoothstep(-drift.y, -3, 8) - this.falling) * near(20);
     this.squash *= Math.exp(-dt * 7);
-    this.air += ((p.grounded ? 0 : 1) - this.air) * near(16);
+    this.air += ((p.grounded ? 0 : 1) - this.air) * near(p.grounded ? 24 : 16);
     const { moving, face, air, raised } = this;
     const running = moving * (1 - air), still = 1 - moving;
 
@@ -222,7 +244,7 @@ export class Fighter {
     const blend = (value: (steps: Steps) => number) => shares.reduce((sum, [steps, share]) => sum + value(steps) * share, 0);
     // Only a run ahead swings both arms freely. Going sideways or backwards they stay ready to cast at the opponent.
     const free = ahead + aside * 0.35 + back * 0.15, sprint = moving * free, ready = 1 - sprint;
-    this.sprinting = sprint * (1 - air);
+    this.sprinting = sprint;
 
     // ---- The pose from the hips up ----
     const spell = style.casts[p.spell];
@@ -252,14 +274,16 @@ export class Fighter {
     const beat = this.phase * Math.PI * 2, middleOfStep = contact * Math.PI;
     // The knee is furthest ahead well before its foot lands. The arms and shoulders turn with it, not with the landing.
     // The hips turn to bring that leg forwards, and the chest turns the other way, to bring the opposite arm forwards.
-    const step = Math.cos(beat + LEAD * Math.PI * 2);
+    // In a leap they stay as far apart as they get, and come together again on the way down.
+    const { falling } = this;
+    const step = lerp(this.stepAt(this.phase), this.lead * lerp(1.2, 0.5, falling), air) * moving * forwards;
     const breath = Math.sin(time * style.restless.pace), shift = Math.sin(time * style.restless.pace * 0.45);
 
-    const lean = body[2] * (1 - moving * 0.25), into = style.run.lean * running * lerp(0.35, 1, forwards / 2 + 0.5);
+    const lean = body[2] * (1 - moving * 0.25), into = style.run.lean * moving * (1 - air * lerp(0.2, 0.7, falling)) * lerp(0.35, 1, forwards / 2 + 0.5);
     // Backing away they still lean towards the opponent, not away from them.
     const onward = Math.max(0, -way.y) * into;
-    const hips = lerp(body[0], face * 0.6, moving) + step * 0.2 * running * forwards;
-    const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * running * forwards * (1 - raised * 0.6);
+    const hips = lerp(body[0], face * 0.6, moving) + step * 0.2;
+    const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * (1 - raised * 0.6);
     const pelvis = turn(-lean * 0.35 - onward * 0.5, hips, -way.x * into * 0.35 + Math.cos(beat - middleOfStep) * style.run.roll * running + shift * 0.03 * still);
     const upper = turn(-lean - onward + breath * 0.012, chest, -way.x * into * 0.5 - Math.cos(beat - middleOfStep) * style.run.roll * 0.6 * running);
     const sink = lerp(body[3], runningSink(style) + 0.03 * aside, moving) + this.squash + breath * style.restless.bob * still;
@@ -280,7 +304,6 @@ export class Fighter {
 
     // ---- Legs ----
     const { feet, run } = style;
-    const falling = smoothstep(-drift.y, -3, 8);
     const hipBack = rest('thigh_r').z - rest('pelvis').z;
     for (const side of [-1, 1]) {
       const s = side > 0 ? 'r' : 'l';
@@ -297,21 +320,26 @@ export class Fighter {
       tilt = lerp(tilt, foot.tilt, moving);
 
       // In the air one knee drives up while the other leg trails, and both reach down to land.
-      const hop = new THREE.Vector3(side * feet.wide * 0.55, middle.y - lerp(side > 0 ? 0.42 : 0.6, side > 0 ? 0.68 : 0.76, falling), ankle.z + (side > 0 ? -0.2 : 0.3) * lerp(1, 0.6, falling));
-      at.lerp(hop, air);
-      tilt = lerp(tilt, side > 0 ? -0.35 : -0.7, air);
+      const first = 0.5 + (side * this.lead) / 2;
+      const hop = new THREE.Vector3(side * feet.wide * 0.55, middle.y - lerp(lerp(0.6, 0.42, first), lerp(0.76, 0.68, first), falling), ankle.z + lerp(0.3, -0.2, first) * lerp(1, 0.6, falling));
+      // Running, it is a leap: the legs split far apart along the way they go.
+      const split = lerp(-0.63, 0.42, first) * lerp(1, 0.5, falling) * (ahead + aside * 0.55 + back * 0.45) * forwards;
+      const leap = new THREE.Vector3(middle.x + beside.x + way.x * split, middle.y - lerp(lerp(0.48, 0.37, first), lerp(0.7, 0.72, first), falling), middle.z + hipBack + beside.z + way.y * split);
+      at.lerp(hop.lerp(leap, moving), air);
+      tilt = lerp(tilt, lerp(-0.7, -0.35, first), air);
       this.plant(s, at, toes, tilt, lerp(-side * feet.out * 0.8, 0, moving) + lerp(hips, toes, 0.5), pelvis, middle);
     }
 
     // ---- Arms ----
-    const pump = step * run.pump * running * forwards * free;
+    const pump = step * run.pump * free, leaping = air * sprint;
     for (const [i, [swing, splay, twist, elbow]] of [left, right].entries()) {
       const loose = i ? 1 - raised * 0.9 : 1;
       const arm = this.arms[i]!;
       arm.pose.swing = swing + (i ? -pump : pump) * loose + breath * 0.02;
-      arm.pose.splay = splay + breath * 0.015;
+      // In a leap the arms open, and spread out for balance on the way down.
+      arm.pose.splay = splay + breath * 0.015 + lerp(0.12, 0.5, falling) * leaping * loose;
       arm.pose.twist = twist;
-      arm.pose.elbow = elbow + (i ? -pump : pump) * 0.55 * loose;
+      arm.pose.elbow = elbow + ((i ? -pump : pump) * 0.55 - lerp(0.25, 0.55, falling) * leaping) * loose;
       // The casting arm points where they aim, however the chest is turned.
       arm.base.identity();
       if (i) arm.base.slerp(level.clone().multiply(turn(pitch)), lerp(raised, 1, ready * WATCH));
