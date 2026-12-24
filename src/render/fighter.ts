@@ -137,8 +137,6 @@ export class Fighter {
   /** Seconds since they jumped in the air, and how many times they have since they left the ground. */
   private jumped = Infinity;
   private jumps = 0;
-  /** How far the arms are in the beat of such a jump, from 0 to 1. */
-  beating = 0;
   private squash = 0;
   private landed = true;
 
@@ -260,7 +258,6 @@ export class Fighter {
     const jumping = this.jumped < AIR_JUMP_ENDS;
     // Landing early cuts it short.
     const [tuck, up, down, kickOff, arch] = (jumping ? follow(AIR_JUMP, this.jumped).map((part) => part * this.air) : [0, 0, 0, 0, 0]) as [number, number, number, number, number];
-    this.beating += (Math.max(up, down) - this.beating) * near(30);
     const { moving, face, air, raised } = this;
     const running = moving * (1 - air), still = 1 - moving;
 

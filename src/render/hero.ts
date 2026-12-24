@@ -41,8 +41,8 @@ const STYLE: Style = {
   run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },
   sprint: { right: [0.02, 0.16, -0.1, 1.4], left: [0.02, 0.16, -0.1, 1.4], body: [0, 0, 0.1, 0.05] },
-  // Her arms open wide and beat down like wings.
-  beat: { up: [0.1, 1.95, 0, 0.25], down: [-0.3, 0.42, 0, 0.12] },
+  // Mostly her legs: her arms are drawn in over her knees and swing down past her hips, close to her body.
+  beat: { up: [0.95, 0.16, 0.15, 1.25], down: [-0.4, 0.2, 0, 0.4] },
   casts: {
     // A quick flick of the palm. Charging, both hands gather the light by her shoulder.
     bolt: {
@@ -283,11 +283,10 @@ export class Hero implements Figure {
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      const { sprinting, pushing, beating } = this.fighter;
+      const { sprinting, pushing } = this.fighter;
       this.free[part] = lerp(lerp(HAND_POSES.guard[part], HAND_POSES.charged[part], pushing), HAND_POSES.run[part], sprinting);
-      this.free[part] = lerp(this.free[part], HAND_POSES.wing[part], beating);
       // Standing, the hand keeps the gesture of the spell it holds.
-      const resting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting), HAND_POSES.wing[part], beating);
+      const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));
     }
   }
