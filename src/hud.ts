@@ -10,6 +10,8 @@ interface Sight {
   focalLength: number;
   /** How far you have turned into your animal, from 0 to 1. */
   beast: number;
+  /** How much you are looking through your hunter's own eyes, from 0 to 1. */
+  within: number;
   /** How much the view is passing through your eyes, from 0 to 1. */
   passing: number;
   fps: number;
@@ -48,7 +50,7 @@ export class Hud {
     }
   }
 
-  update(game: Game, yaw: number, { focalLength, beast, passing, fps }: Sight, dt: number): void {
+  update(game: Game, yaw: number, { focalLength, beast, within, passing, fps }: Sight, dt: number): void {
     const p = game.players[0]!;
     this.hitFlash -= dt;
     this.hurtFlash -= dt;
@@ -56,6 +58,7 @@ export class Hud {
     this.life.update(Math.max(0, p.health) / MAX_HEALTH, beast, dt);
     $('health').classList.toggle('burning', !!p.burn);
     this.spells.update(p, beast > 0.5);
+    $('eyes').style.opacity = within.toFixed(2);
     $('sight').style.opacity = passing.toFixed(2);
     $('hurt').style.opacity = String(Math.max(0, this.hurtFlash) * 0.8);
 

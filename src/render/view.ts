@@ -141,7 +141,7 @@ export class View {
   private formBlend = 0; // 0 in first person, 1 behind the animal form
   private landing = FLIGHT.back; // seconds for the way back into your eyes
   private away = 0; // metres from your eyes to the view
-  private within = true; // whether the view is inside your hunter's head
+  private inside = true; // whether the view is inside your hunter's head
   private through = 0; // how much the view is passing through your eyes
   private lowered = 0; // how far the hand has sunk out of view, from 0 to 1
   private stride = 0;
@@ -376,6 +376,11 @@ export class View {
     return ease(this.avatars[0]?.change.amount ?? 0, 0.1, 0.6);
   }
 
+  /** From 0 to 1, how much you are looking through your hunter's own eyes. */
+  get within(): number {
+    return this.outside ? 0 : 1 - ease(this.away, 0.3, 2.4);
+  }
+
   /** From 0 to 1, how much your view is passing through your eyes, on its way out or back in. */
   get passing(): number {
     return this.outside ? 0 : this.through;
@@ -540,7 +545,7 @@ export class View {
     this.lastPos = at[0]!;
     this.arm.update(this.seenAs(you), this.stride, this.camera.aspect, step);
     // Back in your eyes, the hand comes up into view.
-    this.lowered = this.within ? this.lowered * Math.exp(-step * 13) : 1;
+    this.lowered = this.inside ? this.lowered * Math.exp(-step * 13) : 1;
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
     this.world.updateMatrixWorld();
@@ -561,7 +566,7 @@ export class View {
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
-    if (!this.outside && this.within && you.health > 0) {
+    if (!this.outside && this.inside && you.health > 0) {
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
@@ -635,7 +640,7 @@ export class View {
       this.camera.position.copy(eyes).addScaledVector(line, pulled).addScaledVector(behind.sub(eyes).sub(line), pulled ** 2);
     }
     this.away = this.camera.position.distanceTo(eyes);
-    this.within = this.formBlend < 0.5 && this.away < HEAD[p.hunter];
+    this.inside = this.formBlend < 0.5 && this.away < HEAD[p.hunter];
     const passing = this.formBlend > 0 && this.formBlend < 1 ? 1 - ease(this.away, 0.5, 2) : 0;
     this.through = Math.max(this.through * Math.exp(-dt * 12), Math.min(passing, this.through + dt * 18));
     this.camera.updateMatrixWorld();
@@ -654,7 +659,7 @@ export class View {
     // You see your own hunter for as long as the camera is outside their head. An animal has to be further from it, and a
     // wall close behind can stop the camera from ever getting that far.
     const own = p.id === 0 && !this.outside, clear = !own || this.camera.position.distanceTo(pos) > 1.2;
-    hunter.group.visible = shown && (!own || (alive ? !this.within : clear && this.away > 1.1)) && hunterShows(change);
+    hunter.group.visible = shown && (!own || (alive ? !this.inside : clear && this.away > 1.1)) && hunterShows(change);
     form.group.visible = shown && clear && animalShows(change);
     shield.visible = alive && p.shield > 0 && p.id !== 0;
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { gathered } from './render/figure';
 import { atPeak, magicColour, skinOf } from './render/palette';
 import { EMBER, MINE, RAM, type HunterId } from './sim/arsenal';
-import { TICK, type Mine, type Player } from './sim/game';
+import { jumpsLeft, TICK, type Mine, type Player } from './sim/game';
 import { n, svg } from './svg';
 
 /** One of the three floating lines, placed around the middle of the screen. Sizes are in pixels. */
@@ -93,10 +93,23 @@ const outline = (edges: (t: number) => [Point, Point]): Point[] =>
   Array.from({ length: HALF + 1 }, (_, i) => (i * 2 <= HALF ? edges((i * 2) / HALF)[0] : edges(2 - (i * 2) / HALF)[1]));
 
 /** The bird's spread wing, seen from behind. Both wings meet below her head. */
-const WING = outline((t) => {
+const wingAt = (t: number): [Point, Point] => {
   const y = 5 - 17 * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62) + 15 * t ** 2.4;
   return [[43 * t, y], [43 * t, y + 1 + 6.5 * Math.sin(Math.PI * Math.min(1, 0.18 + t * 0.82))]];
-});
+};
+const WING = outline(wingAt);
+/** Each wing is filled by three groups of feathers, one for every jump that is left. The outermost goes first. */
+const PLUMES = [[0.05, 0.36], [0.39, 0.68], [0.71, 1]] as const;
+const plumePath = ([from, to]: readonly [number, number]): string => {
+  const steps = Array.from({ length: 11 }, (_, i) => i / 10);
+  const top = steps.map((s): Point => wingAt(lerp(from, to, s))[0]);
+  // The lower edge hangs down as a rounded feather that points outwards.
+  const bottom = steps.map((s): Point => {
+    const [x, y] = wingAt(lerp(from, to, s))[1];
+    return [x + 3 * Math.sin(Math.PI * s), y + 5.5 * Math.sin(Math.PI * s ** 1.4) ** 0.8];
+  }).reverse();
+  return [1, -1].map((side) => `M${join([...top, ...bottom].map(([x, y]) => [x * side, y]))}Z`).join('');
+};
 /** One of the boar's tusks. It sweeps out from under the middle and curls up. */
 const TUSK = outline((t) => {
   const curve = new THREE.CubicBezierCurve(new THREE.Vector2(9, 22), new THREE.Vector2(33, 24), new THREE.Vector2(40, -3), new THREE.Vector2(23, -21));
@@ -148,6 +161,8 @@ function chipPath({ length, width, bend }: Line): string {
 
 /** The triangle jumps as Ray becomes ready. */
 const READY: Keyframe[] = [{ transform: 'scale(1.9)', strokeWidth: 4 }, { transform: 'scale(1)', strokeWidth: 2 }];
+/** A jump is used up: its feathers fall. */
+const SHED: Keyframe[] = [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(16px)' }];
 /** A seed, or the boar's charge, is ready again. */
 const BACK: Keyframe[] = [{ transform: 'scale(1.7)' }, { transform: 'scale(1)' }];
 const FADE: Keyframe[] = [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }];
@@ -175,6 +190,8 @@ export class Reticle {
   private lines: SVGPathElement[];
   private cores: SVGPathElement[];
   private charge: SVGPathElement;
+  private plumes: SVGPathElement[];
+  private jumps = 0;
   private rings: SVGPathElement[];
   private gems: SVGPathElement;
   private dot: SVGCircleElement;
@@ -187,6 +204,7 @@ export class Reticle {
     this.cores = this.lines.map(() => svg('path', 'core', svg('g', '', this.image)));
     this.rings = ['ring-edge', 'ring'].map((name) => svg('path', name, this.image, { pathLength: 1 }));
     this.charge = svg('path', 'charge', this.image);
+    this.plumes = PLUMES.map((part) => svg('path', 'plume', this.image, { d: plumePath(part) }));
     this.gems = svg('path', 'gems', this.image);
     this.dot = svg('circle', 'dot', this.image);
     this.blades = TAKEDOWN.map((angle) => svg('path', '', svg('g', 'takedown', this.image, { transform: `rotate(${angle})` })));
@@ -239,11 +257,26 @@ export class Reticle {
       core.setAttribute('d', outline);
       core.parentElement!.setAttribute('transform', `${place} translate(${n(line.length / -2)} 0) scale(${n(this.full[i]!)}) translate(${n(line.length / 2)} 0)`);
     });
+    this.showJumps(heavy || beast < 0.9 ? 0 : jumpsLeft(p), beast < 0.9);
     if (heavy) this.showCharge(p, shape.beast);
     else {
       this.charge.removeAttribute('d');
       this.showSeeds(mines.filter((mine) => mine.owner === p.id), beast);
     }
+  }
+
+  /** The bird's wings lose their outer feathers with every jump, and have them all back when she lands. */
+  private showJumps(left: number, hidden: boolean): void {
+    if (left === this.jumps) return;
+    this.plumes.forEach((plume, i) => {
+      const has = i < left;
+      if (has === i < this.jumps) return;
+      plume.style.opacity = has ? '1' : '0';
+      if (hidden || this.still.matches) return;
+      if (has) plume.animate(BACK, { duration: 240, delay: i * 40, easing: 'ease-out' });
+      else plume.animate(SHED, { duration: 300, easing: 'ease-in' });
+    });
+    this.jumps = left;
   }
 
   /** Every seed on the ground leaves an empty place, which fills again by the time it bursts. */

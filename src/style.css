@@ -558,6 +558,13 @@ body {
   box-shadow: inset 0 0 90px 20px #c2283a;
 }
 
+/* A soft edge around what you see through your hunter's own eyes, and not from behind their animal. */
+#eyes {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse farthest-corner, transparent 42%, rgb(5 6 15 / 0.28) 70%, rgb(5 6 15 / 0.74) 100%);
+}
+
 /* The edges of your sight close in as the view passes through your eyes, on the way to your animal and back. */
 #sight {
   position: absolute;
@@ -657,15 +664,22 @@ body {
   opacity: 0.45;
 }
 
-/* In an animal: the bird's seeds, and the boar's charge. */
+/* In an animal: the bird's seeds and jumps, and the boar's charge. */
 #crosshair .core,
 #crosshair .charge {
   fill: color-mix(in srgb, var(--spell) 75%, white);
   stroke: none;
 }
 
-#crosshair .core {
+#crosshair .core,
+#crosshair .plume {
   opacity: 0;
+}
+
+/* Paler than the seeds, so that jumps and bombs read apart. */
+#crosshair .plume {
+  fill: color-mix(in srgb, var(--spell) 14%, white);
+  stroke: none;
 }
 
 #crosshair .line.spent {

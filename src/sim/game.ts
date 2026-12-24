@@ -20,6 +20,9 @@ const GRAVITY = 20;
 const JUMP_SPEED = 7.2;
 const AIR_JUMP_SPEED = 6.8;
 const HUNTER_JUMPS = 2; // in a row, counting the one from the ground
+const jumpsOf = (p: Player) => (p.inForm ? HUNTERS[p.hunter].form.jumps : HUNTER_JUMPS);
+/** How many times a player could jump right now before landing again. */
+export const jumpsLeft = (p: Player) => (p.grounded || p.coyote > 0 ? jumpsOf(p) : Math.max(0, jumpsOf(p) - 1 - p.airJumps));
 const COYOTE_TIME = 0.1; // a jump still counts as a ground jump just after leaving a ledge
 const JUMP_BUFFER = 0.1; // a press just before landing still jumps
 
@@ -339,7 +342,7 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
   if (p.grounded) p.airJumps = 0;
 
   // Jumps are counted across a change of form, so changing in the air never gives any back.
-  const airJump = p.airJumps < (p.inForm ? form.jumps : HUNTER_JUMPS) - 1;
+  const airJump = p.airJumps < jumpsOf(p) - 1;
   if (p.jumpBuffer > 0 && (p.coyote > 0 || airJump)) {
     if (p.coyote > 0) {
       p.vel.y = JUMP_SPEED;
