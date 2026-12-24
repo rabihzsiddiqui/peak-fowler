@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { SpellId } from '../sim/arsenal';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Pickup } from '../sim/game';
-import { carved, glowSprite, GOLD, LEATHER, shaded, SPELL_COLOURS, STONE, surface } from './palette';
+import { Fixtures, GILT, rod } from './fixtures';
+import { carved, glowSprite, GOLD, LEATHER, shaded, SPELL_COLOURS, surface } from './palette';
 
 /** Ray's yellow, deep enough to stay yellow under the moon. */
 const SUN = 0xffc400;
@@ -50,54 +51,74 @@ function potion(): THREE.Object3D[] {
   ];
 }
 
-/** A pickup on a stone plinth. The first child spins and disappears when taken. */
+/** What floats over a stand until someone takes it. */
 export function buildPickup(kind: Pickup['kind']): THREE.Group {
-  const group = new THREE.Group();
   const item = new THREE.Group();
-  if (kind === 'health') {
-    item.add(...potion());
-  } else if (kind === 'ray') {
-    // A little sun, so that its outline is nothing like Bolt's crystal.
-    item.add(carved(new THREE.IcosahedronGeometry(0.14, 1), SUN, { glow: 0.75, roughness: 0.4 }));
-    // Its rays point out through the corners of a twenty-sided solid, so it looks the same from every side.
-    const corners = new THREE.IcosahedronGeometry(1, 0).attributes.position!, up = new THREE.Vector3(0, 1, 0);
-    const ways: THREE.Vector3[] = [];
-    for (let i = 0; i < corners.count; i++) {
-      const way = new THREE.Vector3().fromBufferAttribute(corners, i);
-      if (!ways.some((other) => other.distanceTo(way) < 0.01)) ways.push(way);
-    }
-    for (const way of ways) {
-      const ray = carved(new THREE.ConeGeometry(0.035, 0.2, 5).translate(0, 0.24, 0), SUN, { glow: 0.6, roughness: 0.4 });
-      ray.quaternion.setFromUnitVectors(up, way);
-      item.add(ray);
-    }
-  } else {
-    item.add(carved(new THREE.OctahedronGeometry(0.24, 0).scale(0.8, 1.35, 0.8), SPELL_COLOURS[kind as SpellId], { glow: 0.7, roughness: 0.2 }));
-  }
-  item.add(glowSprite(kind === 'health' ? 0xff4a55 : SPELL_COLOURS[kind as SpellId], 1.3, 0.45));
-  item.position.y = 0.62;
-  group.add(
-    item,
-    place(carved(new THREE.CylinderGeometry(0.42, 0.55, 0.12, 8), STONE), 0, 0.06, 0),
-    place(carved(new THREE.CylinderGeometry(0.44, 0.44, 0.03, 8), GOLD), 0, 0.13, 0),
-  );
-  return group;
+  item.add(...(kind === 'health' ? potion() : [{ ray: sun, bolt: crystal, ember: flame }[kind]()]));
+  item.add(glowSprite(pickupColour(kind), 1.3, 0.45));
+  return item;
 }
 
-/** A ring of stones with a spiral of wind that throws people into the air. */
-export function buildPad(): THREE.Group {
-  const group = new THREE.Group();
-  group.add(place(carved(new THREE.CylinderGeometry(0.95, 1.1, 0.08, 10), STONE), 0, 0.04, 0));
-  const wind = new THREE.Group();
-  for (let i = 0; i < 3; i++) {
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.75 - i * 0.17, 0.035, 5, 18, Math.PI * 1.5).rotateX(Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x8f9dff, transparent: true, opacity: 0.8 }),
-    );
-    ring.position.y = 0.16 + i * 0.28;
-    ring.rotation.y = i * 2;
-    wind.add(ring);
+export const pickupColour = (kind: Pickup['kind']) => (kind === 'health' ? 0xff4a55 : SPELL_COLOURS[kind]);
+
+/** A little sun, so that its outline is nothing like Bolt's crystal. */
+function sun(): THREE.Mesh {
+  const parts: THREE.BufferGeometry[] = [new THREE.IcosahedronGeometry(0.14, 1)];
+  // Its rays point out through the corners of a twenty-sided solid, so it looks the same from every side.
+  const corners = new THREE.IcosahedronGeometry(1, 0).attributes.position!, up = new THREE.Vector3(0, 1, 0);
+  const ways: THREE.Vector3[] = [];
+  for (let i = 0; i < corners.count; i++) {
+    const way = new THREE.Vector3().fromBufferAttribute(corners, i);
+    if (ways.some((other) => other.distanceTo(way) < 0.01)) continue;
+    ways.push(way);
+    parts.push(new THREE.ConeGeometry(0.035, 0.2, 5).translate(0, 0.24, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, way)).toNonIndexed());
   }
-  group.add(wind, place(glowSprite(0x6f7dff, 2.6, 0.35), 0, 0.4, 0));
-  return group;
+  return carved(mergeGeometries(parts), SUN, { glow: 0.65, roughness: 0.4 });
+}
+
+/** A six-sided crystal, with splinters of it hanging in the air around it. */
+function crystal(): THREE.Mesh {
+  const cut = (radius: number, half: number, point: number) =>
+    new THREE.LatheGeometry([[0, -half - point], [radius * 0.8, -half], [radius, half * 0.7], [radius * 0.62, half + point * 0.45], [0, half + point]].map(([x, y]) => new THREE.Vector2(x, y)), 6);
+  const parts = [cut(0.12, 0.13, 0.17)];
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2, size = 0.75 + (i % 3) * 0.25;
+    parts.push(cut(0.03 * size, 0.045 * size, 0.055 * size).rotateX(0.35).rotateY(-angle + Math.PI / 2).translate(Math.cos(angle) * 0.225, (i % 2 ? 0.09 : -0.08) + i * 0.012, Math.sin(angle) * 0.225));
+  }
+  const set = new Fixtures();
+  // The heart is deeper than its splinters, so it stays blue under any light.
+  parts.forEach((part, i) => set.add(part, { color: i ? 0x6fb4ff : 0x2f80ff, rough: 0.12, metal: 0.1, glow: i ? 0.7 : 0.65 }, { crease: 0.1 }));
+  return set.build();
+}
+
+/** A fire that never goes out: tongues of flame that wind up around each other from a few black coals. */
+function flame(): THREE.Mesh {
+  const set = new Fixtures();
+  /** Tongues in a ring that lean out, wind round and close again at the tip. */
+  const ring = (count: number, start: number, wide: number, tall: number, thick: number, color: number, glow: number) => {
+    for (let i = 0; i < count; i++) {
+      const angle = start + (i / count) * Math.PI * 2, high = tall * (i % 2 ? 0.78 : 1);
+      const at = (turn: number, out: number, up: number) => [Math.sin(angle + turn) * out, -0.2 + up * high, Math.cos(angle + turn) * out] as const;
+      const tongue = rod([at(0, wide * 0.5, 0), at(0.35, wide, 0.25), at(0.9, wide * 0.8, 0.6), at(1.7, wide * 0.55, 1)], thick, 0.002, 4, 7);
+      set.add(tongue, { color, rough: 0.6, metal: 0, glow }, { crease: 0.4 });
+    }
+  };
+  ring(6, 0, 0.15, 0.42, 0.075, 0xff4a0e, 0.8);
+  ring(4, 0.5, 0.075, 0.56, 0.08, 0xff9a24, 1);
+  for (let i = 0; i < 5; i++) {
+    const angle = i * 1.257 + 0.3;
+    set.add(new THREE.IcosahedronGeometry(0.07, 0).scale(1, 0.75, 1).rotateX(i).translate(Math.sin(angle) * 0.12, -0.21, Math.cos(angle) * 0.12), { color: 0x2c1c1a, rough: 0.8, metal: 0 }, { crease: 0.1 });
+  }
+  return set.build();
+}
+
+/** A ward to practise on: a wine-red stone in a globe of gold rings, as big as what a spell can hit. */
+export function buildTarget(radius: number): THREE.Mesh {
+  const set = new Fixtures();
+  set.add(new THREE.IcosahedronGeometry(radius * 0.74, 1), { color: 0x8a1a38, rough: 0.25, metal: 0.1, glow: 0.5 }, { crease: 0.1 });
+  for (const [x, z] of [[Math.PI / 2, 0], [0.5, 0.6], [-0.5, -0.9]] as const) {
+    set.add(new THREE.TorusGeometry(radius * 0.95, radius * 0.055, 5, 28).rotateX(x).rotateZ(z), GILT);
+  }
+  for (const y of [1, -1]) set.add(new THREE.OctahedronGeometry(radius * 0.16, 0).scale(0.7, 1.5, 0.7).translate(0, y * radius, 0), GILT);
+  return set.build();
 }

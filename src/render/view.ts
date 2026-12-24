@@ -18,13 +18,14 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { carved, glowSprite, GOLD, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
+import { glowSprite, GOLD, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
 import { RELEASE } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
 import { growTogether } from './morph';
-import { buildPad, buildPickup } from './props';
+import { buildPickup, buildTarget } from './props';
 import { buildScenery, type Scenery } from './scenery';
+import { buildStands, type Stands } from './stands';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { Tusk } from './tusk';
@@ -108,7 +109,7 @@ export class View {
   private avatars: Avatar[] = [];
   private targets: THREE.Mesh[] = [];
   private pickups: THREE.Group[] = [];
-  private pads: THREE.Group[] = [];
+  private stands!: Stands;
   private shots: ShotLook[] = [];
   /** The sun or the moon, for the world and for your own arm. Only the first casts shadows. */
   private sunlight: THREE.DirectionalLight[] = [];
@@ -281,8 +282,7 @@ export class View {
       return { hunter, form, shield, stride: 0, lobbed: Infinity, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
-      const mesh = add(carved(new THREE.IcosahedronGeometry(TARGET_RADIUS, 1), 0x7d1f35, { glow: 0.25 }));
-      mesh.add(carved(new THREE.TorusGeometry(TARGET_RADIUS * 1.02, 0.05, 5, 16).rotateX(Math.PI / 2), GOLD, { metalness: 0.6 }));
+      const mesh = add(buildTarget(TARGET_RADIUS));
       mesh.position.copy(target.pos);
       return mesh;
     });
@@ -291,7 +291,8 @@ export class View {
       return add(object);
     };
     this.pickups = game.pickups.map((p) => at(buildPickup(p.kind), p.pos));
-    this.pads = game.room.pads.map((p) => at(buildPad(), p.pos));
+    this.stands = buildStands(game.room.theme, game.pickups, game.room.pads);
+    add(this.stands.group);
 
     const ball = new THREE.SphereGeometry(0.06, 20, 14);
     const puff = new THREE.SphereGeometry(0.16, 28, 18);
@@ -531,12 +532,13 @@ export class View {
       this.targets[i]!.rotation.y += step * 0.6;
     });
     game.pickups.forEach((pickup, i) => {
-      const item = this.pickups[i]!.children[0]!;
+      const item = this.pickups[i]!;
       item.visible = pickup.respawn <= 0;
+      this.stands.light(i, item.visible);
       item.rotation.y = this.time * 2;
-      item.position.y = 0.62 + Math.sin(this.time * 2.5 + i) * 0.05;
+      item.position.y = pickup.pos.y + 0.62 + Math.sin(this.time * 2.5 + i) * 0.05;
     });
-    for (const pad of this.pads) pad.children[1]!.rotation.y = -this.time * 5;
+    this.stands.update(this.time);
     this.blooms.update(step, game.mines, MINE.fuse);
     this.eruptions.update(step);
     this.downfalls.update(step);
