@@ -1,31 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { LOB, lobHeld, lobSwing } from '../src/render/lob';
+import { SPELLS } from '../src/sim/arsenal';
+import { kindle, LOB, lobDrawn, lobHand, lobKindled } from '../src/render/lob';
 
-const FRAME = 1 / 60;
+const path = Array.from({ length: 121 }, (_, i) => ({ t: (i / 120) * LOB.back, ...lobHand((i / 120) * LOB.back) }));
 
 describe("Ember's throw", () => {
-  it('draws back, swings through and comes to rest', () => {
-    const swings = Array.from({ length: 60 }, (_, i) => lobSwing(i * FRAME, 0));
-    expect(Math.min(...swings)).toBeLessThan(-0.75);
-    expect(Math.max(...swings)).toBeGreaterThan(0.95);
-    expect(lobSwing(LOB.back, 0)).toBeCloseTo(0);
+  it('goes round in one circle, over the top on the way out and underneath on the way back', () => {
+    const far = path.reduce((a, b) => (b.ahead > a.ahead ? b : a));
+    expect(Math.max(...path.filter((p) => p.t < far.t).map((p) => p.up))).toBeGreaterThan(0.05);
+    expect(Math.min(...path.filter((p) => p.t > far.t).map((p) => p.up))).toBeLessThan(-0.04);
+    // Always turning the same way about the middle of the circle.
+    const angles = path.slice(4, -8).map((p) => Math.atan2(p.up, p.ahead - 0.08));
+    for (let i = 1; i < angles.length; i++) {
+      const turned = Math.atan2(Math.sin(angles[i]! - angles[i - 1]!), Math.cos(angles[i]! - angles[i - 1]!));
+      expect(turned).toBeLessThan(0.01);
+    }
   });
 
-  it('never jumps, and is fastest around the moment it lets go', () => {
-    const step = 0.001, speeds: [number, number][] = [];
-    for (let t = 0.045; t < LOB.back; t += step) speeds.push([t, (lobSwing(t + step, 0) - lobSwing(t, 0)) / step]);
-    const [when] = speeds.reduce((a, b) => (b[1] > a[1] ? b : a));
-    expect(Math.abs(when - LOB.release)).toBeLessThan(0.005);
-    for (let i = 1; i < speeds.length; i++) expect(Math.abs(speeds[i]![1] - speeds[i - 1]![1])).toBeLessThan(1.2);
+  it('lets go going forwards, in the middle of the flick', () => {
+    const step = 0.005, before = lobHand(LOB.release - step), after = lobHand(LOB.release + step);
+    expect(after.ahead - before.ahead).toBeGreaterThan(0);
+    expect(after.wrist - before.wrist).toBeGreaterThan(0.05);
   });
 
-  it('starts from wherever a charge has drawn the hand', () => {
-    expect(lobSwing(0, -0.7)).toBeCloseTo(-0.7);
+  it('starts and ends at rest, and has lost the draw of a charge before letting go', () => {
+    for (const t of [0, LOB.back, 9]) expect(Object.values(lobHand(t)).every((v) => v === 0)).toBe(true);
+    expect(lobDrawn(0)).toBe(1);
+    expect(lobDrawn(LOB.release)).toBe(0);
   });
 
-  it('empties the hand as it lets go, and has a new flame ready before the next throw', () => {
-    expect(lobHeld(LOB.release - 0.001)).toBe(1);
-    expect(lobHeld(LOB.release + 0.001)).toBe(0);
-    expect(lobHeld(0.7)).toBe(1);
+  it('grows a new flame out of gathered sparks, in time for the next throw', () => {
+    expect(kindle(lobKindled(LOB.release)).flame).toBe(0);
+    const gathering = kindle(0.1);
+    expect(gathering.gather).toBeGreaterThan(0.3);
+    expect(gathering.flame).toBe(0);
+    expect(kindle(lobKindled(SPELLS.ember.interval)).flame).toBeGreaterThan(0.97);
+    expect(kindle(Infinity)).toEqual({ gather: 1, flare: 0, flame: 1 });
   });
 });

@@ -4,7 +4,7 @@ import type { Player } from '../sim/game';
 import type { Body } from './body';
 import { openHand, type Motion } from './figure';
 import { turn, type ArmPose } from './limbs';
-import { LOB, lobHeld, lobSwing } from './lob';
+import { kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
 
 // How both hunters stand, run, jump and cast. Feet are placed on the ground first and the legs bend to reach them, so
 // the body can crouch, lean and twist above them in any direction of travel.
@@ -87,14 +87,18 @@ export class Fighter {
     this.sinceCast = 0;
     if (spell === 'ember') {
       this.thrown = 0;
-      this.from = -this.drawn;
+      this.from = this.drawn;
     }
     this.power = spell === 'bolt' ? lerp(0.6, 1, charge) : 1;
   }
 
-  /** How much of Ember's flame is in the hand, from 0 to 1. */
+  /** How much of Ember's flame is in the hand, from 0 to 1. A new one grows after every throw. */
   get held(): number {
-    return lobHeld(this.thrown);
+    return this.thrown < LOB.release ? 1 : Math.max(0, kindle(lobKindled(this.thrown)).flame);
+  }
+  /** How far the wrist is flicked down by a throw, in radians. */
+  get flick(): number {
+    return lobArm(this.thrown).wrist * this.raised;
   }
 
   /** Poses everything but the arms, which are left in `arms`. */
@@ -142,9 +146,10 @@ export class Fighter {
     const spell = style.casts[p.spell];
     let casting = mix(mix(spell.ready, spell.charge, this.drawn), spell.strike, this.strike);
     if (p.spell === 'ember' && this.thrown < LOB.back) {
-      // One swing of the arm, from drawn back to followed through, that lets go of the fire on the way.
-      const swing = lobSwing(this.thrown, this.from);
-      casting = mix(spell.ready, swing < 0 ? spell.charge : spell.strike, Math.abs(swing));
+      // The body turns into the throw while the hand goes round: forwards and up, over with a flick, down and back.
+      casting = mix(mix(spell.ready, spell.charge, this.from * lobDrawn(this.thrown)), spell.strike, lobPush(this.thrown));
+      const { swing, elbow } = lobArm(this.thrown), from = mix(spell.ready, spell.charge, this.from * lobDrawn(this.thrown)).right;
+      casting.right = [from[0] + swing, from[1], from[2], from[3] + elbow];
     }
     const { right, left, body } = mix(mix(style.guard, style.sprint, moving), casting, raised);
     const beat = (stride / style.run.cycle) * Math.PI * 2;

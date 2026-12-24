@@ -283,7 +283,7 @@ export class Tusk implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: up * 2.75 + down * 1.62, splay: lerp(0.3, 0.1, busy), twist: 0, elbow: lerp(0.4, 0.25, busy) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? this.pose : this.free, 0, base.slerp(STILL, taken));
+      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? { ...this.pose, wrist: this.pose.wrist + this.fighter.flick } : this.free, 0, base.slerp(STILL, taken));
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);

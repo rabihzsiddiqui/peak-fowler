@@ -221,7 +221,7 @@ export class Hero implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: lerp(-0.04 + dip * 0.5 + tuck * 0.9, 0, spread), splay: lerp(0.16 - dip * 0.12, 1.62 + soar * 0.3, spread), twist: 0, elbow: lerp(0.2 + dip * 0.8 + tuck * 1.1, 0.06, spread) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? this.pose : this.free, beat * spread, base.slerp(STILL, taken));
+      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? { ...this.pose, wrist: this.pose.wrist + this.fighter.flick } : this.free, beat * spread, base.slerp(STILL, taken));
     });
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
 
