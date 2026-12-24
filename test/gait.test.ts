@@ -4,7 +4,7 @@ import { type Footing, type Gait, Steps } from '../src/render/gait';
 const LEG = { hip: 0.77, thigh: 0.385, shin: 0.45 };
 const RUN: Gait = { cycle: 4.1, ahead: 0.27, behind: 0.56, push: 0.15, swing: [[0.14, -0.38, 1], [0.34, 0.12, 2.05], [0.54, 0.86, 1.95], [0.7, 1.12, 1.4], [0.87, 0.86, 0.66]] };
 const SIDE: Gait = { cycle: 5, ahead: 0.46, behind: 0.6, low: 0.1, push: 0.13, swing: [[0.16, -0.42, 1.15], [0.38, 0.12, 1.75], [0.6, 0.84, 1.75], [0.82, 1.16, 1.3]] };
-const BACK: Gait = { cycle: 4.6, ahead: 0.5, behind: 0.36, low: 0.07, push: 0.13, swing: [[0.14, 0.98, 1.45], [0.38, 0.66, 1.75], [0.64, 0.08, 1.6], [0.86, -0.36, 1.25]] };
+const BACK: Gait = { cycle: 4.6, ahead: 0.5, behind: 0.36, low: 0.07, push: 0.13, swing: [[0.14, 1.09, 0.98], [0.3, 1.3, 1.53], [0.5, 1.04, 1.87], [0.7, 0.23, 1.47], [0.87, -0.41, 0.7]] };
 
 const at = (steps: Steps, phase: number) => {
   const foot: Footing = { along: 0, up: 0, tilt: 0 };
@@ -50,6 +50,13 @@ describe('steps', () => {
       const air = (t: number) => at(steps, steps.contact + (1 - steps.contact) * t);
       for (let t = 0.2; t < 0.8; t += 0.05) expect(air(t).up).toBeGreaterThan(0.06);
     }
+  });
+
+  it('reach back low, without flinging the heel up and stamping it down', () => {
+    const highest = Math.max(...Array.from({ length: 200 }, (_, i) => at(back, i / 200).up));
+    expect(highest).toBeLessThan(0.24);
+    // It comes down slowly onto the toes, over the last tenth of the way.
+    expect(at(back, 1 - (1 - back.contact) * 0.1).up - at(back, 0).up).toBeLessThan(0.05);
   });
 
   it('never jump or go through the ground', () => {
