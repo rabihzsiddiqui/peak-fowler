@@ -63,6 +63,8 @@ const GLINT: Spray = { color: SPELL_COLOURS.ray, spread: 0.05, speed: 4.5, life:
 const STARDUST: Spray = { color: 0xffffff, spread: 0.3, speed: 6.5, life: 1.2, size: 0.13, weight: -0.7 };
 /** Pieces of a defeated body, rising as light. */
 const ASH: Spray = { color: 0xffffff, spread: 0.34, speed: 0.8, life: 1.1, size: 0.12, weight: -2.6 };
+/** Light that a jump in the air leaves behind, falling away under the feet. */
+const KICKED: Spray = { color: 0xffffff, spread: 0.3, speed: 1.8, life: 0.5, size: 0.16, weight: 5 };
 /** One big light that is gone in a moment. */
 const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5, weight: 0 };
 
@@ -419,6 +421,7 @@ export class View {
         avatar.loosing = { left: force === 'quick' ? 0 : releaseOf(force), charge: e.charge, over: e.over ? 1 : 0 };
         if (e.spell === 'ember') avatar.lobbed = 0;
       }
+      if (e.type === 'jump') this.kickAir(game.players[e.by]!);
       // Drawn once this frame's hands are in place.
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
       if (e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) this.puff(e.pos, 1, 0xbfd2ff);
@@ -509,6 +512,14 @@ export class View {
     // Where the light lands, it scatters.
     this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
     this.sparks.spray(12, to, GLINT);
+  }
+
+  /** A hunter's second jump pushes off from a burst of their light. */
+  private kickAir(p: Player): void {
+    if (!p.airJumps || p.inForm || (p.id === 0 && !this.outside)) return;
+    const color = lightOf(p), feet = { ...p.pos, y: p.pos.y + 0.12 };
+    this.sparks.spray(1, feet, { ...FLASH, color, size: 1.5, life: 0.22 });
+    this.sparks.spray(14, feet, { ...KICKED, color });
   }
 
   private puff(pos: Vec3, size: number, color: number): void {

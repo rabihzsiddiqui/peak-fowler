@@ -30,6 +30,7 @@ const STYLE: Style = {
   run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
   restless: { pace: 2, sway: 0.02, bob: 0.01 },
   sprint: stance(0, 0),
+  beat: { up: [0.1, 1.9, 0, 0], down: [-0.3, 0.4, 0, 0] },
   casts: { bolt: moves(0.8), ember: moves(0.3), ray: moves(1.1) },
 };
 
@@ -37,15 +38,15 @@ function start() {
   const body = makeBody(), fighter = new Fighter(body, STYLE, 'kestrel');
   let time = 0, stride = 0;
   /** `rising` is how fast they go up in the air. Without it they are on the ground. */
-  const step = (spell: SpellId, charge = 0, speed = 0, rising?: number) => {
+  const step = (spell: SpellId, charge = 0, speed = 0, rising?: number, airJumps = 0) => {
     time += 1 / 60;
     if (rising === undefined) stride += speed / 60;
-    const p = { spell, charge, grounded: rising === undefined } as Player;
+    const p = { spell, charge, grounded: rising === undefined, airJumps } as Player;
     fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, rising ?? 0, -speed), pitch: 0, change: newChange() } as Motion);
     const chest = new THREE.Quaternion(), ahead = (q: THREE.Quaternion) => new THREE.Vector3(1, 0, 0).applyQuaternion(q).z;
     for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03']) chest.multiply(body.bones.get(name)!.quaternion);
     // How much further ahead the left shoulder and hip are than the right ones.
-    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing, shoulders: ahead(chest), hips: ahead(body.bones.get('pelvis')!.quaternion), lunge: -body.bones.get('pelvis')!.position.z };
+    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing, shoulders: ahead(chest), hips: ahead(body.bones.get('pelvis')!.quaternion), lunge: -body.bones.get('pelvis')!.position.z, open: fighter.arms.map((arm) => arm.pose.splay) };
   };
   return Object.assign(step, { cast: (charge: number, force?: Force) => fighter.cast('bolt', charge, force) });
 }
@@ -92,16 +93,16 @@ describe('how hunters hold their arms', () => {
   });
 });
 
-describe('how hunters jump from a run', () => {
+describe('how hunters jump', () => {
   /** A run of some length, a jump of 0.72 s and the landing, one step at a time. */
-  const jump = (run: number, again = Infinity) => {
+  const jump = (run: number, again = Infinity, speed = 8) => {
     const step = start(), air = [], after = [];
-    for (let i = 0; i < run; i++) step('bolt', 0, 8);
+    for (let i = 0; i < run; i++) step('bolt', 0, speed);
     for (let i = 0, up = 7.2; i < 43; i++, up -= 1 / 3) {
       if (i === again) up = 6.8;
-      air.push(step('bolt', 0, 8, up));
+      air.push(step('bolt', 0, speed, up, i < again ? 0 : 1));
     }
-    for (let i = 0; i < 20; i++) after.push(step('bolt', 0, 8));
+    for (let i = 0; i < 20; i++) after.push(step('bolt', 0, speed));
     return { air, after };
   };
 
@@ -115,8 +116,16 @@ describe('how hunters jump from a run', () => {
   });
 
   it('changes legs and arms with a second jump', () => {
-    const once = jump(90).air[36]!, twice = jump(90, 20).air[36]!;
+    const once = jump(90).air[42]!, twice = jump(90, 8).air[42]!;
     expect(Math.sign(twice.left - twice.right)).toBe(-Math.sign(once.left - once.right));
+  });
+
+  it.each([0, 8])('opens the arms and beats them down in a second jump at %d m/s', (speed) => {
+    const once = jump(90, Infinity, speed).air, twice = jump(90, 15, speed).air;
+    expect(Math.max(...twice.slice(15, 23).map((s) => Math.min(...s.open)))).toBeGreaterThan(1.3);
+    expect(Math.max(...once.map((s) => Math.max(...s.open)))).toBeLessThan(0.8);
+    // By then both are down again.
+    for (const open of twice[29]!.open) expect(open).toBeLessThan(0.7);
   });
 
   it('lands without a jerk', () => {

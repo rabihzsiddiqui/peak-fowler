@@ -6,7 +6,7 @@ import { openHand, type Motion } from './figure';
 import { Flick, type Force, releaseOf, throwBody, throwEnd } from './flick';
 import { type Footing, type Gait, Steps } from './gait';
 import { FINGERS, type HandPose, turn, type ArmPose } from './limbs';
-import { kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
+import { follow, type Keys, kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
 
 // How both hunters stand, run, jump and cast. Feet are placed on the ground first and the legs bend to reach them, so
 // the body can crouch, lean and twist above them in any direction of travel.
@@ -45,6 +45,8 @@ export interface Style {
   /** Breathing and shifting weight while standing. */
   restless: { pace: number; sway: number; bob: number };
   sprint: Stance;
+  /** A second jump in the air: where the arms are thrown up to, and where they beat down to. */
+  beat: { up: Stance['right']; down: Stance['right'] };
   casts: Record<SpellId, Cast>;
 }
 
@@ -63,6 +65,20 @@ const frame = (along: THREE.Vector3, ahead: THREE.Vector3) => {
 const AHEAD = new THREE.Vector3(0, 0, -1);
 /** How long before a foot lands its knee is furthest ahead, as a share of two steps. */
 const LEAD = 0.2;
+/**
+ * A second jump, in the air: how far the knees are tucked up, how far the arms are thrown up, how far the arms have beaten
+ * down, how far the legs have kicked down, and how far the back arches (below zero it curls forwards).
+ */
+const AIR_JUMP: Keys = [
+  [0, 0, 0, 0, 0, 0],
+  [0.06, 0.85, 1, 0, 0, -0.8],
+  [0.11, 1, 0.75, 0.2, 0, -1],
+  [0.19, 0.35, 0, 1, 0.65, 0.3],
+  [0.26, 0, 0, 0.95, 1, 1],
+  [0.34, 0, 0, 0.65, 0.8, 0.8],
+  [0.58, 0, 0, 0, 0, 0],
+];
+const AIR_JUMP_ENDS = AIR_JUMP.at(-1)![0]!;
 /** How far the casting arm points where they look while they only stand there. It does so fully while casting. */
 const WATCH = 0.7;
 /** How far ahead the hand goes for a quick Bolt in first person, in metres, which stretches the arm of a body right out. */
@@ -116,9 +132,13 @@ export class Fighter {
   /** Which knee drives up in a jump: 1 is the right one. From a run, it is the one that was coming forwards. */
   private drive = 1;
   private lead = 1;
-  /** How far they are from rising to falling, from 0 to 1, and how fast they went up in the last frame. */
+  /** How far they are from rising to falling, from 0 to 1. */
   private falling = 0;
-  private rose = 0;
+  /** Seconds since they jumped in the air, and how many times they have since they left the ground. */
+  private jumped = Infinity;
+  private jumps = 0;
+  /** How far the arms are in the beat of such a jump, from 0 to 1. */
+  beating = 0;
   private squash = 0;
   private landed = true;
 
@@ -225,14 +245,22 @@ export class Fighter {
       // Out of a leap they run on from the leg that was ahead.
       if (this.moving > 0.5) this.phase = this.drive > 0 ? 0.94 : 0.44;
     }
-    // A second jump in the air takes another step.
-    if (!p.grounded && drift.y > this.rose + 3 && this.air > 0.5 && this.moving > 0.5) this.drive *= -1;
-    this.rose = drift.y;
     this.lead += (this.drive - this.lead) * near(16);
     // On the ground they stay the way they came down.
     if (!p.grounded) this.falling += (smoothstep(-drift.y, -3, 8) - this.falling) * near(20);
     this.squash *= Math.exp(-dt * 7);
     this.air += ((p.grounded ? 0 : 1) - this.air) * near(p.grounded ? 24 : 16);
+    this.jumped += dt;
+    if (p.airJumps > this.jumps && change.amount < 0.1) {
+      this.jumped = 0;
+      // It takes another step in the air.
+      if (this.moving > 0.5) this.drive *= -1;
+    }
+    this.jumps = p.airJumps;
+    const jumping = this.jumped < AIR_JUMP_ENDS;
+    // Landing early cuts it short.
+    const [tuck, up, down, kickOff, arch] = (jumping ? follow(AIR_JUMP, this.jumped).map((part) => part * this.air) : [0, 0, 0, 0, 0]) as [number, number, number, number, number];
+    this.beating += (Math.max(up, down) - this.beating) * near(30);
     const { moving, face, air, raised } = this;
     const running = moving * (1 - air), still = 1 - moving;
 
@@ -279,7 +307,7 @@ export class Fighter {
     const step = lerp(this.stepAt(this.phase), this.lead * lerp(1.2, 0.5, falling), air) * moving * forwards;
     const breath = Math.sin(time * style.restless.pace), shift = Math.sin(time * style.restless.pace * 0.45);
 
-    const lean = body[2] * (1 - moving * 0.25), into = style.run.lean * moving * (1 - air * lerp(0.2, 0.7, falling)) * lerp(0.35, 1, forwards / 2 + 0.5);
+    const lean = body[2] * (1 - moving * 0.25) - arch * 0.3, into = style.run.lean * moving * (1 - air * lerp(0.2, 0.7, falling)) * lerp(0.35, 1, forwards / 2 + 0.5);
     // Backing away they still lean towards the opponent, not away from them.
     const onward = Math.max(0, -way.y) * into;
     const hips = lerp(body[0], face * 0.6, moving) + step * 0.2;
@@ -327,6 +355,12 @@ export class Fighter {
       const leap = new THREE.Vector3(middle.x + beside.x + way.x * split, middle.y - lerp(lerp(0.48, 0.37, first), lerp(0.7, 0.72, first), falling), middle.z + hipBack + beside.z + way.y * split);
       at.lerp(hop.lerp(leap, moving), air);
       tilt = lerp(tilt, lerp(-0.7, -0.35, first), air);
+      if (jumping) {
+        // Both knees come up to the chest, and then both feet kick down against the air.
+        at.lerp(new THREE.Vector3(side * feet.wide * 0.5, middle.y - lerp(0.36, 0.3, first), middle.z + lerp(0.08, -0.06, first)), tuck);
+        at.lerp(new THREE.Vector3(side * feet.wide * 0.3, middle.y - lerp(0.92, 0.84, first), middle.z + lerp(0.2, 0.04, first)), kickOff * 0.9);
+        tilt = lerp(tilt, -1, Math.max(tuck * 0.6, kickOff));
+      }
       this.plant(s, at, toes, tilt, lerp(-side * feet.out * 0.8, 0, moving) + lerp(hips, toes, 0.5), pelvis, middle);
     }
 
@@ -340,9 +374,15 @@ export class Fighter {
       arm.pose.splay = splay + breath * 0.015 + lerp(0.12, 0.5, falling) * leaping * loose;
       arm.pose.twist = twist;
       arm.pose.elbow = elbow + ((i ? -pump : pump) * 0.55 - lerp(0.25, 0.55, falling) * leaping) * loose;
+      if (jumping) {
+        const { beat: beats } = style;
+        (['swing', 'splay', 'twist', 'elbow'] as const).forEach((part, k) => {
+          arm.pose[part] = lerp(lerp(arm.pose[part], beats.up[k]!, up * loose), beats.down[k]!, down * loose);
+        });
+      }
       // The casting arm points where they aim, however the chest is turned.
       arm.base.identity();
-      if (i) arm.base.slerp(level.clone().multiply(turn(pitch)), lerp(raised, 1, ready * WATCH));
+      if (i) arm.base.slerp(level.clone().multiply(turn(pitch)), lerp(raised, 1, ready * WATCH) * (1 - Math.max(up, down) * loose));
     }
   }
 
