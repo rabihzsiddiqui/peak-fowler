@@ -1,5 +1,5 @@
-import { BOLT } from './sim/arsenal';
-import type { Game, Player } from './sim/game';
+import { BOLT, EMBER } from './sim/arsenal';
+import { chargeable, type Game, type Player } from './sim/game';
 
 /** Every sound file by name. Most come from `tools/bake-sounds.mjs`. A number at the end marks one of several takes. */
 const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-inline', import: 'default', eager: true });
@@ -8,12 +8,16 @@ const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-in
 const VOLUMES: Record<string, number> = { 'ember-charged': 0.72, 'bolt-overcharge': 0.98, 'bolt-release': 0.56, takedown: 0.56 };
 /** Ember and Bolt sound charged from here. Below it, a cast sounds like an ordinary one, only deeper. */
 const HEAVY = 0.5;
-/** A held Bolt is heard from this much charge, so that quick taps stay clean. */
+/** A held spell is heard from this much charge, so that quick taps stay clean. */
 const GATHERING = 0.15;
-/** How long `bolt-charge` rises, in seconds, which is how long Bolt takes to fill. The rest of it repeats while Bolt is held. */
-const RISE = BOLT.chargeTime;
-/** The part that repeats, in seconds, up to the end of the sound. */
-const HOLD = 1;
+/**
+ * The build-up of each spell that charges. It rises for `rise` seconds, which is how long the spell takes to fill, and its
+ * last `hold` seconds repeat while it is held.
+ */
+const BUILDUPS = {
+  bolt: { name: 'bolt-charge', rise: BOLT.chargeTime, hold: 1 },
+  ember: { name: 'ember-charge', rise: EMBER.chargeTime, hold: 2 },
+};
 /** Gain at full volume. */
 const LOUDEST = 0.25;
 
@@ -54,7 +58,7 @@ export class Sound {
   private signals = new Map<number, Playing>();
   /** Each player's last quick Bolt. Its rumble is long, so the next one fades it out, or rapid fire would blur into a roar. */
   private bolts = new Map<number, Playing>();
-  /** Each player's Bolt while it fills. */
+  /** Each player's spell while it charges. */
   private charges = new Map<number, Playing>();
   /** From 0 to 1. */
   private volume = 1;
@@ -127,19 +131,18 @@ export class Sound {
       const weight = kestrel ? 1 : 0.8;
       switch (e.type) {
         case 'fire':
-          if (e.over) {
-            this.fade(this.signals, e.by, 0.02);
-            this.play('bolt-release');
-          } else if (e.spell === 'ray') this.play('ray');
-          else if (e.charge >= HEAVY) this.play(e.spell === 'ember' ? 'ember-charged' : 'bolt-full');
-          else if (e.spell === 'bolt') {
+          if (e.over) this.play('bolt-release');
+          else if (e.spell === 'ray') this.play('ray');
+          else if (e.charge >= HEAVY) {
+            this.play(e.spell === 'ember' ? 'ember-charged' : 'bolt-full');
+            if (e.spell === 'ember' && e.charge >= 1) this.play('ember-heave');
+          } else if (e.spell === 'bolt') {
             this.fade(this.bolts, e.by, 0.04);
             this.keep(this.bolts, e.by, this.play('bolt', 1 - 0.4 * e.charge));
           } else this.play(e.spell, 1 - 0.4 * e.charge);
           break;
         case 'charged':
-          if (e.spell === 'bolt') this.keep(this.signals, e.by, this.play('bolt-overcharge'));
-          else this.play('ember-ready');
+          this.keep(this.signals, e.by, this.play(e.spell === 'bolt' ? 'bolt-overcharge' : 'ember-ready'));
           break;
         case 'burst': this.play('burst'); break;
         case 'burn': this.play('burn'); break;
@@ -167,23 +170,29 @@ export class Sound {
     }
   }
 
-  /** Starts, follows and ends the build-up of one player's Bolt. Past a full charge, the ready signal takes over. */
+  /**
+   * Starts, follows and ends the build-up of one player's spell. Kestrel's ready signal takes over from hers. Tusk's fire
+   * goes on roaring under his for as long as he holds it.
+   */
   private gather(p: Player, loudness: number): void {
-    const filling = p.spell === 'bolt' && p.charge > GATHERING && p.over < 1 && p.health > 0;
+    const held = chargeable(p) && p.charge > 0 && p.health > 0;
+    // Whatever ends a charge cuts its ready signal short.
+    if (!held) this.fade(this.signals, p.id, 0.02);
     const playing = this.charges.get(p.id);
-    if (!filling) return this.fade(this.charges, p.id, 0.015);
+    if (!held || p.charge <= GATHERING || p.over >= 1) return this.fade(this.charges, p.id, 0.015);
     if (playing) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, 0.05);
-    const sound = this.takes.get('bolt-charge')?.[0];
+    const { name, rise, hold } = BUILDUPS[p.spell === 'bolt' ? 'bolt' : 'ember'];
+    const sound = this.takes.get(name)?.[0];
     if (!sound) return;
     const source = this.context!.createBufferSource(), gain = this.context!.createGain();
     source.buffer = sound;
     source.loop = true;
-    source.loopStart = sound.duration - HOLD;
+    source.loopStart = sound.duration - hold;
     source.loopEnd = sound.duration;
     gain.gain.value = 0;
     gain.gain.setTargetAtTime(loudness, this.context!.currentTime, 0.04);
     source.connect(gain).connect(this.out!);
-    source.start(0, p.charge * RISE);
+    source.start(0, p.charge * rise);
     this.charges.set(p.id, { source, gain });
   }
 
