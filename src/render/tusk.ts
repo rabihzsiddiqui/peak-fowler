@@ -31,7 +31,13 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'paw',
 /** Heavy and low: feet planted wide, shoulders hunched, both claws out in front. */
 const STYLE: Style = {
   feet: { wide: 0.33, lead: 0.12, out: 0.4 },
-  run: { cycle: 3.7, contact: 0.31, narrow: 0.13, kick: 0.26, lean: 0.52, bounce: 0.045, roll: 0.11, pump: 0.9 },
+  gaits: {
+    run: { cycle: 3.7, ahead: 0.28, behind: 0.52, push: 0.14, swing: [[0.15, -0.32, 0.95], [0.36, 0.12, 1.7], [0.56, 0.76, 1.65], [0.72, 0.98, 1.25], [0.88, 0.78, 0.66]] },
+    // Heavy side steps, close to the ground.
+    strafe: { cycle: 2.9, ahead: 0.38, behind: 0.42, push: 0.1, swing: [[0.18, -0.16, 0.85], [0.4, 0.2, 1.3], [0.62, 0.62, 1.25], [0.84, 0.6, 0.75]] },
+    back: { cycle: 2.6, ahead: 0.4, behind: 0.32, push: 0.1, swing: [[0.2, 0.62, 1.05], [0.45, 0.4, 1.35], [0.7, 0, 1.1], [0.88, -0.24, 0.7]] },
+  },
+  run: { narrow: 0.12, lean: 0.36, bounce: 0.045, roll: 0.09, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
   sprint: { right: [0.05, 0.38, 0.02, 1.4], left: [0.05, 0.38, 0.02, 1.4], body: [0, 0, 0.2, 0.06] },
   casts: {
@@ -347,10 +353,10 @@ export class Tusk implements Figure {
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      const { running } = this.fighter;
-      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], running);
+      const { sprinting } = this.fighter;
+      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], sprinting);
       // Standing, the hand keeps the gesture of the spell it holds.
-      const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], running);
+      const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));
     }
   }

@@ -31,7 +31,13 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPos
 /** Light on her feet: side on, weight on her toes, one hand up and the other held out low. */
 const STYLE: Style = {
   feet: { wide: 0.23, lead: 0.2, out: 0.35 },
-  run: { cycle: 4.1, contact: 0.28, narrow: 0.06, kick: 0.4, lean: 0.46, bounce: 0.035, roll: 0.07, pump: 0.95 },
+  gaits: {
+    run: { cycle: 4.1, ahead: 0.27, behind: 0.56, push: 0.15, swing: [[0.14, -0.38, 1], [0.34, 0.12, 2.05], [0.54, 0.86, 1.95], [0.7, 1.12, 1.4], [0.87, 0.86, 0.66]] },
+    // Quick, low steps that cross in front of each other, with the chest still towards the opponent.
+    strafe: { cycle: 3.1, ahead: 0.36, behind: 0.44, push: 0.11, swing: [[0.18, -0.22, 0.95], [0.4, 0.2, 1.5], [0.62, 0.66, 1.4], [0.84, 0.62, 0.75]] },
+    back: { cycle: 2.8, ahead: 0.42, behind: 0.3, push: 0.12, swing: [[0.2, 0.62, 1.15], [0.45, 0.4, 1.5], [0.7, -0.08, 1.2], [0.88, -0.32, 0.75]] },
+  },
+  run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },
   sprint: { right: [0.02, 0.16, -0.1, 1.4], left: [0.02, 0.16, -0.1, 1.4], body: [0, 0, 0.1, 0.05] },
   casts: {
@@ -271,10 +277,10 @@ export class Hero implements Figure {
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
       const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      const { running } = this.fighter;
-      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], running);
+      const { sprinting } = this.fighter;
+      this.free[part] = lerp(HAND_POSES.guard[part], HAND_POSES.run[part], sprinting);
       // Standing, the hand keeps the gesture of the spell it holds.
-      const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], running);
+      const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));
     }
   }
