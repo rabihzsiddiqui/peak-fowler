@@ -61,25 +61,28 @@ export function onTarget(game: Game, { yaw, pitch }: { yaw: number; pitch: numbe
 
 export class AutoFire {
   private wait = 0;
-  /** What a thumb on the joystick that charges has done so far. */
+  /** What the hold on the spell button has done so far. */
   private hold: 'gathered' | 'cast' | null = null;
 
-  /** Adds the casts to one tick's command while a thumb holds a joystick. */
-  guide(game: Game, command: Command, joystick: 'aim' | 'charge' | null): void {
+  /** Adds the casts to one tick's command, in which `fire` is whether a thumb is on the spell button. */
+  guide(game: Game, command: Command): void {
     const p = game.players[0]!, before = this.hold;
     this.wait = Math.max(0, this.wait - TICK);
     this.hold = null;
     if (p.inForm || p.health <= 0) return;
     const charges = chargeable(p);
-    if (!joystick) {
-      // Too soon to have a charge to let go of, so take it for a tap, which casts an ordinary shot.
-      if (before === 'gathered' && charges && p.charge < MIN_CHARGE) command.fire = true;
-      return;
-    }
-    if (joystick === 'charge' && charges) {
+    if (command.fire) {
+      // Without a charge, the button casts as it always does.
+      if (!charges) return;
       // Letting go for a tick casts it, and the next one starts to gather.
+      command.fire = false;
       command.charge = !(fullyCharged(p) && onTarget(game, command));
       this.hold = command.charge ? (before ?? 'gathered') : 'cast';
+      return;
+    }
+    if (before === 'gathered' && charges) {
+      // Too soon to have a charge to let go of, so take it for a tap, which casts an ordinary shot.
+      if (p.charge < MIN_CHARGE) command.fire = true;
       return;
     }
     if (this.wait > 1e-6 || p.cooldown - TICK > 1e-6 || !onTarget(game, command)) return;

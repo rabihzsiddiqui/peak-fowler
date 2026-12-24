@@ -32,7 +32,7 @@ export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
 export interface Settings {
   sensitivity: number;
   aimHelp: boolean;
-  /** Whether phones get a button to aim with that casts by itself, in place of one to cast with. */
+  /** Whether spells cast themselves on phones while the crosshair is on someone. */
   autoFire: boolean;
   /** Whether to load everything a match can show before it starts, so that nothing holds up the game later. */
   optimize: boolean;

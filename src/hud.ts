@@ -2,8 +2,9 @@ import { element, $ } from './dom';
 import { LifeBar } from './lifeBar';
 import { Reticle } from './reticle';
 import type { HunterId } from './sim/arsenal';
-import { chargeable, MAX_HEALTH, ranking, type Game } from './sim/game';
+import { MAX_HEALTH, ranking, type Game } from './sim/game';
 import { SpellWheel } from './spellWheel';
+import { TouchButtons } from './touchButtons';
 
 /** What the HUD needs to know about the view that it is drawn over. */
 interface Sight {
@@ -22,6 +23,7 @@ export class Hud {
   private reticle = new Reticle($('crosshair'));
   private life!: LifeBar;
   private spells!: SpellWheel;
+  private buttons!: TouchButtons;
   private hunter?: HunterId;
   private hitFlash = 0;
   private hurtFlash = 0;
@@ -58,7 +60,7 @@ export class Hud {
     this.life.update(Math.max(0, p.health) / MAX_HEALTH, beast, dt);
     $('health').classList.toggle('burning', !!p.burn);
     this.spells.update(p, beast > 0.5);
-    $('charge').hidden = p.inForm || !chargeable(p);
+    this.buttons.update(p, beast > 0.5, game.mines.filter((mine) => mine.owner === p.id).length);
     $('eyes').style.opacity = within.toFixed(2);
     $('sight').style.opacity = passing.toFixed(2);
     $('hurt').style.opacity = String(Math.max(0, this.hurtFlash) * 0.8);
@@ -95,6 +97,7 @@ export class Hud {
       this.hunter = document.body.dataset.hunter = hunter;
       this.life = new LifeBar($('health'), hunter);
       this.spells = new SpellWheel($('spells'), hunter);
+      this.buttons = new TouchButtons($('touch'), hunter);
     }
     this.hitFlash = this.hurtFlash = this.attacker = this.slowTimer = 0;
     this.life.reset();

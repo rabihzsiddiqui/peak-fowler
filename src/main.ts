@@ -182,7 +182,6 @@ function applySettings(): void {
   settings.sensitivity = Number(sensitivity.value);
   settings.aimHelp = aimHelp.checked;
   settings.autoFire = autoFiring.checked;
-  document.body.classList.toggle('auto-fire', settings.autoFire);
   settings.optimize = optimizeAlways.checked;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
@@ -213,7 +212,7 @@ function tick(): void {
   else thumbHelp.reset();
   controls.touchSlowdown = thumbHelp.slowdown;
   const command = controls.take();
-  autoFire.guide(game, command, controls.joystick);
+  if (touching && settings.autoFire) autoFire.guide(game, command);
   const respawning = game.players[0]!.health <= 0;
   stepGame(game, [respawning ? IDLE : command, ...bots.map((bot) => bot.think(game))]);
   // A new life starts somewhere else, so jump there and face the way the spawn point does.
@@ -236,7 +235,6 @@ function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   if (playing) {
-    controls.steer(dt);
     behind += dt;
     while (behind >= TICK) {
       behind -= TICK;

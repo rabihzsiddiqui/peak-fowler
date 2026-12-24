@@ -2,7 +2,7 @@
 
 A first-person arena game for the browser, set in a dark fantasy world. You cast spells with your bare hand, each with its own gesture, and turn into an animal to move in ways a hunter can't. You fight bots for now, with online play to come later.
 
-The desktop version comes first. Basic touch controls work, and get proper attention later.
+The desktop version comes first. It also plays on phones, with touch controls of its own.
 
 ## Run it
 
@@ -21,15 +21,15 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | --- | --- | --- |
 | Move | W A S D | Drag on the left half |
 | Aim | Mouse | Drag on the right half, or on a button |
-| Cast Bolt | Tap the left button. Hold to charge, let go to cast | Cast, tapped or held |
+| Cast Bolt | Tap the left button. Hold to charge, let go to cast | The large button, tapped or held |
 | Cast Ember as Tusk | The same, held for a bigger blast that burns | The same |
-| Other spells, or attack as an animal | Left button | Cast |
-| Animal form | Shift or F | Form |
-| Switch spell | 1, 2, 3 or the wheel | Spell |
-| Jump, twice to go higher, or three times as the bird | Space | Jump |
+| Other spells, or attack as an animal | Left button | The large button |
+| Animal form | Shift or F | The button with your animal on it |
+| Switch spell | 1, 2, 3 or the wheel | Tap the triangle on the left, on its upper or lower half |
+| Jump, twice to go higher, or three times as the bird | Space | The button with the arrows |
 | See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | |
 
-On a phone, Settings has Auto fire. Hold Aim and it turns into a joystick that casts whenever your crosshair is on someone. With a spell that charges, hold Charge instead: it casts once it is full and on someone, or when you let go. A smaller Cast button stays for everything else.
+On a phone, Settings has Auto fire. Your spell then casts itself whenever your crosshair is on someone. Hold the large button to charge instead: the charge casts once it is full and on someone, or when you let go. You can keep aiming with the thumb that holds it.
 
 Opponents are the hunter you didn't pick, then both hunters in their other colours: Hawk is the other Kestrel, and Ivory the other Tusk.
 
@@ -40,8 +40,9 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/sim` holds the rules, the arena and the bots. It never touches the browser or Three.js, so it can later run on a server.
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
     - `room.ts` has the arena layouts: the Castle, the Mews and the practice room. Bots work out their own routes from them. A pickup marked `crowd` only appears with that many players or more.
-- `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch, and `autoFire.ts` casts for thumbs that aim with a joystick, once Auto fire is on in the settings.
+- `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch, and `autoFire.ts` casts while the crosshair is on someone, once Auto fire is on in the settings.
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk. All of it reshapes while you are an animal: the bird's crosshair counts her seeds and the jumps she has left. A soft dark edge frames the view through your hunter's eyes, and lifts while you follow the animal.
+- `src/touchButtons.ts` draws the phone controls, a set for each hunter. Every button has its own shape, and the large one shows the spell in hand, its charge, and what casting does as an animal.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, and the rest built by `tools/bake-sounds.mjs`.
 - `src/loading.ts` runs the loading screen. `index.html` has its markup and a small script that shows the download, which works before the game's code has arrived. The game waits there for a click on Enter, because browsers only allow music after one. The optional Optimize button has `rehearse` in `src/render/view.ts` draw everything once, so nothing is left to load in the middle of a match. Players who chose it before get it when they press Play. Tips change every six seconds or on a click. Sounds and music are files of their own that download in the background, so they never hold up the way in.
