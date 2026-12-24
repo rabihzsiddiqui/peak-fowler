@@ -92,7 +92,9 @@ export function weathered(kind: ReliefKind, tint: number, { damp = 0 } = {}): TH
         float level = smoothstep(0.9, 0.995, vLevel);
         // Water lies in the hollows, and climbs a little way up the foot of a wall.
         float wet = smoothstep(0.42, 0.62, stain * 0.7 + streak * 0.3) * smoothstep(0.7, 0.9, vLevel);
-        float pool = level * smoothstep(0.0, 0.05, stain * 0.8 + streak * 0.2 - 0.395 - texel.a * 0.377);
+        // Its shore is at least two pixels wide, or it would break up into dashes along the joints.
+        float depth = stain * 0.8 + streak * 0.2 - 0.395 - texel.a * 0.377, shore = max(0.05, fwidth(depth) * 2.0);
+        float pool = level * smoothstep(0.025 - shore * 0.5, 0.025 + shore * 0.5, depth);
         wet = max(wet, (1.0 - vLevel) * smoothstep(1.5, 0.0, vPlace.y + (streak - 0.5) * 3.0)) * ${damp.toFixed(2)};
         pool *= ${damp.toFixed(2)};
         diffuseColor.rgb *= 1.0 - max(0.38 * wet, 0.62 * pool);`,
