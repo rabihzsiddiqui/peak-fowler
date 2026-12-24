@@ -34,8 +34,11 @@ interface Gesture {
   glow: number;
   /** Draws the glow this much further from the eye, so its flat picture never cuts through the hand. */
   behind: number;
-  /** How casting throws the hand at full strength: metres back, how far the forearm and the wrist flick up, and how the fingers open. */
-  cast: { back: number; lift: number; flick: number; open: number };
+  /**
+   * How casting throws the hand at full strength: metres back along the forearm, metres straight towards the eye, how far
+   * the forearm and the wrist flick up, and how the fingers open.
+   */
+  cast: { slide: number; back: number; lift: number; flick: number; open: number };
 }
 
 const finger = (a: number, b: number, c: number, spread = 0, twist = 0): Finger => ({ curl: [a, b, c], spread, twist });
@@ -52,7 +55,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     focus: [-0.032, -0.028, -0.073],
     glow: 0.034,
     behind: 0.1,
-    cast: { back: 0.085, lift: 0.17, flick: 0.32, open: 0.35 },
+    cast: { slide: 0.13, back: 0, lift: 0, flick: 0.05, open: 0.35 },
   },
   // The palm turns up and cups a flame.
   ember: {
@@ -64,7 +67,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     focus: [0, -0.078, -0.06],
     glow: 0.05,
     behind: -0.1,
-    cast: { back: 0, lift: 0, flick: 0, open: 0 },
+    cast: { slide: 0, back: 0, lift: 0, flick: 0, open: 0 },
   },
   // One finger points at the target.
   ray: {
@@ -75,7 +78,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     digits: [finger(0.35, 0.35, 0.5, -0.55), finger(-0.02, 0.06, 0.04), finger(1.05, 1.35, 0.7, 0.02), finger(1.2, 1.45, 0.75), finger(1.25, 1.45, 0.75, -0.02)],
     glow: 0.034,
     behind: 0,
-    cast: { back: 0.085, lift: 0.2, flick: 0.32, open: 0 },
+    cast: { slide: 0, back: 0.085, lift: 0.2, flick: 0.32, open: 0 },
   },
 };
 
@@ -93,7 +96,7 @@ const CHARGED: Gesture = {
   focus: [-0.012, -0.043, -0.051],
   glow: 0.05,
   behind: 0.12,
-  cast: { back: 0.085, lift: 0.24, flick: 0.2, open: 0.3 },
+  cast: { slide: 0, back: 0.085, lift: 0.24, flick: 0.2, open: 0.3 },
 };
 
 /**
@@ -109,7 +112,7 @@ const HEAVY: Gesture = {
   focus: [-0.03, -0.047, -0.07],
   glow: 0.034,
   behind: 0.1,
-  cast: { back: 0.08, lift: 0.14, flick: 0.22, open: 0.35 },
+  cast: { slide: 0.14, back: 0, lift: 0, flick: 0.05, open: 0.35 },
 };
 
 /** The same at full charge: the hand comes up and opens. */
@@ -120,7 +123,7 @@ const HEAVY_CHARGED: Gesture = {
   digits: [finger(0.1, 0.35, 0.7, -0.26, 0.2), finger(0, 0.2, 0.2, 0.22), finger(-0.03, 0.18, 0.2, 0.04), finger(0.02, 0.22, 0.2, -0.14), finger(0.08, 0.28, 0.25, -0.32)],
   glow: 0.05,
   behind: 0.12,
-  cast: { back: 0.085, lift: 0.24, flick: 0.2, open: 0.3 },
+  cast: { slide: 0, back: 0.085, lift: 0.24, flick: 0.2, open: 0.3 },
 };
 
 /** Tusk's Ember, with the end of his thumb curled in over the flame. */
@@ -187,6 +190,7 @@ export class CastingArm {
   private jolt = 0;
   private jolting = 0;
   private lean = 0;
+  private along = new THREE.Vector3(); // the forearm, towards the elbow
   private flash = 0;
   /** Seconds since Ember was thrown, and how far the hand was drawn back at the time and is now. */
   private thrown = Infinity;
@@ -344,6 +348,7 @@ export class CastingArm {
     );
     const strain = this.swell * 0.014;
     this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03, 0);
+    this.group.position.addScaledVector(this.along.set(0, 0, 1).applyEuler(this.group.rotation), jolt * cast.slide);
     this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05;
     this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist, pose.wrist[1], 0);
 
@@ -435,7 +440,7 @@ function mix(from: Gesture, to: Gesture, amount: number): Gesture {
     f.spread = between(f.spread, to.digits[i]!.spread);
     f.twist = between(f.twist, to.digits[i]!.twist);
   });
-  for (const key of ['back', 'lift', 'flick', 'open'] as const) pose.cast[key] = between(from.cast[key], to.cast[key]);
+  for (const key of ['slide', 'back', 'lift', 'flick', 'open'] as const) pose.cast[key] = between(from.cast[key], to.cast[key]);
   return pose;
 }
 
