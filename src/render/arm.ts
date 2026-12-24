@@ -139,12 +139,13 @@ const HEAVY_POINT: Gesture = {
 };
 
 /**
- * The same hand serves both hunters. Tusk's is heavier and darker, so each of his gestures is moved right, down and
- * away from the eye by `place` to keep the view clear. `charged` is Bolt at full charge.
+ * The same hand serves both hunters, moved by `place`: right, up and towards the eye. Tusk's is heavier and darker, and
+ * always looks bigger than Kestrel's on the screen, but sits further to the side to keep the view clear. `charged` is
+ * Bolt at full charge.
  */
 const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place: Record<SpellId, [number, number, number]>; gestures: Record<SpellId, Gesture>; charged: Gesture }> = {
-  kestrel: { size: 1, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0, 0, 0], ember: [0, 0, 0], ray: [0, 0, 0] }, gestures: GESTURES, charged: CHARGED },
-  tusk: { size: 1.14, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.06, -0.035, -0.12], ember: [0.15, -0.115, -0.17], ray: [0.06, -0.03, -0.12] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
+  kestrel: { size: 0.9, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0.015, -0.025, -0.035], ember: [0.015, -0.03, -0.035], ray: [0.015, -0.02, -0.035] }, gestures: GESTURES, charged: CHARGED },
+  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.075, -0.055, -0.115], ember: [0.15, -0.12, -0.155], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
 /** How a charge draws the hand back, ready to throw: its place, and how far the forearm and the wrist tip up. */
