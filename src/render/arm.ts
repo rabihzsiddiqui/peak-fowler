@@ -79,12 +79,16 @@ const GESTURES: Record<SpellId, Gesture> = {
   },
 };
 
-/** Bolt at full charge: an open hand held up, palm to the enemy, fingers wide. */
+/**
+ * Bolt at full charge: an open hand held up, palm to the enemy, fingers wide. The power in it has pushed the hand back
+ * towards the shoulder. Things grow and spread out as they near the eye, so the place makes up for that: the wrist
+ * stays at the same height on the screen and only slides a little outwards.
+ */
 const CHARGED: Gesture = {
-  arm: [0.32, 0.28],
-  wrist: [1, 0.1],
-  roll: 0.12,
-  offset: [-0.01, -0.07, -0.02],
+  arm: [0.4, 0.12],
+  wrist: [0.95, 0.04],
+  roll: 0.1,
+  offset: [-0.014, 0.002, 0.056],
   digits: [finger(-0.1, 0, 0.05, 0.1), finger(-0.02, 0.08, 0.06, 0.14), finger(-0.06, 0.05, 0.05, 0.03), finger(0, 0.1, 0.07, -0.07), finger(0.06, 0.14, 0.1, -0.18)],
   focus: [-0.012, -0.045, -0.066],
   glow: 0.05,
@@ -145,6 +149,9 @@ const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place:
 
 /** How a charge draws the hand back, ready to throw: its place, and how far the forearm and the wrist tip up. */
 const DRAWN = { place: [0.02, -0.035, 0.075], arm: -0.32, wrist: 0.3 };
+
+/** How much further an overcharge pushes the hand back. */
+const STRAINED = 0.018;
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -294,12 +301,15 @@ export class CastingArm {
     });
 
     const { cast } = pose;
+    // Kestrel's charged Bolt already holds the hand back, so casting lets it spring forward.
+    const braced = this.hunter === 'kestrel' && p.spell === 'bolt' ? this.opened : 0;
+    const back = recoil * cast.push * (1 - braced) + (this.hunter === 'kestrel' && p.spell === 'bolt' ? this.swell * STRAINED : p.charge * 0.03);
     const breath = Math.sin(this.time * 1.7) * 0.003;
     const shake = p.charge * 0.002 + this.swell * 0.0045;
     this.group.position.set(
       0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08,
       -0.115 + pose.offset[1] + this.place[1] + breath - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up,
-      -0.36 + pose.offset[2] + this.place[2] + recoil * cast.push + p.charge * 0.03 + drawn * DRAWN.place[2]! - lob.ahead,
+      -0.36 + pose.offset[2] + this.place[2] + back + drawn * DRAWN.place[2]! - lob.ahead,
     );
     const strain = this.swell * 0.014;
     this.group.rotation.set(pose.arm[0] + drawn * DRAWN.arm + lob.arm + (Math.random() - 0.5) * strain, pose.arm[1] + (Math.random() - 0.5) * strain, 0);
