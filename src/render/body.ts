@@ -33,11 +33,29 @@ interface Model {
 
 const models = new Map<string, Model>();
 
+/** The bytes of a data address. */
+export function toBytes(data: string): ArrayBuffer {
+  const text = atob(data.slice(data.indexOf(',') + 1)), bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes.buffer;
+}
+
+/** Leaves out the empty fourth number that pads each point in a file. */
+export function threes(packed: ArrayLike<number>, value: (x: number) => number): Float32Array {
+  const out = new Float32Array((packed.length / 4) * 3);
+  for (let from = 0, to = 0; from < packed.length; from += 4) {
+    out[to++] = value(packed[from]!);
+    out[to++] = value(packed[from + 1]!);
+    out[to++] = value(packed[from + 2]!);
+  }
+  return out;
+}
+
 /** Unpacks a model file, given as a data address. Each file is read once. */
 function read(data: string): Model {
   const known = models.get(data);
   if (known) return known;
-  const bytes = Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
+  const bytes = toBytes(data);
   const textLength = new DataView(bytes).getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, textLength))) as Model['header'];
   let offset = 4 + textLength;
@@ -48,9 +66,7 @@ function read(data: string): Model {
   };
   const parts: Model['parts'] = new Map();
   for (const { name, vertices: n, indices, pictured, coloured } of header.parts) {
-    const packed = next(Int16Array, n * 4);
-    const position = new Float32Array(n * 3);
-    for (let i = 0; i < n * 3; i++) position[i] = packed[Math.floor(i / 3) * 4 + (i % 3)]! * header.scale;
+    const position = threes(next(Int16Array, n * 4), (x) => x * header.scale);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(next(Int8Array, n * 4), 4, true));
@@ -59,9 +75,7 @@ function read(data: string): Model {
     if (pictured) geometry.setAttribute('uv', new THREE.BufferAttribute(next(Uint16Array, n * 2), 2, true));
     if (coloured) {
       // Stored as they look on a screen, and turned into amounts of light here.
-      const packed = next(Uint8Array, n * 4), color = new Float32Array(n * 3);
-      for (let i = 0; i < n * 3; i++) color[i] = LIGHT[packed[Math.floor(i / 3) * 4 + (i % 3)]!]!;
-      geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(threes(next(Uint8Array, n * 4), (x) => LIGHT[x]!), 3));
     }
     geometry.setIndex(new THREE.BufferAttribute(n > 65535 ? next(Uint32Array, indices) : next(Uint16Array, indices), 1));
     parts.set(name, geometry);

@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import handData from '../assets/hand/hand.bin?inline';
 import reliefPicture from '../assets/hand/relief.webp?inline';
 import skinPicture from '../assets/hand/skin.webp?inline';
+import { threes, toBytes } from './body';
 import { shaded, surface } from './palette';
 import { grid, strand } from './shape';
+import { surfaceRay } from './surfaceRay';
 
 // A detailed right hand with bones, made by tools/bake-hand.mjs. With no rotation it lies palm down,
 // fingers along -z, with the wrist at the origin.
@@ -38,7 +40,7 @@ let model: HandModel | undefined;
 
 /** Prepares the model once. Everything is part of the page itself, so nothing is downloaded. */
 export async function loadHand(): Promise<void> {
-  const bytes = Uint8Array.from(atob(handData.slice(handData.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
+  const bytes = toBytes(handData);
   const textLength = new DataView(bytes).getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, textLength))) as Header;
   let offset = 4 + textLength;
@@ -48,9 +50,7 @@ export async function loadHand(): Promise<void> {
     return array;
   };
   const n = header.vertices;
-  const packed = next(Int16Array, n * 4);
-  const position = new Float32Array(n * 3);
-  for (let i = 0; i < n * 3; i++) position[i] = packed[Math.floor(i / 3) * 4 + (i % 3)]! * header.scale;
+  const position = threes(next(Int16Array, n * 4), (x) => x * header.scale);
   const skin = new THREE.BufferGeometry();
   skin.setAttribute('position', new THREE.BufferAttribute(position, 3));
   skin.setAttribute('normal', new THREE.BufferAttribute(next(Int8Array, n * 4), 4, true));
@@ -152,11 +152,10 @@ export class Hand {
     const edge = end - 0.003;
     // The outline of the skin near its end, as a distance for each direction.
     const middle = new THREE.Vector3(0, -0.002, edge);
-    const inside = new THREE.Mesh(this.skin.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    const ray = surfaceRay(this.skin.geometry);
     const outline = Array.from({ length: 48 }, (_, i) => {
       const angle = (i / 48) * Math.PI * 2;
-      const [hit] = new THREE.Raycaster(middle, new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0)).intersectObject(inside);
-      return hit?.distance ?? 0.026;
+      return ray(middle, new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0))?.distance ?? 0.026;
     });
     return grid(48, 24, (u, v, out) => {
       const angle = -u * Math.PI * 2;

@@ -9,6 +9,8 @@ import { scatter } from './scatter';
 
 /** The pictures hold brightness as a share of this, which lets a few kilobytes do the work of an HDRI. */
 const BRIGHTEST = 4;
+/** The pictures begin this share of the way up from straight down, just below the horizon. The rest is never seen. */
+const BELOW = 0.46;
 
 export interface Sky {
   picture: string;
@@ -70,8 +72,8 @@ function dome({ picture }: Sky, radius: number, brightness = 1): THREE.Mesh<THRE
   if (!map) throw new Error('Call loadSkies first');
   const geometry = new THREE.SphereGeometry(radius, 48, 24);
   const uv = geometry.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
-  const material = new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false });
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 1 - uv.getX(i), (uv.getY(i) - BELOW) / (1 - BELOW));
+  const material = new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false, dithering: true });
   material.color.setScalar(BRIGHTEST * brightness);
   return new THREE.Mesh(geometry, material);
 }
@@ -115,7 +117,7 @@ function moonlight(look: Sky): THREE.Group {
     colors.push(color.r, color.g, color.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false })));
+  group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, dithering: true })));
   const clouds = dome(look, 176, 0.22);
   Object.assign(clouds.material, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   group.add(clouds);

@@ -34,8 +34,28 @@
           'The bird can jump three times in a row.',
           'Ember can hurt you too, so throw it from a distance.',
           'Ray strikes the moment you cast it.',
+          'Hold Bolt for a full charge, or tap it for quick shots.',
+          'After Ray is cast, the triangle in the middle fills up again. Wait for it to light.',
+          'The bottle with the red inside gives you back some health.',
+          'Tusk\'s boar can charge straight into an enemy.',
         ];
-        screen.querySelector('.tip').textContent = tips[Math.floor(Math.random() * tips.length)];
+        // A new tip every six seconds, or on a click anywhere but the buttons.
+        const tip = screen.querySelector('.tip');
+        let shown = Math.floor(Math.random() * tips.length), turning = 0;
+        tip.textContent = tips[shown];
+        const wait = () => (turning = setTimeout(nextTip, 6000));
+        const nextTip = () => {
+          clearTimeout(turning);
+          if (!document.body.classList.contains('loading') || screen.classList.contains('failed')) return;
+          shown = (shown + 1) % tips.length;
+          tip.textContent = tips[shown];
+          tip.classList.remove('fresh');
+          void tip.offsetWidth; // so that the same animation starts again
+          tip.classList.add('fresh');
+          wait();
+        };
+        wait();
+        screen.addEventListener('click', (e) => e.target.closest('button') || nextTip());
         // When the whole game is one file, its code streams into the page, and data-size says how long it will be.
         const timer = setInterval(() => {
           if ('running' in screen.dataset) return clearInterval(timer);
@@ -50,7 +70,7 @@
           clearInterval(timer);
           screen.classList.add('failed');
           screen.querySelector('.state').textContent = 'The game could not start';
-          screen.querySelector('.tip').textContent = 'Reload the page to try again. If that does not help, try another browser.';
+          tip.textContent = 'Reload the page to try again. If that does not help, try another browser.';
         };
         addEventListener('error', failed, true);
         addEventListener('unhandledrejection', failed);

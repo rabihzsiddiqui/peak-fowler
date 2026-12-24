@@ -11,6 +11,7 @@ import { inProgress, setupChoices, setupGraphics, setupPages, showMenu } from '.
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
 import { loadSkies } from './render/sky';
+import { loadStone } from './render/stonework';
 import { View } from './render/view';
 import { loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
@@ -25,14 +26,18 @@ const PATIENCE = 2500; // milliseconds that the loading screen waits for drawing
 const canvas = $<HTMLCanvasElement>('view');
 const settings = loadSettings(matchMedia('(pointer: coarse)').matches);
 const controls = new Controls(settings);
+const sound = new Sound();
+const music = new Music();
 await showLoading(0);
+// None of the sound holds up the way in. The menu's music comes first, as it is heard first.
+sound.prepare();
+void music.prepare('menu').then(() => music.prepare('match'));
+const stone = loadStone();
 await Promise.all([loadHand(), loadSkies()]);
 await showLoading(0.2);
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera, settings.graphics);
-const sound = new Sound();
 const thumbHelp = new AimHelp();
-const music = new Music();
 const hud = new Hud();
 
 let game: Game;
@@ -73,7 +78,6 @@ async function optimize(): Promise<void> {
   if (view.rehearsed) return;
   // This holds up the page, so let what was just clicked be drawn first.
   await new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn)));
-  music.prepare();
   view.rehearse();
   draw();
 }
@@ -241,6 +245,7 @@ function frame(now: number): void {
 }
 
 await showLoading(0.4);
+await stone;
 newGame();
 await showLoading(0.7);
 await warmUp();
