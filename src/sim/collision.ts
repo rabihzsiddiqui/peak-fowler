@@ -142,7 +142,7 @@ export interface Space {
   ahead: number;
   behind: number;
   above: number;
-  /** From the floor to the ceiling. */
+  /** From the floor to the ceiling, where both are in reach. */
   headroom: number;
 }
 
@@ -173,9 +173,11 @@ export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number):
     }
     const at = from(middle, vel, ahead);
     if (firstSolidHit(middle, at, solids) !== null) continue;
-    const [above, below] = [1, -1].map((way) => (firstSolidHit(at, vec(at.x, at.y + way * SPACE_REACH, at.z), solids) ?? 1) * SPACE_REACH) as [number, number];
-    space.above = Math.min(space.above, above);
-    space.headroom = Math.min(space.headroom, above + below);
+    const [above, below] = [1, -1].map((way) => firstSolidHit(at, vec(at.x, at.y + way * SPACE_REACH, at.z), solids)) as [number | null, number | null];
+    if (above === null) continue;
+    space.above = Math.min(space.above, above * SPACE_REACH);
+    // Only a floor and a ceiling together make a tunnel. A slope rises towards the animal under open sky, too.
+    if (below !== null) space.headroom = Math.min(space.headroom, (above + below) * SPACE_REACH);
   }
   return space;
 }
