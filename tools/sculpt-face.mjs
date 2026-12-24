@@ -88,10 +88,14 @@ function relief(x, y) {
   out += 5.5 * bump(a - 61, 12) * smoothstep(y, -4, 20) * (1 - smoothstep(y, 22, 46));
   // A slim bridge that opens into a small round tip, with soft wings beside it.
   const tip = smoothstep(-y, 16, 36);
-  out += nose(y - 0.035 * Math.min(a, 9) ** 2) * (0.8 * Math.exp(-((a / lerp(5, 7, tip)) ** 2.2)) + 0.2 * bump(a, 12));
-  out += 5 * bump(a - 7.6, 3.2) * bump(y + 39.4, 4.6);
+  const ridge = nose(y - 0.035 * Math.min(a, 9) ** 2) * (0.8 * Math.exp(-((a / lerp(5, 7.8, tip)) ** 2.2)) + 0.2 * bump(a, 12));
+  // The wings are small and round. They melt into the tip, and a soft crease parts them from the cheek.
+  const wing = Math.hypot((a - 7) / 5.2, (y + 40) / 6.2), full = 7.8 * (1 - smoothstep(wing, 0.15, 1.12));
+  out += softMax(ridge, full, 0.01 + 7 * smoothstep(full, 0, 6)) - 0.6 * bump(wing - 1.2, 0.26) * smoothstep(a, 7, 11);
   // The mouth stands out a little from the cheeks.
   out += 2.3 * bump(a, 14) * bump(y + 51, 7) - 0.8 * bump(a, 12) * bump(y + 71, 4);
+  // Beside the nose the cheeks are further back, so that it stands on her face with clear sides.
+  out -= 3.6 * bump(a - 17, 9) * smoothstep(-y, 12, 24) * (1 - smoothstep(-y, 40, 68));
   // The groove over the lips, the lips, and the hollow under them.
   out -= 0.8 * bump(a, 2.2) * bump(y + 51, 4);
   const line = -60.3 + 0.0016 * a * a;
@@ -128,6 +132,60 @@ function skin(x, y, smooth) {
   if (even) sunk = lerp(sunk, [[-4, 0], [-2, 0], [2, 0], [4, 0], [0, -2.5], [0, 2.5]].reduce((sum, [i, j]) => { const s = socket(a + i, y + j); return sum + ((s.level - z) * s.share) / 6; }, 0), even);
   const lid = (top ? 0.9 * bump(near - 1.5, 3) - 0.6 * bump(near - 5.4, 1.8) : 0.4 * bump(near - 1, 2.2)) * smoothstep(a, 14, 27) * (1 - smoothstep(a, 48, 58));
   return z + sunk + lid;
+}
+
+/** How firmly a place on the face keeps its shape when the skin is evened out: 1 at the lids, nose and lips, 0 on the open cheeks. */
+function firm(x, y) {
+  const a = Math.abs(x), lids = Math.abs(y) < 40 ? 1 - smoothstep(fromEye(x, y).d, 2, y > 0 ? 12 : 9) : 0;
+  const nose = (1 - smoothstep(a, lerp(5, 13, smoothstep(-y, 24, 36)), lerp(13, 19, smoothstep(-y, 24, 36)))) * smoothstep(-y, -12, 2) * (1 - smoothstep(-y, 46, 54));
+  const lips = (1 - smoothstep(a, 11, 20)) * smoothstep(-y, 46, 53) * (1 - smoothstep(-y, 70, 77));
+  const chin = 0.2 * (1 - smoothstep(a, 4, 30)) * smoothstep(-y, 70, 80);
+  return Math.max(lids, nose, lips, chin);
+}
+
+/**
+ * Evens out the skin between the features, like a sheet of thin metal that is held at the firm places and only
+ * leans on the shape elsewhere. Every point moves along its own direction. `hold` says how firmly it is held.
+ */
+function evenOut(points, faces, directions, hold) {
+  const n = points.length, links = Array.from({ length: n }, () => new Map()), area = new Float64Array(n);
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  for (const [a, b, c, d] of faces) for (const t of [[a, b, c], [a, c, d], [a, b, d], [b, c, d]]) t.forEach((i, k) => {
+    const j = t[(k + 1) % 3], l = t[(k + 2) % 3];
+    e1.subVectors(points[j], points[i]);
+    e2.subVectors(points[l], points[i]);
+    const cross = e1.clone().cross(e2).length();
+    if (cross < 1e-9) return;
+    const w = clamp(e1.dot(e2) / cross, 0.02, 20) / 4;
+    links[j].set(l, (links[j].get(l) ?? 0) + w);
+    links[l].set(j, (links[l].get(j) ?? 0) + w);
+    area[i] += cross / 12;
+  });
+  const free = hold.map((h) => h < Infinity), rows = links.map((m, i) => (free[i] || [...m.keys()].some((j) => free[j]) ? [...m] : null));
+  /** How much the sheet is bent at each point. */
+  const bent = (at) => rows.map((row, i) => { const out = new THREE.Vector3(); if (row) for (const [j, w] of row) out.addScaledVector(at(j), w).addScaledVector(at(i), -w); return out.divideScalar(area[i] || 1); });
+  /** The same turned back into a push on every point along its direction. */
+  const push = (curve) => {
+    const out = new Float64Array(n), sum = Array.from({ length: n }, () => new THREE.Vector3());
+    rows.forEach((row, i) => { if (row) for (const [j, w] of row) { sum[j].addScaledVector(curve[i], w); sum[i].addScaledVector(curve[i], -w); } });
+    for (let i = 0; i < n; i++) if (free[i]) out[i] = sum[i].dot(directions[i]);
+    return out;
+  };
+  const apply = (x) => { const moved = directions.map((d, i) => d.clone().multiplyScalar(x[i])), out = push(bent((i) => moved[i])); for (let i = 0; i < n; i++) if (free[i]) out[i] += hold[i] * area[i] * x[i]; return out; };
+  const scale = rows.map((row, i) => { if (!row || !free[i]) return 1; let own = 0, total = 0; for (const [j, w] of row) { total += w; own += w * w / (area[j] || 1); } return own + total * total / (area[i] || 1) + hold[i] * area[i]; });
+  const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+  const x = new Float64Array(n), rest = push(bent((i) => points[i])).map((v) => -v);
+  let z = rest.map((v, i) => v / scale[i]), go = z.slice(), size = dot(rest, z);
+  const start = size;
+  for (let k = 0; k < 600 && size > start * 1e-9; k++) {
+    const next = apply(go), step = size / dot(go, next);
+    for (let i = 0; i < n; i++) { x[i] += step * go[i]; rest[i] -= step * next[i]; }
+    z = rest.map((v, i) => v / scale[i]);
+    const now = dot(rest, z);
+    go = z.map((v, i) => v + (now / size) * go[i]);
+    size = now;
+  }
+  return x;
 }
 
 export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
@@ -217,8 +275,10 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     return z + centre.z + bend(x, y) * MM;
   };
 
+  /** How far the skin has come forward by evening it out, at a place on the face. */
+  let settled = () => 0;
   /** How far forward her skin is at a place on the face. */
-  const surface = (x, y) => skin(x, y, -depth(x, y) / MM);
+  const surface = (x, y) => skin(x, y, -depth(x, y) / MM) + settled(x, y);
 
   const nearest = (p) => {
     let best = Infinity, found;
@@ -228,16 +288,53 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   const point = (p, w) => ({ p, q: p.clone(), w: w ?? nearest(p) });
 
   // The head itself: a net of points that is finest around the nose, eyes and mouth.
-  const U = 132, R = 112;
+  const U = 150, R = 124;
   const verts = [], faces = [];
   const even = (t, k) => k * t + (1 - k) * t ** 3;
   for (let r = 0; r <= R; r++) for (let u = 0; u <= U; u++) {
-    const p = base(Math.PI * even((u / U) * 2 - 1, 0.3), across(clamp(-3 + 93 * even((r / R) * 2 - 1, 0.4), -89, 89.9)));
+    const p = base(Math.PI * even((u / U) * 2 - 1, 0.2), across(clamp(-3 + 93 * even((r / R) * 2 - 1, 0.3), -89, 89.9)));
     const x = p.x / MM, y = (p.y - eyeLevel) / MM;
     const smooth = -p.z / MM - bend(x, y);
     p.z = lerp(p.z, -skin(x, y, smooth) * MM, smoothstep(centre.z - p.z, 0.012, 0.04));
     verts.push(point(p));
     if (r < R && u < U) { const a = r * (U + 1) + u; faces.push([a, a + U + 1, a + U + 2, a + 1]); }
+  }
+  // Even out the skin. In front it moves straight forward and back, at the sides and under the chin in and out.
+  {
+    const at = verts.map(({ p }) => new THREE.Vector3(p.x, p.y - eyeLevel, p.z).divideScalar(MM));
+    const middle = new THREE.Vector3(0, centre.y - eyeLevel, centre.z).divideScalar(MM), forward = new THREE.Vector3(0, 0, -1);
+    const directions = at.map((p) => forward.clone().lerp(p.clone().sub(middle).normalize(), Math.max(smoothstep(Math.abs(p.x), 42, 64), smoothstep(-p.y, 66, 86), smoothstep(p.y, 34, 60))).normalize());
+    // Loosely held, the skin loses every bump narrower than about 50 mm and keeps the larger shape.
+    const hold = at.map((p, i) => {
+      const u = i % (U + 1);
+      if (p.z > -28 || p.y < -100 || p.y > 74 || u < 2 || u > U - 2 || i < (U + 1) * 3) return Infinity;
+      const edge = Math.max(smoothstep(p.z, -52, -30), smoothstep(-p.y, 90, 99), smoothstep(p.y, 40, 70));
+      return 10 ** lerp(-3.6, 0.6, Math.max(edge, firm(p.x, p.y)));
+    });
+    const moved = evenOut(at, faces, directions, hold);
+    const cells = new Map(), cell = (x, y) => `${Math.floor(x / 4)},${Math.floor(y / 4)}`;
+    faces.forEach((f, k) => {
+      if (at[f[0]].z > -60) return;
+      const xs = f.map((i) => at[i].x), ys = f.map((i) => at[i].y);
+      for (let x = Math.floor(Math.min(...xs) / 4); x <= Math.floor(Math.max(...xs) / 4); x++) for (let y = Math.floor(Math.min(...ys) / 4); y <= Math.floor(Math.max(...ys) / 4); y++) {
+        const key = `${x},${y}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(k);
+      }
+    });
+    settled = (x, y) => {
+      for (const k of cells.get(cell(x, y)) ?? []) {
+        const [a, b, c, d] = faces[k];
+        for (const [i, j, l] of [[a, b, c], [a, c, d]]) {
+          const [p, q, o] = [at[i], at[j], at[l]], all = (q.y - o.y) * (p.x - o.x) + (o.x - q.x) * (p.y - o.y);
+          const s = ((q.y - o.y) * (x - o.x) + (o.x - q.x) * (y - o.y)) / all, t = ((o.y - p.y) * (x - o.x) + (p.x - o.x) * (y - o.y)) / all;
+          if (s >= -1e-6 && t >= -1e-6 && s + t <= 1 + 1e-6) return s * moved[i] + t * moved[j] + (1 - s - t) * moved[l];
+        }
+      }
+      return 0;
+    };
+    verts.forEach((v, i) => { v.p.addScaledVector(directions[i], moved[i] * MM); v.q.copy(v.p); });
+    console.log('evened out by up to', Math.max(...moved.map(Math.abs)).toFixed(1), 'mm');
   }
   const head = clip({ verts, faces }, (p) => {
     const x = p.x / MM, y = (p.y - eyeLevel) / MM;
