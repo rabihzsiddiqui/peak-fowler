@@ -3,6 +3,7 @@ import { EMBER, HUNTERS, MINE } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
+import type { Theme } from '../sim/room';
 import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
@@ -16,13 +17,13 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { carved, glowSprite, GOLD, OVERCHARGED, skinOf, SPELL_COLOURS } from './palette';
+import { carved, glowSprite, GOLD, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
 import { LOB } from './lob';
 import { NightAir } from './mist';
 import { growTogether } from './morph';
-import { nightReflections } from './night';
 import { buildPad, buildPickup } from './props';
-import { buildScenery, MOON, NIGHT, type Scenery } from './scenery';
+import { buildScenery, type Scenery } from './scenery';
+import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { Tusk } from './tusk';
 
@@ -98,10 +99,13 @@ export class View {
   private pickups: THREE.Group[] = [];
   private pads: THREE.Group[] = [];
   private shots: ShotLook[] = [];
-  private moon!: THREE.DirectionalLight;
+  /** The sun or the moon, for the world and for your own arm. Only the first casts shadows. */
+  private sunlight: THREE.DirectionalLight[] = [];
   private skyGlow: THREE.HemisphereLight[] = [];
-  private air = new NightAir(NIGHT.mist, 0.016);
-  private reflections: THREE.Texture;
+  private fill = new THREE.DirectionalLight();
+  private air = new NightAir();
+  private theme: Theme = 'castle';
+  private reflections = new Map<Theme, THREE.Texture>();
   private scenery!: Scenery;
   private blooms!: Blooms;
   private downfalls!: Downfalls;
@@ -137,32 +141,24 @@ export class View {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.fog = this.air;
-    this.reflections = nightReflections(this.renderer);
     for (const scene of [this.scene, this.armScene]) {
       scene.environmentIntensity = 0.8;
-      const glow = new THREE.HemisphereLight(0x9aa3cc, 0x3a2f3d);
+      const glow = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight();
       this.skyGlow.push(glow);
-      scene.add(glow);
-      const moon = new THREE.DirectionalLight(NIGHT.moon, 2.6);
-      moon.position.copy(MOON);
-      scene.add(moon);
-      if (scene === this.scene) {
-        this.moon = moon;
-        moon.position.setLength(60);
-        moon.shadow.bias = -0.0006;
-        moon.shadow.normalBias = 0.03;
-        Object.assign(moon.shadow.camera, { near: 10, far: 110 });
-      }
+      this.sunlight.push(sun);
+      scene.add(glow, sun);
     }
-    // A little warmth from the side away from the moon keeps skin and gold from going grey.
-    const worldWarmth = new THREE.DirectionalLight(0xffc9a3, 0.8);
-    worldWarmth.position.set(-8, 5, 12);
-    this.scene.add(worldWarmth);
+    const { shadow } = this.sunlight[0]!;
+    shadow.bias = -0.0006;
+    shadow.normalBias = 0.03;
+    Object.assign(shadow.camera, { near: 10, far: 110 });
+    this.fill.position.set(-8, 5, 12);
+    this.scene.add(this.fill);
+    // A little warmth keeps skin and gold from going grey.
     const armWarmth = new THREE.DirectionalLight(0xffd9c4, 1.5);
     armWarmth.position.set(-3, 5, 6);
     this.armScene.add(armWarmth);
     this.scene.add(this.world);
-    this.applyLight();
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -178,15 +174,32 @@ export class View {
     this.resize();
   }
 
+  /** Sets the time of day, as far as the graphics settings allow. */
   private applyLight(): void {
-    const { shadows, mist, reflections } = this.graphics;
+    const { shadows, mist, reflections: mirrored } = this.graphics;
+    const { from, light, glow, fill, haze, rim } = SKIES[this.theme];
+    RIM.value.setRGB(...rim);
+    this.air.color.set(haze.color);
+    this.air.haze = haze.thickness;
     this.air.mist = MIST[mist];
-    for (const scene of [this.scene, this.armScene]) scene.environment = reflections === 'on' ? this.reflections : null;
-    // Without reflections their share of the light has to come from somewhere else.
-    for (const glow of this.skyGlow) glow.intensity = reflections === 'on' ? 1.05 : 1.7;
-    const { shadow } = this.moon;
+    if (mirrored === 'on' && !this.reflections.has(this.theme)) this.reflections.set(this.theme, reflections(this.renderer, this.theme));
+    for (const scene of [this.scene, this.armScene]) scene.environment = mirrored === 'on' ? this.reflections.get(this.theme)! : null;
+    for (const sky of this.skyGlow) {
+      sky.color.set(glow.above);
+      sky.groundColor.set(glow.below);
+      // Without reflections their share of the light has to come from somewhere else.
+      sky.intensity = mirrored === 'on' ? glow.strength : glow.alone;
+    }
+    for (const sun of this.sunlight) {
+      sun.color.set(light.color);
+      sun.intensity = light.strength;
+      sun.position.copy(from).setLength(60);
+    }
+    this.fill.color.set(fill.color);
+    this.fill.intensity = fill.strength;
+    const sun = this.sunlight[0]!, { shadow } = sun;
     const size = shadows === 'sharp' ? 2048 : 1024;
-    this.moon.castShadow = shadows !== 'off';
+    sun.castShadow = shadows !== 'off';
     if (shadow.mapSize.x === size) return;
     shadow.mapSize.set(size, size);
     shadow.map?.dispose();
@@ -198,14 +211,17 @@ export class View {
     const old = this.world.children.slice();
     this.world.clear();
     this.rehearsed = false;
+    this.theme = game.room.theme;
+    this.applyLight();
     this.scenery = buildScenery(game.room);
     this.scenery.adjust(this.graphics);
     this.world.add(this.scenery.group);
     // Anything outside the shadows' reach would be lit through the walls.
     const { max } = game.room.solids.find((s) => s.style === 'floor')!;
     const reach = Math.hypot(max.x, max.z) + 1;
-    Object.assign(this.moon.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
-    this.moon.shadow.camera.updateProjectionMatrix();
+    const { camera } = this.sunlight[0]!.shadow;
+    Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+    camera.updateProjectionMatrix();
 
     const add = <T extends THREE.Object3D>(object: T): T => {
       this.world.add(object);

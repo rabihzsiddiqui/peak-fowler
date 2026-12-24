@@ -61,7 +61,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `morph.ts` makes a hunter and their animal grow into each other: head to head, arm to wing or front leg, each part moves, turns and resizes until the two match.
     - `plumage.ts` is the feathers Kestrel's cape turns into, which open one after another along her arms.
     - `relief.ts` makes the castle's stone, wood and iron from their shape: colour, slope, shine, metal and shelter. `stonework.ts` turns those into materials and adds the damp.
-    - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers. `skyline.ts` builds the ruined castle beyond the walls in code, as four meshes with two small pictures, so it adds almost nothing to the download. `night.ts` has the photographed sky, which also lights the reflections, and `mist.ts` the haze and the fog on the ground.
+    - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers. `skyline.ts` builds the ruined castle beyond the walls in code, as four meshes with two small pictures, so it adds almost nothing to the download. `sky.ts` sets the time of day in each arena, night for the castle and sunset for the Mews: a photographed sky, which also lights the reflections, and the light that goes with it. `mist.ts` has the haze and the fog on the ground.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
 - `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
@@ -78,4 +78,4 @@ The bodies of the main character and Tusk start from the [MakeHuman](http://www.
 
 The lettering is [Grenze](https://github.com/Omnibus-Type/Grenze) and [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch), under the SIL Open Font License in `public/font-license.txt`.
 
-The night sky starts from a daytime HDRI by [Poly Haven](https://polyhaven.com/hdris), as packed in [@pmndrs/assets](https://github.com/pmndrs/assets), in the public domain (CC0).
+Both skies start from a daytime HDRI by [Poly Haven](https://polyhaven.com/hdris), as packed in [@pmndrs/assets](https://github.com/pmndrs/assets), in the public domain (CC0).
