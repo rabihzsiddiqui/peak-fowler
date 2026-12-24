@@ -19,7 +19,7 @@ function makeBody(): Body {
 }
 
 const stance = (right: number, left: number): Stance => ({ right: [right, 0, 0, 0], left: [left, 0, 0, 1], body: [0, 0, 0, 0] });
-const moves = (idle: number) => ({ idle: stance(idle, 0.2), ready: stance(1.3, 0.5), charge: stance(1, 1.2), strike: stance(1.6, -0.5), recover: 10 });
+const moves = (idle: number) => ({ idle: stance(idle, 0.2), ready: stance(1.3, 0.5), charge: stance(1, 1.2), strike: stance(1.6, -0.5), push: stance(1.5, 1.5), recover: 10 });
 const STYLE: Style = {
   feet: { wide: 0.2, lead: 0.2, out: 0.3 },
   gaits: {
@@ -34,7 +34,7 @@ const STYLE: Style = {
 };
 
 function start() {
-  const body = makeBody(), fighter = new Fighter(body, STYLE);
+  const body = makeBody(), fighter = new Fighter(body, STYLE, 'kestrel');
   let time = 0, stride = 0;
   const step = (spell: SpellId, charge = 0, speed = 0) => {
     time += 1 / 60;
@@ -91,23 +91,44 @@ describe('how hunters hold their arms', () => {
   });
 });
 
-describe('how hunters throw a charged Bolt', () => {
-  /** How far the hips lunge ahead and how high the arm is thrown, from where they were. */
-  const thrown = (charge: number, force?: Force) => {
+describe('how hunters throw a Bolt', () => {
+  /** Where they are at each step from the moment they throw it. */
+  const thrown = (charge: number, force: Force) => {
     const step = start();
-    let before = step('bolt', charge);
-    for (let i = 0; i < 90; i++) before = step('bolt', charge);
+    for (let i = 0; i < 90; i++) step('bolt', charge);
     step.cast(charge, force);
-    const seen = Array.from({ length: 60 }, () => step('bolt'));
-    return { lunge: Math.max(...seen.map((s) => s.lunge)) - before.lunge, arm: Math.max(...seen.map((s) => s.right)) };
+    return Array.from({ length: 60 }, () => step('bolt'));
   };
+  const most = (values: number[]) => Math.max(...values);
 
-  it('puts more of the body into it the stronger it is', () => {
-    const quick = thrown(0), full = thrown(1, 'full'), gold = thrown(1, 'gold');
-    expect(full.lunge).toBeGreaterThan(quick.lunge + 0.05);
-    expect(gold.lunge).toBeGreaterThan(full.lunge + 0.03);
-    expect(full.arm).toBeGreaterThan(quick.arm + 0.1);
-    expect(gold.arm).toBeGreaterThan(full.arm);
+  it('lunges further the stronger it is', () => {
+    const [quick, full, gold] = [thrown(0, 'quick'), thrown(1, 'full'), thrown(1, 'gold')].map((seen) => most(seen.map((s) => s.lunge)));
+    expect(full).toBeGreaterThan(quick! + 0.05);
+    expect(gold).toBeGreaterThan(full! + 0.03);
+  });
+
+  it('throws the arm up after a charged one, but holds both arms out for a gold one', () => {
+    const full = thrown(1, 'full'), gold = thrown(1, 'gold');
+    expect(most(full.map((s) => s.right))).toBeGreaterThan(1.75);
+    expect(most(gold.map((s) => s.right))).toBeLessThan(1.6);
+    for (const { left, right } of gold.slice(12, 22)) {
+      expect(left).toBeGreaterThan(1.3);
+      expect(right).toBeGreaterThan(1.3);
+    }
+    expect(full[14]!.left).toBeLessThan(0);
+  });
+
+  it('sweeps the shoulders from side to side with quick ones in a row', () => {
+    const step = start(), turned: number[] = [];
+    for (let i = 0; i < 60; i++) step('bolt');
+    for (let shot = 0; shot < 8; shot++) {
+      step.cast(0, 'quick');
+      let seen = step('bolt');
+      for (let i = 0; i < 6; i++) seen = step('bolt');
+      turned.push(seen.shoulders);
+    }
+    const ways = turned.slice(1).map((now, i) => Math.sign(now - turned[i]!)).slice(1);
+    ways.slice(1).forEach((way, i) => expect(way).toBe(-ways[i]!));
   });
 
   it('leaves them standing as before', () => {

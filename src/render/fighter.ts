@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import type { SpellId } from '../sim/arsenal';
+import type { HunterId, SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Body } from './body';
 import { openHand, type Motion } from './figure';
-import { type Force, throwBody, throwEnd } from './flick';
+import { Flick, type Force, releaseOf, throwBody, throwEnd } from './flick';
 import { type Footing, type Gait, Steps } from './gait';
-import { turn, type ArmPose } from './limbs';
+import { FINGERS, type HandPose, turn, type ArmPose } from './limbs';
 import { kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
 
 // How both hunters stand, run, jump and cast. Feet are placed on the ground first and the legs bend to reach them, so
@@ -27,8 +27,10 @@ interface Cast {
   ready: Stance;
   charge: Stance;
   strike: Stance;
-  /** How quickly the arm comes back from the strike. */
-  recover: number;
+  /** The strike of an overcharged Bolt, where it differs. */
+  push?: Stance;
+  /** How quickly the arm comes back from the strike. Bolt follows a movement of its own instead. */
+  recover?: number;
 }
 
 type Way = 'run' | 'strafe' | 'back';
@@ -63,6 +65,13 @@ const AHEAD = new THREE.Vector3(0, 0, -1);
 const LEAD = 0.2;
 /** How far the casting arm points where they look while they only stand there. It does so fully while casting. */
 const WATCH = 0.7;
+/** How far ahead the hand goes for a quick Bolt in first person, in metres, which stretches the arm of a body right out. */
+const REACH = 0.085;
+/** Seen from further away, the sideways sweep and the snap of the wrist are larger: radians for each metre, and times as far. */
+const SWEEP = 13;
+const WRIST = 1.4;
+/** How bright the light in the hand flares as each kind of Bolt leaves it. */
+const FLASH: Record<Force, number> = { quick: 0.4, full: 0.8, gold: 1 };
 
 export class Fighter {
   /** How far the casting arm is up, from 0 to 1. */
@@ -74,11 +83,18 @@ export class Fighter {
   private hold = 0;
   private strike = 0;
   private sinceCast = 9;
-  private power = 1;
   /** A charged Bolt is thrown with the whole body: how hard, how far the hips lunge after it and how far it throws the arm up. */
   private force: Force = 'quick';
   private lunge = 0;
   private kick = 0;
+  /** How far an overcharged Bolt is being pushed out with both hands, from 0 to 1. */
+  pushing = 0;
+  /** The light that flares in the hand as a Bolt leaves it, and how much of it is gold. */
+  flash = 0;
+  gilt = 0;
+  /** What the hand does in first person as it throws a Bolt. The arm and the hand of the body do the same. */
+  private bolt: Flick;
+  private throws = false;
   /** Seconds since Ember was thrown, and how far the arm was drawn back at the time. */
   private thrown = Infinity;
   private from = 0;
@@ -100,7 +116,8 @@ export class Fighter {
   private squash = 0;
   private landed = true;
 
-  constructor(private body: Body, private style: Style) {
+  constructor(private body: Body, private style: Style, hunter: HunterId) {
+    this.bolt = new Flick(hunter);
     const start = (name: string) => body.rest.get(name)!.start;
     const hip = start('thigh_r'), knee = start('calf_r'), ankle = start('foot_r');
     const leg = { hip: hip.y - ankle.y - runningSink(style), thigh: hip.distanceTo(knee), shin: knee.distanceTo(ankle) };
@@ -116,7 +133,7 @@ export class Fighter {
     this.force = force;
     this.from = this.drawn;
     if (spell === 'ember') this.thrown = 0;
-    this.power = spell === 'bolt' ? lerp(0.6, 1, charge) : 1;
+    if (spell === 'bolt') this.bolt.start(force === 'quick' ? 1 - openHand(charge) * 0.5 : 1, force);
   }
 
   /** How much of Ember's flame is in the hand, from 0 to 1. A new one grows after every throw. */
@@ -127,9 +144,19 @@ export class Fighter {
   get throwing(): boolean {
     return this.force !== 'quick' && this.sinceCast < throwEnd(this.force);
   }
-  /** How far the wrist is flicked down by a throw, in radians. */
-  get flick(): number {
-    return lobArm(this.thrown).wrist * this.raised;
+  /** The casting hand, moved on from how it is held by what it throws. */
+  gesture(held: HandPose): HandPose {
+    if (this.throws) {
+      const { bolt, raised } = this, hand = { ...held };
+      hand.wrist += bolt.wrist[0] * WRIST * raised;
+      hand.roll += bolt.arm.roll * raised;
+      FINGERS.forEach((name, i) => {
+        const { open, grip } = bolt.finger(i);
+        hand[name] += (grip - held[name] * open * 0.8) * raised;
+      });
+      return hand;
+    }
+    return this.thrown < LOB.back ? { ...held, wrist: held.wrist + lobArm(this.thrown).wrist * this.raised } : held;
   }
 
   /** Poses everything but the arms, which are left in `arms`. */
@@ -146,9 +173,19 @@ export class Fighter {
     this.hold = p.charge > 0 ? 0.5 : this.hold - dt;
     this.raised += ((this.hold > 0 ? 1 : 0) - this.raised) * near(this.hold > 0 ? 24 : 5);
     const striking = this.sinceCast < 0.09;
+    this.bolt.update(dt);
+    this.throws = p.spell === 'bolt' && this.bolt.moving;
     const thrown = p.spell === 'bolt' && this.force !== 'quick' && this.throwing ? throwBody(this.force, this.sinceCast) : undefined;
+    // A quick Bolt takes the arm as far out as the hand goes in first person.
     if (thrown) this.strike += (thrown.strike - this.strike) * near(90);
-    else this.strike += ((striking ? this.power : 0) - this.strike) * near(striking ? 32 : style.casts[p.spell].recover);
+    else if (p.spell === 'bolt') this.strike += (this.bolt.arm.ahead / REACH - this.strike) * near(90);
+    else this.strike += ((striking ? 1 : 0) - this.strike) * near(striking ? 32 : style.casts[p.spell].recover!);
+    const gold = thrown && this.force === 'gold';
+    this.pushing += ((gold ? 1 : 0) - this.pushing) * near(gold ? 60 : 14);
+    const leaves = this.sinceCast - dt - (this.force === 'quick' ? 0 : releaseOf(this.force));
+    if (p.spell === 'bolt' && leaves <= 0 && leaves > -dt - 1e-6) this.flash = FLASH[this.force];
+    else this.flash *= Math.exp(-dt * (this.bolt.pouring ? 4.5 : 16));
+    this.gilt = this.force === 'gold' ? Math.min(1, this.flash * 6) : 0;
     this.lunge += ((thrown?.lunge ?? 0) - this.lunge) * near(thrown ? 60 : 14);
     this.kick += ((thrown?.kick ?? 0) - this.kick) * near(thrown ? 60 : 14);
     const draw = openHand(p.charge);
@@ -190,7 +227,8 @@ export class Fighter {
     // ---- The pose from the hips up ----
     const spell = style.casts[p.spell];
     this.guard = this.guard ? mix(this.guard, spell.idle, near(10)) : spell.idle;
-    let casting = mix(mix(spell.ready, spell.charge, thrown ? this.from * thrown.coil : this.drawn), spell.strike, this.strike);
+    const strike = spell.push && this.pushing > 0.001 ? mix(spell.strike, spell.push, this.pushing) : spell.strike;
+    let casting = mix(mix(spell.ready, spell.charge, thrown ? this.from * thrown.coil : this.drawn), strike, this.strike);
     if (p.spell === 'ember' && this.thrown < LOB.back) {
       // The body turns into the throw while the hand goes round: forwards and up, over with a flick, down and back.
       casting = mix(mix(spell.ready, spell.charge, this.from * lobDrawn(this.thrown)), spell.strike, lobPush(this.thrown));
@@ -198,9 +236,11 @@ export class Fighter {
       casting.right = [from[0] + swing, from[1], from[2], from[3] + elbow];
     }
     // A charged Bolt pulls the body after the hand, and then its force throws the arm up and the shoulders back.
+    // Quick ones in a row sweep from side to side and up and down, and the shoulders go with them.
     const { lunge, kick } = this, [swing, splay, twist, elbow] = casting.right, [hipTurn, chestTurn, bend, low] = casting.body;
-    casting.right = [swing + kick * 0.42, splay + kick * 0.06, twist, elbow + kick * 0.55];
-    casting.body = [hipTurn + lunge * 0.1, chestTurn + lunge * 0.14 - kick * 0.22, bend + lunge * 0.1 - kick * 0.16, low + lunge * 0.025];
+    const sweep = this.throws && this.force === 'quick' ? this.bolt.arm.across * SWEEP : 0, shake = this.throws ? this.bolt.tremor * Math.sin(time * 95) * 0.025 : 0;
+    casting.right = [swing + kick * 0.42 + shake - sweep * 0.45, splay + kick * 0.06 - sweep, twist + sweep * 0.5, elbow + kick * 0.55];
+    casting.body = [hipTurn + lunge * 0.1 + sweep * 0.25, chestTurn + lunge * 0.14 - kick * 0.22 + sweep * 0.7, bend + lunge * 0.1 - kick * 0.16, low + lunge * 0.025];
     // The free arm balances a cast made standing. On the run it swings with the legs instead, cast or no cast.
     casting.left = mix(casting, style.sprint, moving).left;
     const { right, left, body } = mix(mix(this.guard, style.sprint, sprint), casting, raised);

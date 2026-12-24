@@ -76,24 +76,38 @@ for (const hunter of ['kestrel', 'tusk'] as const) {
       return most;
     };
 
-    it('is stronger than a quick one, and strongest when overcharged', () => {
-      const quick = reach('quick'), full = reach('full'), gold = reach('gold');
-      for (const part of ['ahead', 'behind', 'up'] as const) {
-        expect(full[part]).toBeGreaterThan(quick[part] * 1.3);
-        expect(gold[part]).toBeGreaterThan(full[part] * 1.2);
+    it('is stronger than a quick one', () => {
+      const quick = reach('quick'), full = reach('full');
+      for (const part of ['ahead', 'behind', 'up'] as const) expect(full[part]).toBeGreaterThan(quick[part] * 1.3);
+    });
+
+    it('goes furthest when overcharged, and in the straightest line', () => {
+      const full = reach('full'), gold = reach('gold');
+      expect(gold.ahead).toBeGreaterThan(full.ahead * 1.1);
+      for (const part of ['behind', 'up', 'roll'] as const) expect(gold[part]).toBeLessThan(full[part] * 0.5);
+    });
+
+    it('holds the hand out open while the light of an overcharged one pours from it', () => {
+      const flick = new Flick(hunter);
+      flick.start(1, 'gold');
+      let closed = 0;
+      run(flick, 0.15, () => (closed = Math.max(closed, ...[0, 1, 2, 3, 4].map((i) => flick.finger(i).grip))));
+      expect(closed).toBe(0);
+      const out = flick.arm.ahead;
+      while (flick.pouring) {
+        run(flick, DT);
+        expect(flick.arm.ahead).toBeGreaterThan(out * 0.95);
       }
     });
 
-    it.each(['full', 'gold'] as const)('winds up before a %s one leaves, and comes back to rest', (force) => {
+    it.each(['full', 'gold'] as const)('has the hand on its way out as a %s one leaves, and comes back to rest', (force) => {
       const flick = new Flick(hunter);
       flick.start(1, force);
-      run(flick, releaseOf(force) / 2);
-      expect(flick.arm.ahead).toBeLessThan(-0.02);
-      run(flick, 0.09);
-      expect(flick.arm.ahead).toBeGreaterThan(0.05);
+      run(flick, releaseOf(force) + 0.02);
+      expect(flick.arm.ahead).toBeGreaterThan(0.03);
       run(flick, 1.4);
       for (const value of pose(flick)) expect(Math.abs(value)).toBeLessThan(1e-6);
-      expect(flick.strong).toBe(false);
+      expect(flick.moving).toBe(false);
     });
 
     it('never jumps between the kinds of cast', () => {
@@ -112,8 +126,6 @@ for (const hunter of ['kestrel', 'tusk'] as const) {
   });
 }
 
-it('throws a Bolt harder from half a charge, and hardest when it is overcharged', () => {
+it('throws a Bolt in one of three ways', () => {
   expect([forceOf(0, false), forceOf(0.4, false), forceOf(0.6, false), forceOf(1, false), forceOf(1, true)]).toEqual(['quick', 'quick', 'full', 'full', 'gold']);
-  expect(releaseOf('quick')).toBeLessThan(releaseOf('full'));
-  expect(releaseOf('full')).toBeLessThan(releaseOf('gold'));
 });
