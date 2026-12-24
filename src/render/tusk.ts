@@ -33,7 +33,7 @@ const STYLE: Style = {
   feet: { wide: 0.33, lead: 0.12, out: 0.4 },
   run: { cycle: 3.7, contact: 0.31, narrow: 0.13, kick: 0.26, lean: 0.52, bounce: 0.045, roll: 0.11, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
-  sprint: { right: [0.05, 0.38, 0.2, 1.4], left: [0.05, 0.38, 0.2, 1.4], body: [0, 0, 0.2, 0.06] },
+  sprint: { right: [0.05, 0.38, 0.02, 1.4], left: [0.05, 0.38, 0.02, 1.4], body: [0, 0, 0.2, 0.06] },
   casts: {
     // A heavy shove with the open hand. Charging, he winds it up at his side.
     bolt: {
