@@ -100,6 +100,8 @@
     <div id="touch">
       <div id="stick"><div id="knob"></div></div>
       <div class="button" id="fire" data-action="fire">Cast</div>
+      <div class="button joystick" id="aim" data-action="aim"><span>Aim</span><i></i></div>
+      <div class="button joystick" id="charge" data-action="charge"><span>Charge</span><i></i></div>
       <div class="button" id="jump" data-action="jump">Jump</div>
       <div class="button" id="form" data-action="form">Form</div>
       <div class="button" id="spell" data-action="cycle">Spell</div>
@@ -146,6 +148,8 @@
             <dl class="touch-help">
               <dt>Move</dt><dd>Drag on the left</dd>
               <dt>Aim</dt><dd>Drag on the right, or on a button</dd>
+              <dt class="auto-help">Auto fire</dt><dd class="auto-help">Hold Aim and steer. It casts when your crosshair is on someone.</dd>
+              <dt class="auto-help">Charge</dt><dd class="auto-help">Hold Charge and steer. It casts once it is full and on someone, or when you let go.</dd>
             </dl>
             <dl class="mouse-help">
               <dt>Move</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd>
@@ -161,12 +165,13 @@
           <section role="tabpanel" id="settings-page" aria-labelledby="settings-tab" hidden>
             <label for="sensitivity">Aim speed <output id="sensitivity-value"></output></label>
             <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
+            <label class="check touch-help">Auto fire <input id="auto-fire" type="checkbox" /></label>
+            <label class="check touch-help">Aim assist <input id="aim-help" type="checkbox" /></label>
             <label for="music">Music volume <output id="music-value"></output></label>
             <input id="music" type="range" min="0" max="1" step="0.05" />
             <label for="effects">Effects volume <output id="effects-value"></output></label>
             <input id="effects" type="range" min="0" max="1" step="0.05" />
             <label class="check">Optimize before matches <input id="optimize-always" type="checkbox" /></label>
-            <label class="check touch-help">Aim assist <input id="aim-help" type="checkbox" /></label>
           </section>
         </div>
       </div>

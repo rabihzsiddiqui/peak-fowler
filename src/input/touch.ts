@@ -5,30 +5,57 @@ const DEAD_ZONE = 6;
 const LOOK_SPEED = 0.0055; // radians per CSS pixel at aim speed 1
 
 interface Finger {
-  role: 'move' | 'look';
+  /** `steer` aims with a button that has turned into a joystick. */
+  role: 'move' | 'look' | 'steer';
   action?: Action;
   button?: HTMLElement;
   x: number;
   y: number;
 }
 
-/** Left half: a stick that appears under the thumb and stays there until the thumb lands somewhere else. Right half: drag to aim, including from a button. */
+/** How far a stick is pushed from where the thumb landed, at most 1, and where that puts its knob in pixels. */
+function push(finger: Finger, x: number, y: number) {
+  const dx = x - finger.x, dy = y - finger.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  // Past the edge, the knob waits at the rim in the thumb's direction.
+  const reach = Math.min(distance, STICK_RADIUS);
+  const strength = Math.max(0, reach - DEAD_ZONE) / (STICK_RADIUS - DEAD_ZONE);
+  return { right: (dx / distance) * strength, down: (dy / distance) * strength, knob: `translate(${(dx / distance) * reach}px, ${(dy / distance) * reach}px)` };
+}
+
+/**
+ * Left half: a stick that appears under the thumb and stays there until the thumb lands somewhere else. Right half: drag to
+ * aim, including from a button. With auto fire, two of the buttons turn into sticks to aim with instead.
+ */
 export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): void } {
   const stick = layer.querySelector<HTMLElement>('#stick')!;
   const knob = layer.querySelector<HTMLElement>('#knob')!;
   const fingers = new Map<number, Finger>();
 
   function moveStick(finger: Finger, x: number, y: number): void {
-    const dx = x - finger.x, dy = y - finger.y;
-    const distance = Math.hypot(dx, dy) || 1;
-    // Past the edge, the knob waits at the rim in the thumb's direction.
-    const reach = Math.min(distance, STICK_RADIUS);
-    const strength = Math.max(0, reach - DEAD_ZONE) / (STICK_RADIUS - DEAD_ZONE);
-    controls.moveX = (dx / distance) * strength;
-    controls.moveY = (-dy / distance) * strength;
+    const { right, down, knob: place } = push(finger, x, y);
+    controls.moveX = right;
+    controls.moveY = -down;
     stick.style.left = `${finger.x}px`;
     stick.style.top = `${finger.y}px`;
-    knob.style.transform = `translate(${(dx / distance) * reach}px, ${(dy / distance) * reach}px)`;
+    knob.style.transform = place;
+  }
+
+  function steer(finger: Finger, x: number, y: number): void {
+    const { right, down, knob: place } = push(finger, x, y);
+    controls.pushX = right;
+    controls.pushY = down;
+    finger.button!.querySelector('i')!.style.transform = place;
+  }
+
+  /** Turns a button into a joystick, right where the thumb is. */
+  function unfold(finger: Finger, joystick: 'aim' | 'charge'): void {
+    // Only one at a time: with two thumbs on them, the last one aims.
+    for (const [id, other] of fingers) if (other.role === 'steer') lift(id);
+    const { left, top, width, height } = finger.button!.getBoundingClientRect();
+    finger.button!.style.translate = `calc(50% + ${finger.x - left - width / 2}px) calc(50% + ${finger.y - top - height / 2}px)`;
+    controls.joystick = joystick;
+    steer(finger, finger.x, finger.y);
   }
 
   function restStick(): void {
@@ -42,6 +69,12 @@ export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): v
     if (!finger) return;
     fingers.delete(id);
     if (finger.role === 'move') restStick();
+    if (finger.role === 'steer') {
+      controls.pushX = controls.pushY = 0;
+      controls.joystick = null;
+      finger.button!.style.translate = '';
+      finger.button!.querySelector('i')!.style.transform = '';
+    }
     if (finger.action) controls.release(finger.action, `touch${id}`);
     finger.button?.classList.remove('down');
   }
@@ -52,10 +85,12 @@ export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): v
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-action]') ?? undefined;
     const wanted = button?.dataset.action;
     if (wanted === 'cycle') controls.cycle = 1;
-    const action = wanted === 'cycle' ? undefined : (wanted as Action | undefined);
+    const joystick = wanted === 'aim' || wanted === 'charge' ? wanted : undefined;
+    const action = joystick || wanted === 'cycle' ? undefined : (wanted as Action | undefined);
     const moving = [...fingers.values()].some((f) => f.role === 'move');
-    const role = !button && !moving && e.clientX < layer.clientWidth / 2 ? 'move' : 'look';
+    const role = joystick ? 'steer' : !button && !moving && e.clientX < layer.clientWidth / 2 ? 'move' : 'look';
     const finger: Finger = { role, action, button, x: e.clientX, y: e.clientY };
+    if (joystick) unfold(finger, joystick);
     fingers.set(e.pointerId, finger);
     if (action) controls.press(action, `touch${e.pointerId}`);
     button?.classList.add('down');
@@ -70,6 +105,10 @@ export function setupTouch(layer: HTMLElement, controls: Controls): { reset(): v
     if (!finger) return;
     if (finger.role === 'move') {
       moveStick(finger, e.clientX, e.clientY);
+      return;
+    }
+    if (finger.role === 'steer') {
+      steer(finger, e.clientX, e.clientY);
       return;
     }
     controls.look(e.clientX - finger.x, e.clientY - finger.y, LOOK_SPEED * controls.touchSlowdown);

@@ -671,6 +671,11 @@ body {
   stroke: none;
 }
 
+/* The jumps she has left are the blue of the feathers on her life bar. */
+[data-hunter='kestrel'] #crosshair .charge {
+  fill: #3c4fe2;
+}
+
 #crosshair .core {
   opacity: 0;
 }
@@ -951,6 +956,74 @@ body {
   bottom: calc(158px + var(--bottom));
   width: 68px;
   height: 68px;
+}
+
+/*
+ * Auto fire. Aim takes the place of Cast, next to Charge, and Cast moves aside. Every button is placed by its middle, so
+ * that it stays there as it grows into a joystick.
+ */
+.joystick,
+body:not(.auto-fire) .auto-help {
+  display: none;
+}
+
+.auto-fire .joystick {
+  display: grid;
+}
+
+.auto-fire #touch .button {
+  right: calc(var(--x) + var(--right));
+  bottom: calc(var(--y) + var(--bottom));
+  width: var(--size);
+  height: var(--size);
+  translate: 50% 50%;
+}
+
+#touch {
+  #aim { --x: 82px; --y: 94px; --size: 92px; font: 600 24px/1 var(--display); }
+  #charge { --x: 178px; --y: 66px; --size: 80px; }
+  #jump { --x: 162px; --y: 154px; --size: 64px; }
+  #form { --x: 74px; --y: 188px; --size: 60px; }
+  #fire { --x: 252px; --y: 102px; --size: 60px; }
+  #spell { --x: 230px; --y: 172px; --size: 56px; }
+}
+
+.auto-fire #touch #fire {
+  font: inherit;
+}
+
+.joystick :is(span, i) {
+  grid-area: 1 / 1;
+  transition: opacity 0.12s, scale 0.12s;
+}
+
+.joystick {
+  transition: width 0.12s, height 0.12s;
+}
+
+.joystick i {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #f3d79c, #9a6c33);
+  opacity: 0;
+  scale: 0.4;
+}
+
+#touch :is(#aim, #charge).down {
+  --size: 124px;
+
+  z-index: 1;
+  background: radial-gradient(rgb(26 28 66 / 0.25), rgb(8 9 22 / 0.5));
+
+  span {
+    opacity: 0;
+  }
+
+  i {
+    opacity: 1;
+    scale: 1;
+  }
 }
 
 /* The stick starts here as a hint, then stays wherever the thumb last landed. */
@@ -1513,6 +1586,17 @@ body:not(.touch) .touch-help {
 
   .touch #feed {
     top: calc(170px + var(--top));
+  }
+
+  /* Cast and Spell go on top, as the left thumb's stick is where they would be. */
+  #touch #fire {
+    --x: 72px;
+    --y: 262px;
+  }
+
+  #touch #spell {
+    --x: 150px;
+    --y: 234px;
   }
 }
 

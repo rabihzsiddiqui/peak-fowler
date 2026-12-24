@@ -1,7 +1,7 @@
 import type { SpellId } from '../sim/arsenal';
 import { firstSolidHit } from '../sim/collision';
 import { bodySpheres, eyeOf, TARGET_RADIUS, TICK, type Game } from '../sim/game';
-import { lookDirection } from '../sim/vec';
+import { lookDirection, vec, type Vec3 } from '../sim/vec';
 
 // Help for thumbs, which are far less exact than a mouse. It never aims for you: it only acts on something in plain
 // sight that you are already almost aiming at, and only while a thumb is busy.
@@ -17,8 +17,7 @@ const FREE = 0.4;
 /** How far outside a target's edge the help reaches, in radians: about its own size, within these limits. */
 const REACH = [0.026, 0.07] as const;
 
-interface Mark {
-  /** Tells one part of one target or opponent from another. */
+interface Pull {
   name: string;
   /** 1 on the target, falling to 0 where the help ends. */
   hold: number;
@@ -28,17 +27,28 @@ interface Mark {
   pitch: number;
 }
 
+/** Part of something you can hit. */
+export interface Mark {
+  /** Tells one part of one target or opponent from another. */
+  name: string;
+  pos: Vec3;
+  radius: number;
+  vel: Vec3;
+}
+
+/** Every part of every target and opponent that you could hit. */
+export const marks = (game: Game): Mark[] => [
+  ...game.targets.filter((t) => t.health > 0).map((t) => ({ name: `target ${t.pos.x} ${t.pos.y} ${t.pos.z}`, pos: t.pos, radius: TARGET_RADIUS, vel: vec() })),
+  ...game.players.slice(1).filter((p) => p.health > 0).flatMap((p) => bodySpheres(p).map((sphere, i) => ({ name: `player ${p.id} ${p.inForm} ${i}`, vel: p.vel, ...sphere }))),
+];
+
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** The target or opponent in plain sight that is closest to the aim. */
-function markAt(game: Game, yaw: number, pitch: number): Mark | undefined {
+function markAt(game: Game, yaw: number, pitch: number): Pull | undefined {
   const eye = eyeOf(game.players[0]!), dir = lookDirection(yaw, pitch);
-  const spheres = [
-    ...game.targets.filter((t) => t.health > 0).map((t) => ({ name: `target ${t.pos.x} ${t.pos.y} ${t.pos.z}`, pos: t.pos, radius: TARGET_RADIUS })),
-    ...game.players.slice(1).filter((p) => p.health > 0).flatMap((p) => bodySpheres(p).map((sphere, i) => ({ name: `player ${p.id} ${p.inForm} ${i}`, ...sphere }))),
-  ];
-  let best: Mark | undefined;
-  for (const { name, pos, radius } of spheres) {
+  let best: Pull | undefined;
+  for (const { name, pos, radius } of marks(game)) {
     const dx = pos.x - eye.x, dy = pos.y - eye.y, dz = pos.z - eye.z;
     const distance = Math.hypot(dx, dy, dz);
     if (distance <= radius) continue;
@@ -61,7 +71,7 @@ export interface Thumbs {
 export class AimHelp {
   /** Multiplier for touch aiming: lower on a target. */
   slowdown = 1;
-  private last?: Mark;
+  private last?: Pull;
 
   /** Nudges the aim for one tick. Call it with the aim the next command will carry. */
   guide(game: Game, aim: { yaw: number; pitch: number }, { aiming, firing, moving }: Thumbs, spell: SpellId): void {

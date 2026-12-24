@@ -29,6 +29,8 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | Jump, twice to go higher, or three times as the bird | Space | Jump |
 | See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | |
 
+On a phone, Settings has Auto fire. Hold Aim and it turns into a joystick that casts whenever your crosshair is on someone. With a spell that charges, hold Charge instead: it casts once it is full and on someone, or when you let go. A smaller Cast button stays for everything else.
+
 Opponents are the hunter you didn't pick, then both hunters in their other colours: Hawk is the other Kestrel, and Ivory the other Tusk.
 
 Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot that bends slightly towards an opponent near the crosshair. Ember hurts whoever casts it if they stand too close.
@@ -38,7 +40,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/sim` holds the rules, the arena and the bots. It never touches the browser or Three.js, so it can later run on a server.
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
     - `room.ts` has the arena layouts: the Castle, the Mews and the practice room. Bots work out their own routes from them. A pickup marked `crowd` only appears with that many players or more.
-- `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch.
+- `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch, and `autoFire.ts` casts for thumbs that aim with a joystick, once Auto fire is on in the settings.
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk. All of it reshapes while you are an animal: the bird's crosshair counts her seeds and the jumps she has left. A soft dark edge frames the view through your hunter's eyes, and lifts while you follow the animal.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, and the rest built by `tools/bake-sounds.mjs`.

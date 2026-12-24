@@ -1,5 +1,6 @@
 import { Sound } from './audio';
 import { AimHelp } from './input/aimHelp';
+import { AutoFire } from './input/autoFire';
 import { Controls } from './input/controls';
 import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
@@ -38,6 +39,7 @@ await showLoading(0.2);
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera, settings.graphics);
 const thumbHelp = new AimHelp();
+const autoFire = new AutoFire();
 const hud = new Hud();
 
 let game: Game;
@@ -166,17 +168,21 @@ setupGraphics(settings.graphics, () => {
 
 const sensitivity = $<HTMLInputElement>('sensitivity');
 const aimHelp = $<HTMLInputElement>('aim-help');
+const autoFiring = $<HTMLInputElement>('auto-fire');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
 const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
 sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
+autoFiring.checked = settings.autoFire;
 optimizeAlways.checked = settings.optimize;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
 function applySettings(): void {
   settings.sensitivity = Number(sensitivity.value);
   settings.aimHelp = aimHelp.checked;
+  settings.autoFire = autoFiring.checked;
+  document.body.classList.toggle('auto-fire', settings.autoFire);
   settings.optimize = optimizeAlways.checked;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
@@ -186,7 +192,7 @@ function applySettings(): void {
   for (const key of ['music', 'effects'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, optimizeAlways, musicVolume, effectsVolume]) {
+for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, musicVolume, effectsVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
@@ -207,6 +213,7 @@ function tick(): void {
   else thumbHelp.reset();
   controls.touchSlowdown = thumbHelp.slowdown;
   const command = controls.take();
+  autoFire.guide(game, command, controls.joystick);
   const respawning = game.players[0]!.health <= 0;
   stepGame(game, [respawning ? IDLE : command, ...bots.map((bot) => bot.think(game))]);
   // A new life starts somewhere else, so jump there and face the way the spawn point does.
@@ -229,6 +236,7 @@ function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   if (playing) {
+    controls.steer(dt);
     behind += dt;
     while (behind >= TICK) {
       behind -= TICK;

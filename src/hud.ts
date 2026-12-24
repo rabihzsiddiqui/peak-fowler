@@ -2,7 +2,7 @@ import { element, $ } from './dom';
 import { LifeBar } from './lifeBar';
 import { Reticle } from './reticle';
 import type { HunterId } from './sim/arsenal';
-import { MAX_HEALTH, ranking, type Game } from './sim/game';
+import { chargeable, MAX_HEALTH, ranking, type Game } from './sim/game';
 import { SpellWheel } from './spellWheel';
 
 /** What the HUD needs to know about the view that it is drawn over. */
@@ -58,6 +58,7 @@ export class Hud {
     this.life.update(Math.max(0, p.health) / MAX_HEALTH, beast, dt);
     $('health').classList.toggle('burning', !!p.burn);
     this.spells.update(p, beast > 0.5);
+    $('charge').hidden = p.inForm || !chargeable(p);
     $('eyes').style.opacity = within.toFixed(2);
     $('sight').style.opacity = passing.toFixed(2);
     $('hurt').style.opacity = String(Math.max(0, this.hurtFlash) * 0.8);
