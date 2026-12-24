@@ -7,8 +7,26 @@ const { smoothstep, lerp, clamp } = THREE.MathUtils;
 const MM = 0.000972;
 const bump = (x, width) => Math.exp(-((x / width) ** 2));
 
+/** A smooth line through points given from top to bottom as [height, value]. */
+function through(points) {
+  const slope = points.map((_, i) => { const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0]); });
+  return (y) => {
+    if (y >= points[0][0]) return points[0][1];
+    const i = points.findIndex(([h]) => h <= y);
+    if (i < 0) return points.at(-1)[1];
+    const [h0, v0] = points[i - 1], [h1, v1] = points[i], long = h1 - h0, t = (y - h0) / long;
+    return v0 * (1 + 2 * t) * (1 - t) ** 2 + slope[i - 1] * long * t * (1 - t) ** 2 + v1 * t * t * (3 - 2 * t) + slope[i] * long * t * t * (t - 1);
+  };
+}
+// The lines below are measured off the front and side views of the head sheet.
 /** Half the width of the face at each height, down to the chin. */
-const OUTLINE = [[30, 70], [0, 69], [-20, 66.5], [-34, 61.5], [-46, 54.5], [-58, 46], [-69, 35.5], [-79, 23], [-87, 12]];
+const outline = through([[30, 70], [0, 69], [-20, 66], [-34, 61], [-46, 55.5], [-54, 50.5], [-61, 43.5], [-65, 39], [-70, 33], [-76, 25.5], [-82, 19], [-88, 12], [-94, 7]]);
+/** How far forward the middle of the face is below the eyes, without the nose and lips. */
+const front = through([[0, 134.4], [-10, 134.6], [-20, 135.5], [-35, 136.3], [-47, 135.4], [-58, 132.5], [-68, 128.9], [-74, 127.2], [-80, 126.2], [-86, 125.4], [-94, 123.5]]);
+/** How far forward the edge of the jaw is: it climbs from the chin to the corner under the ear, then goes up. */
+const jaw = through([[-20, 40], [-46, 45], [-58, 50], [-66, 58], [-78, 82], [-91, 108], [-96, 118]]);
+/** How far the nose stands out, from the brow to the lip: a gentle dip, then a small tip that turns up. */
+const nose = through([[24, 0], [10, 1.6], [2, 2.6], [-5, 2.7], [-12, 3.3], [-18, 4.9], [-24.5, 8.1], [-31, 12], [-35.4, 13.7], [-37.8, 13.4], [-40, 11.8], [-42, 9], [-44, 4.6], [-46.4, 1.3], [-49, 0]]);
 /** The eyelids, from the inner corner to the outer one. */
 const UPPER = [[19, -6.3], [23, -1.4], [27.5, 2.2], [33, 4.4], [39, 5.1], [46, 4.9], [52.5, 3.8], [57, 2]];
 const LOWER = [[19, -6.3], [27, -7.7], [36, -8.6], [44, -8], [50.5, -5.3], [55, -1.4], [57, 2]];
@@ -35,35 +53,46 @@ function fromEye(x, y) {
 }
 
 /** How far the face curves back towards the temples. */
-const bend = (x) => 11 * smoothstep(Math.abs(x), 16, 70) ** 1.4;
+const bend = (x, y) => 11 * smoothstep(Math.abs(x), 16, 70) ** 1.4 * (1 - below(y));
+/** From 0 at the eyes to 1 where the cheeks, jaw and chin take their shape from the lines above. */
+const below = (y) => smoothstep(-y, 14, 36);
+const softMax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + (h * h * k) / 4; };
+
+/** Below zero inside the lower half of the face. z is how far forward. */
+function lowerFace(x, y, z) {
+  const wide = outline(y), corner = jaw(y);
+  const side = (Math.sqrt((Math.abs(x) / wide) ** 2.6 + (Math.max(0, z - corner) / (front(y) - corner)) ** 2) - 1) * wide;
+  // Underneath, the edge of the jaw is higher than the middle, more so towards the throat.
+  let edge = -91;
+  for (let i = 0; i < 20; i++) edge = clamp(edge + (jaw(edge) - z) * 0.3, -91, -46);
+  const under = lerp(-91 + 5 * smoothstep(-z, -108, -50), edge, Math.min(1, Math.abs(x) / outline(edge)) ** 2);
+  return softMax(side, under - y, 7);
+}
 
 /** How far the face stands out from its smooth base. */
 function relief(x, y) {
   const a = Math.abs(x);
   let out = 0;
-  // A slim bridge that grows into a small, slightly upturned tip, with soft wings.
-  const n = y - 2.6;
-  const along = n > -38 ? smoothstep(-n, -10, 38) : 1 - smoothstep(-n, 37, 51);
-  out += (n > -38 ? 1.5 * smoothstep(-n, -14, 4) * (1 - along) + 13 * along ** 1.7 : 13 * along) * bump(a, lerp(4.4, 6.6, along));
-  out += 2.6 * bump(a - 7, 3.4) * bump(n + 41, 4);
+  // A slim bridge that opens into a small round tip, with soft wings beside it.
+  const tip = smoothstep(-y, 16, 36);
+  out += nose(y - 0.035 * Math.min(a, 9) ** 2) * (0.8 * Math.exp(-((a / lerp(5, 7, tip)) ** 2.2)) + 0.2 * bump(a, 12));
+  out += 5 * bump(a - 7.6, 3.2) * bump(y + 38, 4.6);
+  // The mouth stands out a little from the cheeks.
+  out += 2.3 * bump(a, 14) * bump(y + 49.5, 7) - 0.8 * bump(a, 12) * bump(y + 69, 4);
   // The groove over the lips, the lips, and the hollow under them.
-  const m = y - 3.7;
-  out -= 0.7 * bump(a, 2.4) * bump(m + 52, 4);
-  out += 2.6 * bump(a, 22) * bump(m + 62, 13);
-  const line = -62 + 0.0016 * a * a;
-  out += 2.2 * bump(a - 3, 9) * bump(m - line - 2.6, 2.4) + 3.2 * bump(a, 9.5) * bump(m - line + 4, 3.8);
-  out -= 1.9 * bump(a, 13) * bump(m - line, 1);
-  out -= 0.8 * bump(a - 17.5, 2.6) * bump(m + 61, 3);
-  out -= 1.8 * bump(a, 12) * bump(m + 74, 4);
-  // A small round chin and full cheeks.
-  out += 4.5 * bump(a, 15) * bump(y + 80.5, 9);
-  out += 2.4 * bump(a - 42, 17) * bump(y + 28, 17);
+  out -= 0.8 * bump(a, 2.2) * bump(y + 49.5, 4);
+  const line = -58.6 + 0.0016 * a * a;
+  out += 2.6 * bump(a - 2.6, 9) * bump(y - line - 3.2, 2.7) + 3.8 * bump(a, 10) * bump(y - line + 5, 3.9);
+  out -= 1.9 * bump(a, 13) * bump(y - line, 1);
+  out -= 0.8 * bump(a - 17.5, 2.6) * bump(y + 57.6, 3);
+  // Soft cheeks.
+  out += 1.8 * bump(a - 40, 16) * bump(y + 27, 15);
   // The eyes sit back a little beside the nose.
   out -= 1.8 * bump(a - 15, 9) * bump(y - 1, 11);
   if (a > 8 && a < 76 && Math.abs(y) < 26) {
     const { d, top } = fromEye(x, y);
     const near = Math.max(0, d);
-    out += top ? 1.7 * bump(near - 1.5, 3) - 0.9 * bump(near - 6.6, 1.5) : 0.4 * bump(near - 1, 2.2);
+    out += (top ? 1.7 * bump(near - 1.5, 3) - 0.9 * bump(near - 6.6, 1.5) : 0.4 * bump(near - 1, 2.2)) * smoothstep(a, 14, 27);
   }
   return out;
 }
@@ -84,7 +113,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     return far || (cut - 0.01 - centre.y) / Math.min(-0.05, ray.direction.y);
   }));
   const at = (r, c) => table[clamp(r, 0, ROWS)][((c % COLUMNS) + COLUMNS) % COLUMNS];
-  // The base face loses its nose, lips and eye sockets, and the ears go under her hair.
+  // The base face loses its features, and the ears go under her hair.
   for (let k = 0; k < 70; k++) {
     table = table.map((row, r) => row.map((value, c) => {
       const turn = Math.min(c, COLUMNS - c) * (360 / COLUMNS), tilt = -89 + (r / ROWS) * 178;
@@ -107,12 +136,6 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     const p = direction.multiplyScalar(reach(direction)).add(centre), y = Math.round((p.y - eyeLevel) / MM / 3);
     widest.set(y, Math.max(widest.get(y) ?? 0, p.x / MM));
   }
-  const outline = (y) => {
-    const i = OUTLINE.findIndex(([h]) => h <= y);
-    if (i <= 0) return OUTLINE[i ? OUTLINE.length - 1 : 0][1];
-    const [h1, w1] = OUTLINE[i - 1], [h2, w2] = OUTLINE[i];
-    return lerp(w1, w2, (h1 - y) / (h1 - h2));
-  };
   const ratio = (row) => { const y = clamp(row * 3, -90, 30); return clamp(outline(y) / (widest.get(Math.round(y / 3)) ?? 60), 0.75, 1.3); };
   const fit = (y, z) => {
     const row = y / 3, k = Math.floor(row);
@@ -120,13 +143,36 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     for (let j = -2; j <= 3; j++) sum += lerp(ratio(k + j), ratio(k + j + 1), row - k) / 6;
     return lerp(1, sum, smoothstep(-z, -0.02, 0.03) * smoothstep(-y, -55, -20) * smoothstep(y, -112, -92));
   };
-  /** The smooth base of the head in a direction, before the features are added. */
-  const base = (turn, tilt) => {
+  /** The head in a direction, with the lower face shaped by the lines at the top of this file. */
+  const shape = (turn, tilt) => {
     towards(turn, tilt, direction);
     const p = direction.clone().multiplyScalar(reach(direction));
     p.x *= fit((p.y + centre.y - eyeLevel) / MM, p.z);
-    return p.add(centre);
+    const long = p.length(), share = below((p.y + centre.y - eyeLevel) / MM) * smoothstep(-Math.abs(turn), across(-115), across(-85));
+    if (!share) return long;
+    // Follow the direction out to the edge of the lower face, or of the neck where that is further.
+    let near = 0, far = 0.13, neck = 0;
+    for (let i = 0; i < 16; i++) {
+      const t = (near + far) / 2;
+      if (lowerFace((direction.x * t) / MM, (centre.y + direction.y * t - eyeLevel) / MM, -(centre.z + direction.z * t) / MM) < 0) near = t; else far = t;
+    }
+    for (let t = 0; t < 0.13; t += 0.001) {
+      const y = (centre.y + direction.y * t - eyeLevel) / MM, z = -(centre.z + direction.z * t) / MM;
+      const up = smoothstep(y, -126, -92);
+      if (y < -60 && (Math.abs(direction.x * t) / MM / 42.5) ** 2.2 + (Math.abs(z - lerp(-3, 25, up)) / lerp(36, 45, up)) ** 2.2 < 1) neck = t;
+    }
+    return lerp(long, softMax(near, neck, 0.012), share);
   };
+  // One value per degree, from her middle to her side and from below to above, evened out a little.
+  let shaped = Array.from({ length: 179 }, (_, r) => Array.from({ length: 181 }, (_, c) => shape(across(c), across(r - 89))));
+  const value = (r, c) => shaped[clamp(r, 0, 178)][c < 0 ? -c : c > 180 ? 360 - c : c];
+  for (let k = 0; k < 14; k++) shaped = shaped.map((row, r) => row.map((x, c) => (x * 4 + value(r - 1, c) + value(r + 1, c) + value(r, c - 1) + value(r, c + 1)) / 8));
+  const radius = (turn, tilt) => {
+    const c = clamp((Math.abs(turn) * 180) / Math.PI, 0, 180), r = clamp((tilt * 180) / Math.PI + 89, 0, 178), r0 = Math.floor(r), c0 = Math.floor(c);
+    return lerp(lerp(value(r0, c0), value(r0, c0 + 1), c - c0), lerp(value(r0 + 1, c0), value(r0 + 1, c0 + 1), c - c0), r - r0);
+  };
+  /** The smooth base of the head in a direction, before the features are added. */
+  const base = (turn, tilt) => towards(turn, tilt, new THREE.Vector3()).multiplyScalar(radius(turn, tilt)).add(centre);
 
   const nearest = (p) => {
     let best = Infinity, found;
@@ -142,7 +188,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   for (let r = 0; r <= R; r++) for (let u = 0; u <= U; u++) {
     const p = base(Math.PI * even((u / U) * 2 - 1, 0.3), across(clamp(-3 + 93 * even((r / R) * 2 - 1, 0.4), -89, 89.9)));
     const x = p.x / MM, y = (p.y - eyeLevel) / MM;
-    p.z -= (relief(x, y) - bend(x)) * MM * smoothstep(centre.z - p.z, 0.012, 0.04);
+    p.z -= (relief(x, y) - bend(x, y)) * MM * smoothstep(centre.z - p.z, 0.012, 0.04);
     verts.push(point(p));
     if (r < R && u < U) { const a = r * (U + 1) + u; faces.push([a, a + U + 1, a + U + 2, a + 1]); }
   }
@@ -173,10 +219,9 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     let z = -0.06;
     for (let i = 0; i < 30; i++) {
       const p = new THREE.Vector3(x * MM, eyeLevel + y * MM - centre.y, z);
-      p.x /= fit(y, z);
-      z -= (reach(direction.copy(p).normalize()) - p.length()) * 0.8;
+      z -= (radius(Math.atan2(p.x, -p.z), Math.asin(p.y / p.length())) - p.length()) * 0.8;
     }
-    return z + centre.z + bend(x) * MM;
+    return z + centre.z + bend(x, y) * MM;
   };
 
   // The eyes follow the curve of the face, a little behind the lids, with a gentle dome over each iris.
