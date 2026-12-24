@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Mine } from '../sim/game';
-import { PLAYER_COLOURS } from './palette';
+import type { Skin } from './palette';
 
 /*
  * The seeds of magic that the bird drops. Each is a knot of light that winds itself tighter as its time runs out, and then
@@ -13,15 +13,6 @@ const LIFE = 0.8;
 const BLADES = 18, STEPS = 12;
 /** How far above its real place a seed hangs, so that the floor doesn't cut it in half. */
 const LIFT = 0.36;
-
-/** The deeper and the lighter colour of each player's magic. Yours are the bird's violet and blue. */
-const TINTS = PLAYER_COLOURS.map((cloth, id) => {
-  if (id === 0) return { deep: new THREE.Color(0x7a2cff), light: new THREE.Color(0x62b8ff) };
-  const hsl = { h: 0, s: 0, l: 0 };
-  new THREE.Color(cloth).getHSL(hsl);
-  return { deep: new THREE.Color().setHSL(hsl.h, 0.95, 0.5), light: new THREE.Color().setHSL(hsl.h + 0.05, 1, 0.74) };
-});
-export const seedTint = (player: number) => TINTS[player]!;
 
 const NOISE = /* glsl */ `
 float grain(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -199,7 +190,8 @@ export class Blooms {
   private seeds: { mesh: THREE.Mesh; uniforms: Uniforms }[];
   private bursts: { group: THREE.Group; ring: THREE.Mesh; uniforms: Uniforms; age: number }[];
 
-  constructor() {
+  /** `skins` are the players' looks, in order. */
+  constructor(private skins: Skin[]) {
     const square = new THREE.PlaneGeometry(1, 1), ball = new THREE.IcosahedronGeometry(1, 12), floor = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), feathers = blades();
     const place = (parent: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = new THREE.Mesh(geometry, material);
@@ -235,8 +227,8 @@ export class Blooms {
     ring.scale.setScalar(radius);
     uniforms.radius!.value = radius;
     uniforms.turn!.value = Math.random() * Math.PI * 2;
-    uniforms.deep!.value.copy(TINTS[player]!.deep);
-    uniforms.light!.value.copy(TINTS[player]!.light);
+    uniforms.deep!.value.copy(this.skins[player]!.deep);
+    uniforms.light!.value.copy(this.skins[player]!.light);
   }
 
   /** `fuse` is how long a seed lasts in all. */
@@ -254,8 +246,8 @@ export class Blooms {
       uniforms.wound!.value = wound;
       // Turns faster and faster. This is the sum of its speed so far, so that it never skips.
       uniforms.time!.value = seed.id * 1.7 + age * 5 + age * age * 8;
-      uniforms.deep!.value.copy(TINTS[seed.owner]!.deep);
-      uniforms.light!.value.copy(TINTS[seed.owner]!.light);
+      uniforms.deep!.value.copy(this.skins[seed.owner]!.deep);
+      uniforms.light!.value.copy(this.skins[seed.owner]!.light);
     });
     for (const burst of this.bursts) {
       burst.age += dt;

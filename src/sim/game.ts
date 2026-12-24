@@ -77,6 +77,8 @@ export interface Player extends Body {
   shots: number;
   hits: number;
   hunter: HunterId;
+  /** Whether they wear their hunter's other colours. */
+  alternate: boolean;
   inForm: boolean;
   spell: SpellId;
   /** Shots left for picked-up spells. A missing entry means it is not carried. */
@@ -172,9 +174,21 @@ export interface Game {
   events: GameEvent[];
 }
 
-function createPlayer(id: number, name: string, hunter: HunterId): Player {
+export type Entrant = Pick<Player, 'name' | 'hunter'> & Partial<Pick<Player, 'alternate'>>;
+
+/**
+ * You and up to three opponents, who are all different: the hunter you didn't pick, then both hunters in their other
+ * colours, starting with your own.
+ */
+export function lineUp(hunter: HunterId, opponents: number): Entrant[] {
+  const other: HunterId = hunter === 'kestrel' ? 'tusk' : 'kestrel';
+  const alternate = (h: HunterId): Entrant => ({ name: HUNTERS[h].alternate, hunter: h, alternate: true });
+  return [{ name: 'You', hunter }, { name: HUNTERS[other].name, hunter: other }, alternate(hunter), alternate(other)].slice(0, opponents + 1);
+}
+
+function createPlayer(id: number, { name, hunter, alternate = false }: Entrant): Player {
   return {
-    id, name, hunter,
+    id, name, hunter, alternate,
     pos: vec(), vel: vec(), height: STAND_HEIGHT, grounded: true,
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
@@ -183,10 +197,10 @@ function createPlayer(id: number, name: string, hunter: HunterId): Player {
   };
 }
 
-export function createGame(room: Room, entrants: { name: string; hunter: HunterId }[], match = false): Game {
+export function createGame(room: Room, entrants: Entrant[], match = false): Game {
   const game: Game = {
     room,
-    players: entrants.map((e, i) => createPlayer(i, e.name, e.hunter)),
+    players: entrants.map((e, i) => createPlayer(i, e)),
     shots: [],
     mines: [],
     targets: room.targets.map((pos) => ({ pos: { ...pos }, health: TARGET_HEALTH, respawn: 0, burn: null })),
@@ -260,7 +274,7 @@ function spawn(game: Game, p: Player): void {
   const others = game.players.filter((o) => o !== p && o.health > 0);
   const room = (s: Room['spawns'][number]) => Math.min(Infinity, ...others.map((o) => distance(o.pos, s.pos)));
   const best = game.room.spawns.reduce((a, b) => (room(b) > room(a) ? b : a));
-  Object.assign(p, createPlayer(p.id, p.name, p.hunter), {
+  Object.assign(p, createPlayer(p.id, p), {
     kills: p.kills, deaths: p.deaths, shots: p.shots, hits: p.hits,
     pos: { ...best.pos }, yaw: best.yaw, health: MAX_HEALTH, shield: SPAWN_SHIELD,
   });

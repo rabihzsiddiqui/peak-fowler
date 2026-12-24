@@ -100,7 +100,7 @@ export class Hero implements Figure {
   /** How far her wings have opened, and how hard they beat. */
   private wings = { open: 0, beat: 0 };
 
-  /** Opponents have her hair and clothes in their own colour. */
+  /** `cloth` is the colour of her alternate look, for her hair and clothes. */
   constructor(cloth?: number) {
     this.group.add(this.figure);
     shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));

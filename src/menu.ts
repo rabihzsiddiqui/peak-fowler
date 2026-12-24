@@ -97,6 +97,6 @@ export function showMenu(game: Game): void {
   row('th', ['', 'Takedowns', 'Defeated', 'Accuracy']);
   for (const p of order) {
     const accuracy = p.shots ? `${Math.round((p.hits / p.shots) * 100)}%` : '0%';
-    row('td', [p.name, p.kills, p.deaths, accuracy], p.id === 0 ? 'you' : '');
+    row('td', [p.id === 0 ? `${HUNTERS[p.hunter].name} (you)` : p.name, p.kills, p.deaths, accuracy], p.id === 0 ? 'you' : '');
   }
 }

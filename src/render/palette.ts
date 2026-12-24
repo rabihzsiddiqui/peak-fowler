@@ -14,8 +14,24 @@ const yellow = new THREE.Color(OVERCHARGED);
 export const atPeak = (p: Player) => p.over >= 1 || (p.hunter === 'tusk' && p.spell === 'ember' && p.charge >= 1);
 /** The colour of the magic in a player's hand. It warms as an overcharge nears, then turns all at once. */
 export const magicColour = (p: Player, out: THREE.Color) => out.set(SPELL_COLOURS[p.spell]).lerp(yellow, p.spell === 'ember' ? (atPeak(p) ? 0.5 : 0) : p.over < 1 ? p.over * 0.4 : 1);
-/** You, then each opponent. */
-export const PLAYER_COLOURS = [0x2a3fc4, 0x8f2f33, 0x4d6b3a, 0x8a6a2f];
+
+/** What sets one player's looks apart from another's of the same hunter. */
+export interface Skin {
+  /** Kestrel's blues are turned into this colour, and Tusk's straps and skirt are dyed in it. Without one, hers stay blue. */
+  dye?: number;
+  /** Whether Tusk's hide and mane are pale. */
+  pale?: boolean;
+  /** The deeper and the lighter colour of their magic: the bird's seeds, and the light that a defeated body turns into. */
+  deep: THREE.Color;
+  light: THREE.Color;
+}
+const magic = (deep: number, light: number) => ({ deep: new THREE.Color(deep), light: new THREE.Color(light) });
+/** Each hunter as designed, then in their other colours: Hawk's russet, and Ivory. */
+const SKINS: Record<HunterId, [Skin, Skin]> = {
+  kestrel: [magic(0x7a2cff, 0x62b8ff), { dye: 0xa3441a, ...magic(0xff4a12, 0xffb070) }],
+  tusk: [{ dye: 0x2a3fc4, ...magic(0xff5a10, 0xff8422) }, { dye: 0x17604c, pale: true, ...magic(0x5fd8a8, 0xffeccb) }],
+};
+export const skinOf = (p: Player): Skin => SKINS[p.hunter][p.alternate ? 1 : 0];
 
 /** The main character's colours. Her bird form shares them. */
 export const HERO = {
@@ -38,7 +54,7 @@ export interface Dyes {
   bright: number;
 }
 
-/** The dyes in Kestrel's clothes: her own blues, or the same range of shades around an opponent's colour. */
+/** The dyes in Kestrel's clothes: her own blues, or the same range of shades around her alternate colour. */
 export function dyes(cloth?: number): Dyes {
   if (cloth === undefined) return { blue: HERO.blue, navy: HERO.navy, violet: HERO.violet, bright: 0x7a3bd0 };
   const shade = (hue: number, saturation: number, lightness: number) => new THREE.Color(cloth).offsetHSL(hue, saturation, lightness).getHex();
@@ -46,7 +62,7 @@ export function dyes(cloth?: number): Dyes {
 }
 
 const from = { h: 0, s: 0, l: 0 }, to = { h: 0, s: 0, l: 0 };
-/** Turns Kestrel's blues into the same shades of an opponent's colour. Warm colours, such as skin and gold, stay. */
+/** Turns Kestrel's blues into the same shades of her alternate colour. Warm colours, such as skin and gold, stay. */
 export function rehue(color: THREE.Color, cloth?: number): THREE.Color {
   if (cloth === undefined) return color;
   color.getHSL(from, THREE.SRGBColorSpace);
@@ -58,6 +74,16 @@ export function rehue(color: THREE.Color, cloth?: number): THREE.Color {
 }
 const BLUE_HUE = 0.62;
 const tint = new THREE.Color();
+
+/** A copy of a shape with every colour stored in it changed. */
+export function recoloured(shape: THREE.BufferGeometry, change: (color: THREE.Color) => void): THREE.BufferGeometry {
+  const copy = shape.clone(), colors = copy.getAttribute('color'), color = new THREE.Color();
+  for (let i = 0; i < colors.count; i++) {
+    change(color.fromBufferAttribute(colors, i));
+    colors.setXYZ(i, color.r, color.g, color.b);
+  }
+  return copy;
+}
 
 /** Tusk's colours that are not stored in his model. */
 export const BRUTE = { skin: 0x88624a, gold: 0xc08a3a, ember: 0xff7a2a };

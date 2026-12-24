@@ -8,7 +8,7 @@ import { Fighter, type Style } from './fighter';
 import { Flame } from './flame';
 import { openHand, type Figure, type Motion } from './figure';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
-import { atPeak, BRUTE, css, glowSprite, magicColour, painted, shaded, SPELL_COLOURS, surface } from './palette';
+import { atPeak, BRUTE, css, glowSprite, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
 import { Cloth, type Limb } from './shape';
 
@@ -81,24 +81,32 @@ interface Facts {
   jewel: { at: [number, number, number]; facing: [number, number, number] };
 }
 
+/** Turns the browns of his hide and mane into shades of ivory. The snout and lips stay pink, and creases stay dark. */
+function bleach(color: THREE.Color, fur: boolean): void {
+  color.getHSL(shade, THREE.SRGBColorSpace);
+  const pink = !fur && (shade.h < 0.035 || shade.h > 0.9);
+  color.setHSL(pink ? 0.02 : 0.1, pink ? 0.36 : 0.27, Math.min(0.9, fur ? 0.52 + shade.l * 0.85 : 0.23 + shade.l * 1.3), THREE.SRGBColorSpace);
+}
+const shade = { h: 0, s: 0, l: 0 };
+
 /**
- * Puts on every part of a model made by tools/bake-tusk.mjs. The strap is dyed in the player's colour, and `coat`
- * is the grain of the hide.
+ * Puts on every part of a model made by tools/bake-tusk.mjs. `coat` is the grain of the hide.
  */
-export function wearHide(body: Body, cloth: number, coat: [number, number, number] = [150, 150, 150]): void {
+export function wearHide(body: Body, { dye, pale }: Skin, coat: [number, number, number] = [150, 150, 150]): void {
   const looks = {
     flesh: surface(0xffffff, { coloured: true, roughness: 0.62, rim: 0.45, grain: { strength: 0.26, scale: coat } }),
     fur: surface(0xffffff, { coloured: true, roughness: 1, rim: 0.05 }),
     leather: surface(0xffffff, { coloured: true, roughness: 0.72, rim: 0.5, grain: { strength: 0.28, scale: [110, 110, 110] } }),
-    cloth: surface(cloth, { coloured: true, roughness: 0.62, rim: 0.6, grain: { strength: 0.25, scale: [120, 120, 120] } }),
+    cloth: surface(dye!, { coloured: true, roughness: 0.62, rim: 0.6, grain: { strength: 0.25, scale: [120, 120, 120] } }),
     gold: surface(0xffffff, { coloured: true, roughness: 0.4, metalness: 0.5, rim: 0.5 }),
     stone: surface(0xffffff, { coloured: true, roughness: 0.75, rim: 0.5, grain: { strength: 0.16, scale: [26, 26, 26] } }),
     horn: surface(0xffffff, { coloured: true, roughness: 0.36, rim: 0.5 }),
     eyes: surface(0xffffff, { coloured: true, roughness: 0.15, rim: 0 }),
   };
   for (const [name, material] of Object.entries(looks)) {
-    const geometry = body.geometry(name);
+    let geometry = body.geometry(name);
     if (!geometry) continue;
+    if (pale && (name === 'flesh' || name === 'fur')) geometry = recoloured(geometry, (color) => bleach(color, name === 'fur'));
     // Fur has many small tips that would cost a lot in shadows and hardly change them.
     shaded(body.wear(geometry, material)).castShadow = name !== 'fur';
   }
@@ -204,16 +212,16 @@ export class Tusk implements Figure {
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, hunterPart);
 
-  constructor(cloth: number) {
+  constructor(skin: Skin) {
     this.group.add(this.figure);
-    wearHide(this.body, cloth);
+    wearHide(this.body, skin);
     const { hips, jewel } = this.body.facts as Facts;
     this.ember = new Ember(jewel);
     this.body.anchor('spine_03').add(this.ember.group);
-    this.addSkirt(cloth, hips);
+    this.addSkirt(skin.dye!, hips);
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic, this.flame.mesh);
-    this.shine = new Shine(this.figure, BRUTE.ember);
+    this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember);
   }
 
   /** Strips hang all the way round from the belt, with a broad one in front and behind. */

@@ -5,7 +5,7 @@ import { Body } from './body';
 import { animalGone, carryAnimal, ease, pathOf, Shine, swell } from './change';
 import type { Figure, Motion } from './figure';
 import { type Anatomy, Morph, type PartName } from './morph';
-import { BRUTE } from './palette';
+import { BRUTE, type Skin } from './palette';
 import { Ember, wearHide } from './tusk';
 
 const { lerp, clamp } = THREE.MathUtils;
@@ -35,12 +35,12 @@ export class Boar implements Figure {
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, (name) => PARTS[name]);
 
-  constructor(cloth: number) {
+  constructor(skin: Skin) {
     this.group.add(this.animal);
-    wearHide(this.body, cloth, [120, 90, 34]);
+    wearHide(this.body, skin, [120, 90, 34]);
     this.ember = new Ember((this.body.facts as { jewel: ConstructorParameters<typeof Ember>[0] }).jewel, 1.05);
     this.body.anchor('body').add(this.ember.group);
-    this.shine = new Shine(this.animal, BRUTE.ember);
+    this.shine = new Shine(this.animal, skin.pale ? skin.light.getHex() : BRUTE.ember);
   }
 
   update(p: Player, { time, stride, drift, pitch, change }: Motion): void {

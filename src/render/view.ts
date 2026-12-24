@@ -5,7 +5,7 @@ import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK,
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
-import { Blooms, seedTint } from './bloom';
+import { Blooms } from './bloom';
 import { advance, newChange, animalShows, hunterShows, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
@@ -14,7 +14,7 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { carved, glowSprite, GOLD, isShared, OVERCHARGED, PLAYER_COLOURS, SPELL_COLOURS } from './palette';
+import { carved, glowSprite, GOLD, isShared, OVERCHARGED, skinOf, SPELL_COLOURS } from './palette';
 import { LOB } from './lob';
 import { growTogether } from './morph';
 import { isKept } from './stonework';
@@ -198,14 +198,12 @@ export class View {
       return mesh;
     };
 
-    this.avatars = game.players.map((p, i) => {
+    this.avatars = game.players.map((p) => {
       const shield = add(glow(new THREE.SphereGeometry(1.1, 24, 16)));
       shield.material.color.set(0x7f9bff);
       shield.material.opacity = 0.16;
-      const cloth = PLAYER_COLOURS[i]!;
-      // You play as Kestrel in her own blues.
-      const hers = i === 0 ? undefined : cloth;
-      const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(cloth), new Boar(cloth)] : [new Hero(hers), new Bird(hers)];
+      const skin = skinOf(p);
+      const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(skin), new Boar(skin)] : [new Hero(skin.dye), new Bird(skin.dye)];
       add(hunter.group);
       add(form.group);
       return { hunter, form, shield, stride: 0, lobbed: Infinity, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
@@ -230,7 +228,7 @@ export class View {
       glow.visible = false;
       return { core, glow };
     });
-    this.blooms = new Blooms();
+    this.blooms = new Blooms(game.players.map(skinOf));
     add(this.blooms.group);
     this.downfalls = new Downfalls();
     add(this.downfalls.group);
@@ -338,7 +336,7 @@ export class View {
       if (e.type === 'destroyed' && e.victim === undefined) this.puff(e.pos, 6, GOLD);
       else if (e.type === 'destroyed') this.defeat(game.players[e.victim!]!, game.players[e.by]!, new THREE.Vector3().copy(e.pos));
       if (e.type === 'blast' && e.seed) {
-        const { deep, light } = seedTint(e.by);
+        const { deep, light } = skinOf(game.players[e.by]!);
         this.blooms.burst(e.pos, e.radius, e.by);
         this.sparks.spray(1, e.pos, { ...FLASH, color: light.getHex(), size: 3.2 });
         this.sparks.spray(16, e.pos, { ...STARDUST, color: light.getHex() });
@@ -398,7 +396,7 @@ export class View {
     const middle = new THREE.Vector3().copy(p.pos);
     middle.y += 0.9;
     this.sparks.spray(1, middle, { ...FLASH, color, size: 3.4 });
-    this.flurry.burst(middle, p.hunter, new THREE.Vector3(0, 2, 0), p.id ? PLAYER_COLOURS[p.id] : undefined);
+    this.flurry.burst(middle, p.hunter, new THREE.Vector3(0, 2, 0), skinOf(p).dye);
   }
 
   /** Where a player's spells appear to come from. The rules start every spell at the eye. */
@@ -549,7 +547,7 @@ export class View {
     const shown = alive || (!!fall && !fall.over);
     const drift = new THREE.Vector3().copy(p.vel).applyAxisAngle(UP, -yaw);
     const space = spaceAround(game.room.solids, pos, p.vel, yaw);
-    if (alive && advance(change, p.hunter, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel), p.id ? PLAYER_COLOURS[p.id] : undefined);
+    if (alive && advance(change, p.hunter, p.inForm, p.grounded, drift, space, dt)) this.flurry.burst(new THREE.Vector3(pos.x, pos.y + (p.hunter === 'tusk' && p.grounded ? 0.2 : 0.7), pos.z), p.hunter, new THREE.Vector3().copy(p.vel), skinOf(p).dye);
     // In first person you see yourself only once the camera is clear of your body. A wall close behind can stop it
     // from ever getting clear.
     const seen = this.outside || p.id !== 0 || (this.formBlend > 0.35 && this.camera.position.distanceTo(pos) > 1.2 && this.camera.position.distanceTo(TOP.copy(pos).setY(pos.y + EYE_HEIGHT)) > (p.hunter === 'tusk' ? 1.7 : 1.1));
@@ -636,8 +634,8 @@ export class View {
   }
 }
 
-/** The light that a defeated body turns into: Kestrel's blue, Tusk's ember, or the magic of an opponent's colour. */
-const lightOf = (p: Player) => (p.id === 0 && p.hunter === 'tusk' ? FIRE : seedTint(p.id).light.getHex());
+/** The light that a defeated body turns into. */
+const lightOf = (p: Player) => skinOf(p).light.getHex();
 
 /** How many of something to add this frame, for so many a second. */
 const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random());
