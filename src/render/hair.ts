@@ -275,7 +275,7 @@ export function buildHair(cloth?: number): THREE.Mesh {
   }), (_u, _v, out) => out.copy(DARK).lerp(MAIN, 0.35), 0.6));
 
   const [map, relief] = strandTextures();
-  const material = surface(0xffffff, { map, roughness: 0.62, rim: 0.2, doubleSided: true });
+  const material = surface(0xffffff, { map, roughness: 0.62, rim: 0.2, doubleSided: true, inside: 0.3 });
   material.vertexColors = true;
   material.bumpMap = relief;
   material.bumpScale = 0.4;
