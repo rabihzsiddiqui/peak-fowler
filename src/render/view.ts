@@ -521,8 +521,8 @@ export class View {
     return hand.sub(this.camera.position).setLength(HAND_DEPTH).add(this.camera.position);
   }
 
-  private showRay(by: Player, to: Vec3): void {
-    this.rays.reduce((a, b) => (b.idle > a.idle ? b : a)).show(by.id, this.handOf(by), new THREE.Vector3().copy(to));
+  private showRay(from: THREE.Vector3, to: Vec3): void {
+    this.rays.reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to));
     // Where the light lands, it scatters.
     this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
     this.sparks.spray(12, to, GLINT);
@@ -591,13 +591,13 @@ export class View {
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
     this.world.updateMatrixWorld();
-    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(game.players[by]!, to);
+    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(this.handOf(game.players[by]!), to);
     this.updateShots(game, alpha, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
     this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
-    for (const ray of this.rays) ray.update(step, (by) => this.handOf(game.players[by]!));
+    for (const ray of this.rays) ray.update(step);
     for (const puff of this.puffs) {
       puff.age += step;
       puff.mesh.visible = puff.age < PUFF_TIME;
