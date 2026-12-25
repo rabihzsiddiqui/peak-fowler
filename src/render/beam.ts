@@ -8,6 +8,8 @@ const LIFE = 0.32;
 export class Beam {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private age = Infinity;
+  /** Who cast it. */
+  by = 0;
 
   constructor() {
     const material = new THREE.ShaderMaterial({
@@ -56,15 +58,18 @@ export class Beam {
     return this.age;
   }
 
-  show(from: THREE.Vector3, to: THREE.Vector3): void {
+  show(by: number, from: THREE.Vector3, to: THREE.Vector3): void {
     this.age = 0;
+    this.by = by;
     this.mesh.material.uniforms.from!.value.copy(from);
     this.mesh.material.uniforms.to!.value.copy(to);
   }
 
-  update(dt: number): void {
+  /** It stays with the hand that cast it, and swings along as that chops down. */
+  update(dt: number, hand: (by: number) => THREE.Vector3): void {
     this.age += dt;
     this.mesh.visible = this.age < LIFE;
+    if (this.mesh.visible) this.mesh.material.uniforms.from!.value.copy(hand(this.by));
     this.mesh.material.uniforms.age!.value = Math.min(1, this.age / LIFE);
   }
 }

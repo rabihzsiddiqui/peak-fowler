@@ -5,7 +5,7 @@ import { follow, type Keys } from './lob';
  * What hands and bodies do while nothing else is going on. They always breathe and drift a little, and the wrist and the
  * fingers follow the arm a moment later. After a while without moving, aiming or casting they play with the spell in
  * hand: Bolt's light hops onto the fingertips and rolls along them and back, Ember is tossed up and caught, and Ray
- * draws a loop of light in the air. Tusk shakes his fist loose instead of drawing. Anything they do cuts this short.
+ * shines through spread fingers. Tusk shakes his hand loose instead. Anything they do cuts this short.
  */
 
 /** Seconds that playing with each spell takes. Tusk takes longer. */
@@ -14,7 +14,7 @@ const PACE: Record<HunterId, number> = { kestrel: 1, tusk: 1.25 };
 /** For anyone who asked their device for less motion, only the breathing is left. */
 const LESS = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-const { sin, cos, PI, max, min } = Math;
+const { sin, PI, max, min } = Math;
 /** Rises smoothly from 0 to 1 between two moments. */
 const rise = (t: number, from: number, to: number) => {
   const s = min(1, max(0, (t - from) / (to - from)));
@@ -75,12 +75,10 @@ export interface HandIdle {
   wrist: [number, number];
   /** For each finger, how much further its first and its middle joint bend, and how far it leans towards the thumb. */
   fingers: [number, number, number][];
-  /** How far a closed fist has opened, finger by finger, from 0 to 1. */
+  /** How far the hand has spread, finger by finger, from 0 to 1. */
   loose: number[];
   /** Where the light has gone, in metres: across the palm, off it, and towards the fingertips. */
   light: [number, number, number];
-  /** How bright a line the light draws behind it, from 0 to 1. */
-  trail: number;
 }
 
 /** Tossing a flame: the time, how far the hand is up, how far it tips back, and how far the fingers open. */
@@ -93,8 +91,6 @@ const aloft = (t: number) => {
 };
 /** How far along the fingers the rolling light has come: from the thumb, over to the little finger, and back. */
 const ROLL: Keys = [[0, 0], [0.16, 0.08], [0.46, 1], [0.56, 1], [0.84, 0.08], [1, 0]];
-/** The loop that Ray draws lies on its side. This is the way round it, from 0 to 1. */
-const drawn = (t: number) => rise(t, 0.08, 0.92);
 
 export function handIdle({ calm, at, spell: played, shown }: Idle, hunter: HunterId, spell: SpellId, time: number): HandIdle {
   const heavy = hunter === 'tusk', slow = heavy ? 0.8 : 1;
@@ -108,13 +104,9 @@ export function handIdle({ calm, at, spell: played, shown }: Idle, hunter: Hunte
     fingers: Array.from({ length: 5 }, (_, i) => [sin(t * 1.25 - i * 0.62) * (0.02 + 0.035 * calm), sin(t * 1.25 - i * 0.62 - 0.7) * 0.05 * calm, sin(t * 0.7 + i) * 0.018 * calm]),
     loose: [0, 0, 0, 0, 0],
     light: [0, 0, 0],
-    trail: 0,
   };
-  if (spell === 'ray') {
-    // The other fingers stay closed. The one that points sways as if it felt for something in the air.
-    for (const [i, finger] of now.fingers.entries()) if (i > 1) finger[0] *= 0.5, finger[1] *= 0.4;
-    now.fingers[1] = [sin(t * 1.35) * 0.045 * calm, sin(t * 1.35 - 0.5) * 0.03 * calm, cos(t * 1.35) * 0.035 * calm];
-  }
+  // Ray's fingers stay together.
+  if (spell === 'ray') for (const finger of now.fingers) finger[2] *= 0.2;
   if (shown < 0.001) return now;
 
   const size = shown * (heavy ? 0.8 : 1);
@@ -139,21 +131,21 @@ export function handIdle({ calm, at, spell: played, shown }: Idle, hunter: Hunte
     });
     now.light = [along * 0.07 * shown, over * -0.035 * shown, over * (0.06 - along * 0.022) * shown];
   } else if (heavy) {
-    // He opens his fist, shakes the hand loose and closes it again from the little finger on.
+    // He spreads his fingers from the little one on, shakes the hand loose and brings them together again.
     const shake = sin(at * PI * 2 * 4) * rise(at, 0.24, 0.32) * (1 - rise(at, 0.46, 0.58));
     now.loose = now.loose.map((_, i) => rise(at, 0.04 + (4 - i) * 0.025, 0.26 + (4 - i) * 0.025) * (1 - rise(at, 0.54 + (4 - i) * 0.055, 0.74 + (4 - i) * 0.055)) * shown);
     const open = rise(at, 0.05, 0.3) * (1 - rise(at, 0.6, 0.95));
     now.roll += (open * 0.3 + shake * 0.16) * shown;
     add(now.wrist, [open * 0.16, shake * 0.14]);
     add(now.place, [0, open * 0.012, open * 0.02]);
-    now.fingers[1]![0] += open * 0.12 * shown;
   } else {
-    const turn = drawn(at) * PI * 2, late = max(0, drawn(at - 0.05)) * PI * 2, width = rise(at, 0.02, 0.2) * (1 - rise(at, 0.82, 0.98));
-    add(now.wrist, [sin(turn * 2) * 0.13 * width, sin(turn) * 0.27 * width]);
-    add(now.arm, [sin(late * 2) * 0.03 * width, sin(late) * 0.07 * width]);
-    now.roll += sin(late) * 0.12 * width * size;
-    add(now.fingers[1]!, [-sin(turn * 2) * 0.12 * width, 0, sin(turn) * 0.06 * width]);
-    now.trail = rise(at, 0.06, 0.16) * (1 - rise(at, 0.88, 0.96)) * shown;
+    // She spreads her fingers one after another and turns the hand from side to side, so that the light shines through them.
+    now.loose = now.loose.map((_, i) => 1.25 * rise(at, 0.03 + i * 0.045, 0.24 + i * 0.045) * (1 - rise(at, 0.6 + i * 0.04, 0.8 + i * 0.04)) * shown);
+    const sway = sin(at * PI * 2) * rise(at, 0, 0.2) * (1 - rise(at, 0.8, 1));
+    now.roll -= sway * 0.34 * size;
+    add(now.wrist, [-0.1 * sin(at * PI), sway * 0.16]);
+    add(now.arm, [0.03 * sin(at * PI), sway * 0.05]);
+    now.light[0] = -sway * 0.018 * shown;
   }
   return now;
 }

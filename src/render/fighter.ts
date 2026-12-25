@@ -204,7 +204,7 @@ export class Fighter {
     const hand = { ...held }, { hand: [roll, wrist, grip] } = this.resting;
     hand.roll += roll;
     hand.wrist += wrist;
-    // Fingers that are closed open the furthest, and one that points goes on pointing.
+    // Fingers that are closed open the furthest.
     FINGERS.forEach((name, i) => (hand[name] += grip * Math.min(1, held[name]) + Math.sin(this.wave - i * 0.6) * 0.05 * this.idle.calm));
     return hand;
   }
