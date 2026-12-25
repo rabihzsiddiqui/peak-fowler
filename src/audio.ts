@@ -1,6 +1,6 @@
 import { BOLT, EMBER } from './sim/arsenal';
 import { chargeable, type Game, type Player } from './sim/game';
-import { lineFor, STRAIN, Voice, type Line } from './voice';
+import { lineFor, STRAIN, Voice, voiceName, type Line } from './voice';
 
 /** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and Kestrel's voice from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
 const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-inline', import: 'default', eager: true });
@@ -54,6 +54,7 @@ export function download(address: string): Promise<ArrayBuffer> {
 export class Sound {
   private context?: AudioContext;
   private out?: GainNode;
+  private voiceOut?: GainNode;
   private loudness = 1; // of the event being played
   private takes = new Map<string, AudioBuffer[]>();
   private loaded?: Promise<void>;
@@ -71,17 +72,21 @@ export class Sound {
   private finish = new Map<number, AudioBuffer>();
   /** Every sound by the name of its file. */
   private files = new Map<string, AudioBuffer>();
-  /** From 0 to 1. */
+  /** From 0 to 1, for everything but the voices, and for the voices. */
   private volume = 1;
+  private voiceVolume = 1;
 
-  setVolume(volume: number): void {
+  setVolume(volume: number, voices: number): void {
     this.volume = volume;
-    if (this.out) this.out.gain.value = this.level;
+    this.voiceVolume = voices;
+    this.level();
   }
 
-  // Steps in volume sound larger when quiet, so square it to make the slider feel even.
-  private get level(): number {
-    return LOUDEST * this.volume ** 2;
+  private level(): void {
+    if (!this.out || !this.voiceOut) return;
+    // Steps in volume sound larger when quiet, so square it to make the slider feel even.
+    this.out.gain.value = LOUDEST * this.volume ** 2;
+    this.voiceOut.gain.value = LOUDEST * this.voiceVolume ** 2;
   }
 
   /** Downloads every sound ahead of time. */
@@ -95,8 +100,10 @@ export class Sound {
       if (!this.context) {
         this.context = new AudioContext();
         this.out = this.context.createGain();
-        this.out.gain.value = this.level;
         this.out.connect(this.context.destination);
+        this.voiceOut = this.context.createGain();
+        this.voiceOut.connect(this.context.destination);
+        this.level();
         this.loaded = this.load(this.context);
       }
       void this.context.resume().catch(() => {});
@@ -119,17 +126,17 @@ export class Sound {
     }));
   }
 
-  /** A full Bolt, to judge the volume by. Call it from a click or tap. */
-  async sample(): Promise<void> {
+  /** Plays one sound to judge the volume by. Call it from a click or tap. */
+  async sample(name: string): Promise<void> {
     this.start();
     await this.loaded;
     this.loudness = 1;
-    this.play('bolt-full');
+    this.play(name);
   }
 
   /** Plays the latest tick's events as player 0 hears them: quieter with distance. */
   handle(game: Game): void {
-    if (!this.volume || this.context?.state !== 'running') return;
+    if (!(this.volume || this.voiceVolume) || this.context?.state !== 'running') return;
     const ears = game.players[0]!.pos;
     const near = (from: Player['pos']) => Math.max(0, 1 - Math.hypot(from.x - ears.x, from.y - ears.y, from.z - ears.z) / 32) ** 2 * 0.7;
     for (const p of game.players) this.gather(p, p.id === 0 ? 1 : near(p.pos));
@@ -222,7 +229,7 @@ export class Sound {
 
   /** Has a player say something, unless they are busy saying something that matters more, or said it a moment ago. */
   private say(p: Player, line: Line, loudness: number): void {
-    const name = p.hunter === 'tusk' ? `voice-tusk-${line}` : `voice-${line}`, takes = this.takes.get(name);
+    const name = voiceName(p.hunter, line), takes = this.takes.get(name);
     if (loudness < 0.02 || !takes) return;
     let voice = this.voices.get(p.id);
     if (!voice) this.voices.set(p.id, (voice = new Voice()));
@@ -274,7 +281,7 @@ export class Sound {
     // Repeats vary a little, as real ones do. The recordings stay as they were made.
     source.playbackRate.value = name in VOLUMES ? 1 : pitch * (0.96 + 0.08 * Math.random());
     gain.gain.value = (VOLUMES[name] ?? 1) * this.loudness;
-    source.connect(gain).connect(this.out!);
+    source.connect(gain).connect(name.startsWith('voice-') ? this.voiceOut! : this.out!);
     source.start();
     return { source, gain };
   }

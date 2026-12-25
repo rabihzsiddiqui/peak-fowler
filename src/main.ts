@@ -1,4 +1,5 @@
 import { Sound } from './audio';
+import { voiceName } from './voice';
 import { AimHelp } from './input/aimHelp';
 import { AutoFire } from './input/autoFire';
 import { Controls } from './input/controls';
@@ -172,12 +173,14 @@ const autoFiring = $<HTMLInputElement>('auto-fire');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
 const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
+const voicesVolume = $<HTMLInputElement>('voices');
 sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
 autoFiring.checked = settings.autoCast;
 optimizeAlways.checked = settings.optimize;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
+voicesVolume.value = String(settings.voices);
 function applySettings(): void {
   settings.sensitivity = Number(sensitivity.value);
   settings.aimHelp = aimHelp.checked;
@@ -186,13 +189,14 @@ function applySettings(): void {
   settings.optimize = optimizeAlways.checked;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
+  settings.voices = Number(voicesVolume.value);
   music.setVolume(settings.music);
-  sound.setVolume(settings.effects);
+  sound.setVolume(settings.effects, settings.voices);
   $('sensitivity-value').textContent = settings.sensitivity.toFixed(1);
-  for (const key of ['music', 'effects'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
+  for (const key of ['music', 'effects', 'voices'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, musicVolume, effectsVolume]) {
+for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, musicVolume, effectsVolume, voicesVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
@@ -205,7 +209,8 @@ for (const when of ['input', 'change']) {
     else music.play('menu');
   });
 }
-effectsVolume.addEventListener('change', () => void sound.sample());
+effectsVolume.addEventListener('change', () => void sound.sample('bolt-full'));
+voicesVolume.addEventListener('change', () => void sound.sample(voiceName(settings.hunter, 'cast')));
 
 function tick(): void {
   previous = game.players.map((p) => ({ ...p.pos }));

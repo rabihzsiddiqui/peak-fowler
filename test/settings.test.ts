@@ -14,6 +14,19 @@ describe('auto fire', () => {
   });
 });
 
+describe('voices volume', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('starts where the effects were, because voices used to be among them', () => {
+    stored({ effects: 0.4 });
+    expect(loadSettings(false).voices).toBe(0.4);
+    stored({ effects: 0.4, voices: 0.9 });
+    expect(loadSettings(false)).toMatchObject({ effects: 0.4, voices: 0.9 });
+    stored({});
+    expect(loadSettings(false).voices).toBe(1);
+  });
+});
+
 describe('graphics settings', () => {
   afterEach(() => void vi.unstubAllGlobals());
 
