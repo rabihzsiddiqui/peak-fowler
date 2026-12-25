@@ -13,6 +13,7 @@ import { advance, animalShows, ease, hunterShows, newChange, untilHunter, type C
 import type { DebugCamera } from './debugCamera';
 import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
+import type { Heard } from './expression';
 import { type Figure, openHand } from './figure';
 import { Eruptions } from './eruption';
 import { Flurry } from './flurry';
@@ -148,10 +149,8 @@ export class View {
 
   /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
   showcase = false;
-  /** Whether a player can be heard straining to charge a spell. Their mouth opens a little for as long as it lasts. */
-  straining: (player: number) => boolean = () => false;
-  /** How far a player's mouth is open for the cry of pain that can be heard from them, from 0 to 1. */
-  crying: (player: number) => number = () => 0;
+  /** What can be heard from a player right now that moves their mouth. */
+  heard: (player: number) => Heard = () => ({});
   /** Whether everything in this game has been drawn once. */
   rehearsed = false;
   private posing = false; // whether the last frame was drawn that way
@@ -741,7 +740,7 @@ export class View {
       figure.group.position.copy(pos);
       // The boar leans by himself.
       figure.group.rotation.set(0, yaw, p.hunter === 'tusk' ? 0 : -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible, straining: this.straining(p.id), crying: this.crying(p.id) });
+      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible, heard: this.heard(p.id) });
       if (!fall) continue;
       fall.carry(figure.group);
       figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));

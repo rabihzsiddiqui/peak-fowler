@@ -77,15 +77,19 @@ describe('her voice', () => {
     for (const late of [0.5, 0.65, 0.7, 3]) expect(mouth(late)).toBe(0);
   });
 
-  it('only cries out from pain, and wider the worse it is', () => {
-    const wide = (['strain', 'cast', 'light', 'heavy', 'death'] as const).map((line) => {
+  it('opens a mouth for cries of pain, wider the worse it is, and for jumps', () => {
+    const [strain, cast, jump, leap, light, heavy, death] = (['strain', 'cast', 'jump', 'leap', 'light', 'heavy', 'death'] as const).map((line) => {
       const voice = new Voice();
       voice.speak(line, 10, 0.5);
-      expect(voice.crying(10.6)).toBe(0);
-      return voice.crying(10.2);
-    });
-    expect(wide.slice(0, 2)).toEqual([0, 0]);
-    expect(wide[3]).toBeGreaterThan(wide[2]!);
-    expect(wide[4]).toBeGreaterThan(wide[3]!);
+      expect(voice.wide(10.6)).toEqual({ crying: 0, calling: 0 });
+      return voice.wide(10.2);
+    }) as { crying: number; calling: number }[];
+    for (const other of [strain, cast]) expect(other).toEqual({ crying: 0, calling: 0 });
+    expect(heavy!.crying).toBeGreaterThan(light!.crying);
+    expect(death!.crying).toBeGreaterThan(heavy!.crying);
+    // A jump doesn't hurt, and takes less breath from the ground than in the air.
+    expect([jump!.crying, leap!.crying]).toEqual([0, 0]);
+    expect(jump!.calling).toBeGreaterThan(0.2);
+    expect(leap!.calling).toBeGreaterThan(jump!.calling);
   });
 });

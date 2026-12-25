@@ -3,6 +3,7 @@ import type { Space } from '../sim/collision';
 import { SPELLS, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change, Shine } from './change';
+import type { Heard } from './expression';
 import type { Force } from './flick';
 import type { Morph } from './morph';
 
@@ -21,10 +22,8 @@ export interface Motion {
   space: Space;
   /** Whether loose cloth is worth moving this frame. It rests while out of view, and moves every other frame far away. */
   billow: boolean;
-  /** Whether they can be heard straining to charge a spell. */
-  straining?: boolean;
-  /** How far their mouth is open for a cry of pain that can be heard, from 0 to 1. Only Kestrel's follows it. */
-  crying?: number;
+  /** What can be heard from them. Only Kestrel's mouth follows it. */
+  heard?: Heard;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */

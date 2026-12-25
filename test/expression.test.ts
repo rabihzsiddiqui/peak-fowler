@@ -17,10 +17,10 @@ function start() {
   const mouth = kestrelMouth(body), face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
   const expression = new Expression(kestrelLooks({ face, lashes, mouth }, level), mouth);
   /** Lets time pass, and returns how strongly each look was shown at most. They run about unless told otherwise, so they don't blink. */
-  const seconds = (time: number, mood: Partial<Mood> = {}, straining = false, crying = 0) => {
+  const seconds = (time: number, mood: Partial<Mood> = {}, straining = false, crying = 0, calling = 0) => {
     const most = { smirk: 0, stare: 0, wince: 0, cry: 0, blink: 0, shout: 0 };
     for (let t = 0; t < time; t += 1 / 60) {
-      expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60, { straining, crying });
+      expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60, { straining, crying, calling });
       for (const id of LOOK_IDS) most[id] = Math.max(most[id], shown(id));
     }
     return most;
@@ -121,6 +121,20 @@ describe('what her face shows', () => {
     seconds(0.5, { health: 0 });
     expect(mouth.visible).toBe(false);
     expect(shown('wince')).toBeGreaterThan(0.95);
+  });
+
+  it('opens her mouth as she jumps, with her eyes open, and shuts it right after', () => {
+    const { mouth, seconds, shown } = start();
+    seconds(0.2);
+    const { shout: wide, cry, wince } = seconds(0.1, { grounded: false }, false, 0, 0.6);
+    expect(mouth.visible).toBe(true);
+    expect(wide).toBeGreaterThan(0.55);
+    expect(wide).toBeLessThan(0.61);
+    expect([cry, wince]).toEqual([0, 0]);
+    seconds(0.2, { grounded: false });
+    expect(shown('shout')).toBeLessThan(0.1);
+    seconds(0.5, { grounded: false });
+    expect(mouth.visible).toBe(false);
   });
 
   it('never shows more than one look in full', () => {
