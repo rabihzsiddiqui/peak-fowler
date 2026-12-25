@@ -699,6 +699,8 @@ body {
 
 #crosshair .kill path {
   fill: #ff2b3c;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 12;
 }
 
 /* Auto fire has someone in the crosshair. */

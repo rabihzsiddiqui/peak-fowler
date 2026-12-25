@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Solid } from '../sim/room';
 import { blotches, relief, RELIEF_SPAN, type Relief, type ReliefKind } from './relief';
+import { SHELTER as ROOM, SHELTER_LOOKUP } from './shelter';
 import ReliefWorker from './relief.worker?worker&inline';
 
 /** Phones get smaller pictures: a quarter of the memory, and their screens would not show the difference. */
@@ -66,34 +67,122 @@ function weatherMap(): THREE.Texture {
 }
 
 // Shine, metal and shelter come from one picture, which is read once instead of once for each.
-const SHELTER = THREE.ShaderChunk.aomap_fragment.replace('#ifdef USE_AOMAP', '#if 1').replace('texture2D( aoMap, vAoMapUv ).r', 'texel.r').replace('* aoMapIntensity', '');
+// Corners of the room are added to it, and a little of that shade falls on direct light too, or torches would wash it out.
+const SHELTER = `float open = openness(vPlace, vWay);
+${THREE.ShaderChunk.aomap_fragment.replace('#ifdef USE_AOMAP', '#if 1').replace('texture2D( aoMap, vAoMapUv ).r', 'min(texel.r, 1.0) * open').replace('* aoMapIntensity', '')}
+float direct = mix(1.0, open, 0.35) * sunlit;
+reflectedLight.directDiffuse *= direct;
+reflectedLight.directSpecular *= direct;`;
+
+/** How much steeper everything in the relief is than its real shape, so that it also shows in flat light. */
+const STEEP = 1.45;
+/** Metres from the highest to the lowest place in the relief, as the eye sees it. */
+const DEEP = 0.085;
+/** How many steps are taken into the stone to find what the eye sees, and towards the light to find what shades it. */
+const STEPS = { eye: 8, light: 4 };
+
+const depth = { value: 0 }, sun = { value: new THREE.Vector3(0, 1, 0) };
+/** Whether joints and cracks have real depth, or are only shaded as if they did. `light` is where the sun or moon is. */
+export function carveStone(deep: boolean, light: THREE.Vector3): void {
+  depth.value = deep ? DEEP : 0;
+  sun.value.copy(light).normalize();
+}
+
+// Walks from the eye into the relief until it meets the stone, so that joints and cracks shift against the faces around
+// them as you move. Pictures lie along the axes of the world, so a step in metres is easily turned into a step on them.
+const CARVED = /* glsl */ `
+vec2 onPicture(vec3 way) {
+  return (abs(vWay.y) > 0.5 ? way.xz : abs(vWay.x) > 0.5 ? way.zy : way.xy) / SPAN;
+}
+vec2 laidAt;
+// The place found in the stone jumps at the edges of joints, so the size of picture to use comes from the smooth surface.
+vec4 picked(sampler2D from) {
+  return carvedDepth > 0.0 ? textureGrad(from, laidAt, dFdx(vMapUv), dFdy(vMapUv)) : texture2D(from, vMapUv);
+}
+float sunlit = 1.0;
+void carve() {
+  laidAt = vMapUv;
+  vec3 eye = cameraPosition - vPlace;
+  float far = length(eye), much = carvedDepth * (1.0 - smoothstep(7.0, 15.0, far));
+  eye /= far;
+  vec3 way = normalize(vWay);
+  // Seen almost along the surface, joints are narrower than a pixel and would break up into steps.
+  much *= smoothstep(0.06, 0.32, dot(eye, way));
+  if (much <= 0.0) return;
+  // One size of the picture does for the whole walk, and a slightly smaller one than usual, which is quicker to read.
+  vec2 spread = max(abs(dFdx(vMapUv)), abs(dFdy(vMapUv)));
+  float lod = log2(max(0.0001, min(spread.x, spread.y) * float(textureSize(roughnessMap, 0).x))) + 0.5;
+  // At a very shallow angle the steps would be too far apart to follow the stones.
+  vec2 whole = -onPicture(eye / max(0.24, dot(eye, way))) * much, go = whole / ${STEPS.eye}.0;
+  float level = 0.0, before = 0.0, last = 0.0;
+  for (int i = 0; i < ${STEPS.eye}; i++) {
+    float low = max(0.0, 0.86 - textureLod(roughnessMap, laidAt, lod).a);
+    if (low <= level) {
+      // It went in somewhere between the last two steps.
+      float over = level - low, under = last - before;
+      laidAt -= go * (over / max(0.0001, over + under));
+      level -= over / max(0.0001, over + under) / ${STEPS.eye}.0;
+      break;
+    }
+    before = level;
+    last = low;
+    level += 1.0 / ${STEPS.eye}.0;
+    laidAt += go;
+  }
+  float facing = dot(sunFrom, way);
+  // The faces of the stones are never in the shade of their own joints.
+  if (facing <= 0.05 || level < 0.3) return;
+  vec2 rise = onPicture(sunFrom / max(0.3, facing)) * much * level / ${STEPS.light}.0;
+  float blocked = 0.0;
+  for (int i = 1; i <= ${STEPS.light}; i++) {
+    float low = max(0.0, 0.86 - textureLod(roughnessMap, laidAt + rise * float(i), lod).a);
+    blocked = max(blocked, level * (1.0 - float(i) / ${STEPS.light}.0) - low);
+  }
+  sunlit = 1.0 - 0.8 * smoothstep(0.02, 0.22, blocked) * much / ${DEEP};
+}`;
 
 /** Stone or wood with real relief. Its colour, shine and shape vary from point to point, and stone is damp in places. */
 export function weathered(kind: ReliefKind, tint: number, { damp = 0 } = {}): THREE.MeshStandardMaterial {
   const { colour, normal, detail } = maps(kind);
   const material = new THREE.MeshStandardMaterial({
     color: tint, map: colour, normalMap: normal, roughnessMap: detail, roughness: 1, metalness: 1,
+    normalScale: new THREE.Vector2(STEEP, STEEP), envMapIntensity: 1.35,
   });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.weather = { value: weatherMap() };
+    Object.assign(shader.uniforms, {
+      weather: { value: weatherMap() }, carvedDepth: depth, sunFrom: sun,
+      shelterStone: ROOM.stone, shelterFrom: ROOM.from, shelterSpan: ROOM.span,
+    });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPlace;\nvarying float vLevel;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = position;\nvLevel = normal.y;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPlace, vWay;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = position;\nvWay = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D weather;\nvarying vec3 vPlace;\nvarying float vLevel;')
+      .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
+        #include <roughnessmap_pars_fragment>
+        uniform sampler2D weather;
+        uniform float carvedDepth;
+        uniform vec3 sunFrom;
+        varying vec3 vPlace, vWay;
+        ${SHELTER_LOOKUP}
+        ${CARVED.replace('SPAN', RELIEF_SPAN[kind].toFixed(1))}`)
+      .replace('#include <roughnessmap_pars_fragment>\n#include <metalness', '#include <metalness')
       .replace(
         '#include <map_fragment>',
-        `#include <map_fragment>
+        `carve();
+        ${THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'picked(map)')}
+        float vLevel = vWay.y;
         // Broad stains that take no notice of the stones, so the pattern never looks repeated.
         vec2 ground = vLevel > 0.5 ? vPlace.xz : vec2(vPlace.x + vPlace.z, vPlace.y);
         float stain = texture2D(weather, ground / 19.0).r, streak = texture2D(weather, ground / vec2(3.1, 11.0) + 0.37).r;
         diffuseColor.rgb *= 0.72 + stain * 0.56;
-        vec4 texel = texture2D(roughnessMap, vRoughnessMapUv);
+        vec4 texel = picked(roughnessMap);
         float level = smoothstep(0.9, 0.995, vLevel);
         // Water lies in the hollows, and climbs a little way up the foot of a wall.
         float wet = smoothstep(0.42, 0.62, stain * 0.7 + streak * 0.3) * smoothstep(0.7, 0.9, vLevel);
         // Its shore is at least two pixels wide, or it would break up into dashes along the joints.
-        float depth = stain * 0.8 + streak * 0.2 - 0.395 - texel.a * 0.377, shore = max(0.05, fwidth(depth) * 2.0);
+        // It follows the surface, which is smooth, and not the depth of the joints, which jumps.
+        float brim = carvedDepth > 0.0 ? texture2D(roughnessMap, vMapUv).a : texel.a;
+        float depth = stain * 0.8 + streak * 0.2 - 0.395 - brim * 0.377, shore = max(0.05, fwidth(depth) * 2.0);
         float pool = level * smoothstep(0.025 - shore * 0.5, 0.025 + shore * 0.5, depth);
         wet = max(wet, (1.0 - vLevel) * smoothstep(1.5, 0.0, vPlace.y + (streak - 0.5) * 3.0)) * ${damp.toFixed(2)};
         pool *= ${damp.toFixed(2)};
@@ -115,9 +204,9 @@ export function weathered(kind: ReliefKind, tint: number, { damp = 0 } = {}): TH
         float glance = 1.0 - saturate(dot(nonPerturbedNormal, normalize(vViewPosition)));
         totalEmissiveRadiance += vec3(0.05, 0.075, 0.24) * pool * (0.04 + glance * glance * glance);`,
       )
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, pool * 0.94));');
+      .replace('#include <normal_fragment_maps>', `${THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', 'picked(normalMap)')}\nnormal = normalize(mix(normal, nonPerturbedNormal, pool * 0.94));`);
   };
-  material.customProgramCacheKey = () => `weathered${damp}`;
+  material.customProgramCacheKey = () => `weathered${damp}${kind}`;
   return material;
 }
 

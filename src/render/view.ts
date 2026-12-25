@@ -27,6 +27,7 @@ import { growTogether } from './morph';
 import { buildPickup, buildTarget } from './props';
 import { buildScenery, type Scenery } from './scenery';
 import { buildStands, type Stands } from './stands';
+import { LAYERS, reveal, Sight } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { Splashes } from './splash';
@@ -154,7 +155,7 @@ export class View {
   /** Whether everything in this game has been drawn once. */
   rehearsed = false;
   private posing = false; // whether the last frame was drawn that way
-  private frustum = new THREE.Frustum();
+  private sight!: Sight;
   private frame = 0;
   private outside = false; // whether your own hunter is in view
   private fov = VERTICAL_FOV;
@@ -191,6 +192,7 @@ export class View {
     shadow.bias = -0.0006;
     shadow.normalBias = 0.03;
     Object.assign(shadow.camera, { near: 10, far: 110 });
+    shadow.camera.layers.enable(LAYERS.shade);
     this.fill.position.set(-8, 5, 12);
     this.scene.add(this.fill);
     // A little warmth keeps skin and gold from going grey.
@@ -255,6 +257,7 @@ export class View {
     this.scenery = buildScenery(game.room);
     this.scenery.adjust(this.graphics);
     this.world.add(this.scenery.group);
+    this.sight = new Sight(game.room, SKIES[this.theme].from.clone().normalize());
     // Anything outside the shadows' reach would be lit through the walls.
     const { max } = game.room.solids.find((s) => s.style === 'floor')!;
     const reach = Math.hypot(max.x, max.z) + 1;
@@ -364,7 +367,9 @@ export class View {
       });
       for (const object of hidden) object.visible = true;
       for (const object of culled) object.frustumCulled = false;
+      camera.layers.enableAll();
       renderer.render(scene, camera);
+      camera.layers.set(LAYERS.seen);
       for (const object of hidden) object.visible = false;
       for (const object of culled) object.frustumCulled = true;
     }
@@ -566,6 +571,7 @@ export class View {
     this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
     if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
+    this.sight.look(this.camera);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
@@ -721,10 +727,11 @@ export class View {
       for (const { pos: middle } of bodySpheres(p)) this.sparks.spray(often(60, dt), middle, FLAME);
     }
 
-    this.frustum.setFromProjectionMatrix(VIEW.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
-    REACH.center.copy(pos).y += 0.9;
+    const seen = this.sight.of(pos);
+    reveal(hunter.group, seen);
+    reveal(form.group, seen);
     const near = this.camera.position.distanceTo(pos) < 12;
-    const billow = this.frustum.intersectsSphere(REACH) && (near || (this.frame + p.id) % 2 === 0);
+    const billow = seen === 'seen' && (near || (this.frame + p.id) % 2 === 0);
 
     if (alive && p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible || own);
@@ -832,7 +839,4 @@ const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random()
 
 const UP = new THREE.Vector3(0, 1, 0);
 const EYES = new THREE.Vector3();
-const VIEW = new THREE.Matrix4();
-/** Everything a hunter's cape can reach. */
-const REACH = new THREE.Sphere(new THREE.Vector3(), 1.7);
 const WHITE = new THREE.Color(0xffffff);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Room, Solid, SolidStyle, Theme } from '../sim/room';
 import { banners } from './banners';
+import { Beyond } from './beyond';
 import { type Fire, wallFires } from './fires';
 import { Fixtures } from './fixtures';
 import { mewsOrnaments } from './mews';
@@ -9,9 +10,10 @@ import type { Graphics } from '../settings';
 import { discard } from './discard';
 import { outerEdges } from './ledges';
 import { scatter } from './scatter';
-import { skyline } from './skyline';
-import { skyOver } from './sky';
-import { crated, weathered, wrapped } from './stonework';
+import { shelter } from './shelter';
+import { skyline, sliceOf } from './skyline';
+import { SKIES, skyOver } from './sky';
+import { carveStone, crated, weathered, wrapped } from './stonework';
 import { glowSprite, LEATHER, shaded } from './palette';
 
 const MOTES = 260;
@@ -71,6 +73,7 @@ export interface Scenery {
 export function buildScenery(room: Room): Scenery {
   const group = new THREE.Group();
   const look = LOOKS[room.theme];
+  shelter(room);
   for (const style of Object.keys(look.styles) as SolidStyle[]) {
     const { material, shape } = look.styles[style];
     const parts = room.solids.filter((s) => s.style === style).map(shape);
@@ -93,21 +96,25 @@ export function buildScenery(room: Room): Scenery {
   const motes = driftingLights(floor, look.motes);
   const edge = Math.max(floor.max.x, floor.max.z);
   const castle = new THREE.Group();
+  const beyond = new Beyond(room.theme);
   let built: Graphics['castle'] = 'off';
   group.add(battlements(floor, top, room.theme), ornaments.group, deadWood(edge), castle, skyOver(room.theme), mist.group, motes.points);
   return {
     group,
     adjust(graphics) {
+      carveStone(graphics.surfaces === 'deep', SKIES[room.theme].from);
       mist.thicken(graphics.mist);
       ornaments.adjust(graphics);
       if (built === graphics.castle) return;
       built = graphics.castle;
       discard(castle);
       castle.clear();
-      if (built !== 'off') castle.add(...skyline(edge, room.theme, built === 'full'));
+      if (built === 'off') return;
+      castle.add(...skyline(edge, room.theme, built === 'full'), ...beyond.objects(edge));
     },
     update(time, eye) {
       ornaments.update(time, eye);
+      beyond.update(time);
       mist.update(time, eye);
       motes.update(time);
     },
@@ -250,9 +257,11 @@ function driftingLights(floor: Solid, colours: [number, number]) {
 }
 
 /** Bare trees beyond the walls. */
-function deadWood(edge: number): THREE.Mesh {
+function deadWood(edge: number): THREE.Group {
   const random = scatter(77);
-  const wood: THREE.BufferGeometry[] = [];
+  // Trees that stand together become one mesh, so that those out of view can be left out.
+  const groves: THREE.BufferGeometry[][] = Array.from({ length: 6 }, () => []);
+  let wood = groves[0]!;
   const up = new THREE.Vector3(0, 1, 0);
 
   const branch = (from: THREE.Vector3, dir: THREE.Vector3, length: number, width: number, depth: number) => {
@@ -268,8 +277,10 @@ function deadWood(edge: number): THREE.Mesh {
   for (let i = 0; i < 22; i++) {
     const angle = (i / 22) * Math.PI * 2 + random() * 0.2;
     const far = edge * 1.42 + 3 + random() * 7;
+    wood = groves[sliceOf(Math.cos(angle), Math.sin(angle), groves.length)]!;
     branch(new THREE.Vector3(Math.cos(angle) * far, 0, Math.sin(angle) * far), new THREE.Vector3((random() - 0.5) * 0.3, 1, (random() - 0.5) * 0.3).normalize(), 6 + random() * 3.5, 0.55, 3);
   }
   // They are beyond the reach of the shadows and mostly a silhouette.
-  return new THREE.Mesh(mergeGeometries(wood), new THREE.MeshLambertMaterial({ color: LEATHER, flatShading: true }));
+  const material = new THREE.MeshLambertMaterial({ color: LEATHER, flatShading: true });
+  return new THREE.Group().add(...groves.map((grove) => new THREE.Mesh(mergeGeometries(grove), material)));
 }

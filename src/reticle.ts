@@ -172,13 +172,22 @@ const fadeAt = (out: number, size: number): Keyframe[] => {
   const transform = `translateY(${out}px) scale(${size})`;
   return [{ opacity: 1, transform }, { opacity: 1, transform, offset: 0.5 }, { opacity: 0, transform }];
 };
-/** Four blades spring out from around the ring: small and quick for a hit, large and red for a kill. Tusk's are blunt, like his lines. */
+/** Four blades spring out from around the ring: small and quick for a hit, large, red and sharper for a kill. Tusk's are blunt, like his lines. */
 const BLADES = [45, 135, 225, 315];
 const MARKS = {
   hit: { out: 28, size: 1, duration: 320 },
   kill: { out: 42, size: 2.1, duration: 850 },
 };
 export type Mark = keyof typeof MARKS;
+const CHIP = 'M-4 0L4 0 3 13-3 13Z';
+/** The middle of the ring is up. Kestrel's kill is a barbed dagger with a needle at both ends. */
+const SHARDS: Record<HunterId, Record<Mark, string>> = {
+  kestrel: {
+    hit: 'M0 -3Q4.5 7 0 20Q-4.5 7 0 -3Z',
+    kill: 'M0 -10L1.9 5 4.8 2.4 2 11 0 26-2 11-4.8 2.4-1.9 5Z',
+  },
+  tusk: { hit: CHIP, kill: CHIP },
+};
 /** The bird's seeds leave from left to right. These are the lines that they are made from. */
 const SEEDS = [2, 0, 1] as const;
 
@@ -222,7 +231,7 @@ export class Reticle {
     // A kill takes the place of the hits that led to it.
     if (kind === 'kill') for (const blade of this.marks.hit) for (const animation of blade.getAnimations()) animation.cancel();
     for (const blade of this.marks[kind]) {
-      blade.setAttribute('d', hunter === 'tusk' ? 'M-4 0L4 0 3 13-3 13Z' : 'M0 -3Q4.5 7 0 20Q-4.5 7 0 -3Z');
+      blade.setAttribute('d', SHARDS[hunter][kind]);
       for (const animation of blade.getAnimations()) animation.cancel();
       blade.animate((this.still.matches ? fadeAt : springTo)(out, size), { duration, easing: 'ease-out' });
     }

@@ -3,12 +3,15 @@ import type { Theme } from '../sim/room';
 import { HAZE } from './mist';
 import { glowSprite, GOLD } from './palette';
 import { scatter } from './scatter';
+import { shownAs, SKIES } from './sky';
 
-// The ruined castle beyond the walls. All of it is built here from a handful of shapes and two small
-// pictures, so it adds nothing to the download, and it is drawn as four meshes however many towers it has.
+// The ruined castle beyond the walls, and the towers of others far behind it. All of it is built here from a handful of
+// shapes and two small pictures, so it adds nothing to the download. It is cut into slices like a cake, so that only the
+// part you are looking at is drawn.
 
 const COURSE = 6; // metres covered by one picture of stone or slate
 const MIST = 0.011; // thinner than the air inside the arena, so the towers stay readable
+const SLICES = 8;
 
 interface Tints {
   stone: number;
@@ -24,7 +27,10 @@ const TINTS: Record<Theme, Tints> = {
 /** Distance from the middle and height, from the foot of a shape to its top. */
 type Profile = [number, number][];
 
-/** Collects faces until they become one mesh. */
+/** Which slice around the middle of the arena a place is in. */
+export const sliceOf = (x: number, z: number, slices: number) => Math.floor(((Math.atan2(z, x) / (Math.PI * 2) + 1) % 1) * slices) % slices;
+
+/** Collects faces until they become meshes. */
 class Pile {
   private pos: number[] = [];
   private normal: number[] = [];
@@ -46,13 +52,24 @@ class Pile {
     }
   }
 
-  mesh(material: THREE.Material): THREE.Mesh {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
-    return new THREE.Mesh(geometry, material);
+  /** One mesh for each slice around the arena, so that those out of view can be left out. */
+  meshes(material: THREE.Material, slices: number): THREE.Mesh[] {
+    const { pos } = this, faces: number[][] = Array.from({ length: slices }, () => []);
+    for (let i = 0; i < pos.length; i += 9) {
+      const x = pos[i]! + pos[i + 3]! + pos[i + 6]!, z = pos[i + 2]! + pos[i + 5]! + pos[i + 8]!;
+      faces[sliceOf(x, z, slices)]!.push(i / 9);
+    }
+    return faces.filter((slice) => slice.length).map((slice) => {
+      const geometry = new THREE.BufferGeometry();
+      for (const [name, from, size] of [['position', pos, 3], ['normal', this.normal, 3], ['uv', this.uv, 2], ['color', this.color, 3]] as const) {
+        const values = new Float32Array(slice.length * size * 3);
+        slice.forEach((face, k) => {
+          for (let j = 0; j < size * 3; j++) values[k * size * 3 + j] = from[face * size * 3 + j]!;
+        });
+        geometry.setAttribute(name, new THREE.BufferAttribute(values, size));
+      }
+      return new THREE.Mesh(geometry, material);
+    });
   }
 }
 
@@ -75,8 +92,8 @@ class Mason {
   private worn = 1;
   private readonly tints: Record<keyof Tints | 'gold' | 'dark', THREE.Color>;
 
-  /** `fine` adds the small details, which more than double the number of faces. */
-  constructor(tints: Tints, private readonly fine: boolean) {
+  /** `fine` adds the small details, which more than double the number of faces. `lamps` is how bright the windows are. */
+  constructor(tints: Tints, private readonly fine: boolean, private readonly lamps = 1) {
     const color = (hex: number) => new THREE.Color(hex);
     this.tints = { stone: color(tints.stone), slate: color(tints.slate), cloth: color(tints.cloth), window: color(tints.window), gold: color(GOLD), dark: color(0x0b0c18) };
   }
@@ -157,7 +174,7 @@ class Mason {
       return;
     }
     // Brightest at the foot, where the fire is.
-    const bright = 0.6 + this.random() * 0.4, foot = this.tint('window', bright), head = this.tint('window', bright * 0.55);
+    const bright = (0.6 + this.random() * 0.4) * this.lamps, foot = this.tint('window', bright), head = this.tint('window', bright * 0.55);
     this.light.face(this.at, shape(w / 2, 0, h * 0.62, h, 0.13), [front], flat(7), [foot, foot, head, head, head, head, head]);
     this.stone.face(this.at, [[-0.05, 0], [0.05, 0], [0.05, h * 0.94], [-0.05, h * 0.94]].map(([a, b]) => new THREE.Vector3(x + a!, y + b!, z + 0.16)), [front], flat(4), [this.tint('dark', 1)]);
     const r = Math.min(3, h * 1.5), middle = y + h * 0.45;
@@ -423,8 +440,9 @@ function picture(draw: (c: CanvasRenderingContext2D, size: number) => void): THR
 }
 
 /** Seen through fog that is a little thinner out here, with moonlight along the rim of everything round. */
-function hazy<T extends THREE.Material>(material: T): T {
+function hazy<T extends THREE.Material>(material: T, bank: THREE.Color): T {
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.bankColor = { value: bank };
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <emissivemap_fragment>',
@@ -433,11 +451,21 @@ function hazy<T extends THREE.Material>(material: T): T {
         graze *= smoothstep(0.0004, 0.004, length(fwidth(normal))); // a flat side would light up all at once
         totalEmissiveRadiance += diffuseColor.rgb * vec3(0.5, 0.62, 1.15) * graze * graze * graze;`,
       )
-      .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replaceAll(HAZE, MIST.toFixed(4)));
+      .replace('#include <common>', '#include <common>\nuniform vec3 bankColor;')
+      .replace('#include <fog_fragment>', `${THREE.ShaderChunk.fog_fragment.replaceAll(HAZE, MIST.toFixed(4))}
+        // They stand in a sea of fog. The further off, the higher it climbs.
+        float high = cameraPosition.y + vSight.y, off = smoothstep(30.0, 125.0, sight);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, bankColor, max(0.72 * off, (0.35 + 0.6 * off) * (1.0 - smoothstep(2.0, 24.0 + 30.0 * off, high))));`);
   };
   material.customProgramCacheKey = () => 'hazy';
   return material;
 }
+
+/** Bearing, distance beyond the arena and height. */
+const FAR: [number, number, number][] = [
+  [30, 72, 37], [58, 92, 44], [83, 74, 33], [107, 96, 45], [134, 78, 36], [160, 100, 50],
+  [185, 104, 52], [210, 80, 37], [234, 90, 42], [259, 98, 46], [285, 78, 36], [306, 92, 43], [3, 98, 48], [343, 84, 40],
+];
 
 /** The castle that stands around the arena. `edge` is how far the arena reaches from its middle. */
 export function skyline(edge: number, theme: Theme, fine: boolean): THREE.Object3D[] {
@@ -477,11 +505,29 @@ export function skyline(edge: number, theme: Theme, fine: boolean): THREE.Object
   ];
   for (const [a, far, b, off, height, arches] of walls) mason.wall(place(a, far), place(b, off), height, arches);
 
-  const stone = hazy(new THREE.MeshLambertMaterial({ map: picture(drawStone), vertexColors: true }));
-  const slate = hazy(new THREE.MeshLambertMaterial({ map: picture(drawSlate), vertexColors: true }));
+  // Other castles, far enough away to be little more than their outlines and a few lights. They stand where there is a gap
+  // between the towers close by, low enough that they never loom.
+  const far = new Mason(TINTS[theme], false, 0.55);
+  FAR.forEach(([bearing, beyond, height], i) => {
+    const { x, y } = place(bearing, beyond), side = i % 2 ? 1 : -1;
+    far.stand(x, 0, y, Math.atan2(-x, -y), () => {
+      if (i % 3 === 1) far.squareTower(9, height, height * 0.34, { lit: 0.5, corners: 1.5 });
+      else far.roundTower(4.6, height, height * 0.46, { turrets: 1, lit: 0.5 });
+      far.stand(side * 11, 0, 3, 0, () => far.roundTower(3, height * 0.78, height * 0.36, { lit: 0.5 }));
+      far.stand(side * -9.5, 0, -3, 0, () => far.roundTower(2.6, height * 0.66, height * 0.33, { lit: 0.6 }));
+      far.block(side * 1, 0, 0, 22, height * 0.5, 4);
+    });
+  });
+
+  const bank = shownAs(SKIES[theme].bank.low);
+  const stone = hazy(new THREE.MeshLambertMaterial({ map: picture(drawStone), vertexColors: true }), bank);
+  const slate = hazy(new THREE.MeshLambertMaterial({ map: picture(drawSlate), vertexColors: true }), bank);
   const light = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   const glow = new THREE.MeshBasicMaterial({
     map: glowSprite(0xffffff, 1).material.map, vertexColors: true, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
-  return [mason.stone.mesh(stone), mason.slate.mesh(slate), mason.light.mesh(light), mason.glow.mesh(glow)];
+  return [
+    ...[mason, far].flatMap(({ stone: walls, slate: roofs }) => [...walls.meshes(stone, SLICES), ...roofs.meshes(slate, SLICES)]),
+    ...[mason, far].flatMap(({ light: panes, glow: halos }) => [...panes.meshes(light, 1), ...halos.meshes(glow, 1)]),
+  ];
 }

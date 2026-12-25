@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 11
 
+- **11.95** (2026-12-25) Joints and cracks in stone and wood have real depth, and corners and tunnels are softly shaded. Banks of drifting fog, far castles and flocks of birds lie beyond the walls. Hunters, towers and trees out of view or behind walls are no longer drawn. Kestrel's kill marker is made of sharp daggers
 - **11.94** (2026-12-25) Kestrel's mouth opens with her cries of pain, wider for a heavy hit, and shuts as her voice dies away
 - **11.93** (2026-12-25) Tusk jumps into his boar: he crouches, springs off with his arms thrown ahead, changes in the air and lands on his front legs. On the way back he hops up onto his feet
 - **11.92** (2026-12-25) Kestrel opens her mouth with her whole jaw, and her teeth are two smooth white bands. Her lips part while her voice strains to charge a spell
