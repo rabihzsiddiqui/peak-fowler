@@ -21,6 +21,10 @@ describe('what Kestrel says', () => {
     expect([hit(10, 0), hit(48, 0), hit(48, 1), hit(48)].map(said)).toEqual(['light', 'heavy', undefined, undefined]);
   });
 
+  it('has a sound for each way of changing', () => {
+    expect([0, 1, 2].map((by) => said({ type: 'form', by }))).toEqual(['return', undefined, 'change']);
+  });
+
   it('is silent as a bird until she is defeated', () => {
     expect(said({ type: 'hit', by: 0, pos, victim: 2, damage: 48 })).toBeUndefined();
     expect(said({ type: 'destroyed', by: 0, pos, victim: 2 })).toBe('death');

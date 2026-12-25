@@ -102,7 +102,7 @@ export class Sound {
 
   private async load(context: AudioContext): Promise<void> {
     await Promise.all(Object.entries(FILES).map(async ([path, address]) => {
-      const name = path.replace(/^.*\/|(-\d)?\.wav$/g, '');
+      const name = path.replace(/^.*\/|(-\d+)?\.wav$/g, '');
       try {
         // Unpacking uses up what it is given, and nothing else needs it.
         const sound = await context.decodeAudioData(await download(address));

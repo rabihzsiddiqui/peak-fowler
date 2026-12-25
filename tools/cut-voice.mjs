@@ -17,6 +17,12 @@ const LINES = {
   'voice-jump': [-30, ['JumpKestrel', 0.84, 1.08], ['JumpKestrel', 1.44, 1.68], ['JumpKestrel', 2.14, 2.42]],
   // For a jump in the air.
   'voice-leap': [-22, ['JumpKestrel', 0.105, 0.25], ['JumpKestrel', 2.92, 3.06], ['JumpKestrel', 3.54, 3.7]],
+  // Turning into the bird, and back.
+  'voice-change': [-25, ['TransformKestrel1', 0.7, 1.22], ['TransformKestrel1', 1.755, 1.95], ['TransformKestrel1', 2.275, 2.8],
+    ['TransformKestrel2', 0.155, 0.54], ['TransformKestrel2', 1.035, 1.74], ['TransformKestrel2', 2.285, 2.98]],
+  'voice-return': [-26, ['TransformBackKestrel1', 0.105, 0.36], ['TransformBackKestrel1', 0.735, 1.04], ['TransformBackKestrel1', 1.94, 2.26],
+    ['TransformBackKestrel1', 2.875, 3.2], ['TransformBackKestrel1', 3.63, 3.98], ['TransformBackKestrel2', 0.095, 0.42],
+    ['TransformBackKestrel2', 0.955, 1.1], ['TransformBackKestrel2', 1.52, 1.88], ['TransformBackKestrel2', 2.61, 2.9], ['TransformBackKestrel2', 3.63, 3.94]],
   'voice-light': [-20, ['lightpainkestrel', 0.13, 0.5], ['lightpainkestrel', 0.965, 1.24], ['lightpainkestrel', 1.91, 2.11],
     ['lightpainkestrel', 2.6, 2.86], ['lightpainkestrel', 3.3, 3.72]],
   'voice-heavy': [-17.5, ['heavykestrel', 0.135, 0.66], ['heavykestrel', 1.37, 2.05], ['heavykestrel', 2.43, 2.77],
