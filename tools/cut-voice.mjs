@@ -33,7 +33,7 @@ const LINES = {
     ['heavykestrel', 3.02, 3.41], ['heavykestrel', 4.155, 4.54]],
   'voice-cast': [-19.5, ['ChargeKestrel', 0.15, 0.6], ['ChargeKestrel', 2.62, 2.95], ['ChargeKestrel2', 2.97, 3.32]],
   // The first half of the long charges, for while she holds one. The second half is the shout of the same number below.
-  'voice-strain': [-24, ['ChargeKestrel3Long', 0.4, 1.28], ['ChargeKestrel4Long', 0.34, 0.97]],
+  'voice-strain': [-19.5, ['ChargeKestrel3Long', 0.4, 1.28], ['ChargeKestrel4Long', 0.34, 0.97]],
   'voice-overcast': [-18, ['ChargeKestrel3Long', 1.59, 2.56], ['ChargeKestrel4Long', 1.38, 2.42],
     ['ChargeKestrel', 1.2, 2.1], ['ChargeKestrel2', 0.19, 1.13], ['ChargeKestrel2', 1.6, 2.6]],
   'voice-death': [-15.5, ['DeathKestrel1', 0.2, 1], ['DeathKestrel2', 0.34, 1.13]],
@@ -82,6 +82,15 @@ function trim(sound) {
   return sound.slice(0, (last + 1) * step + Math.round(OUT_FADE * RATE));
 }
 
+/** Brings the quiet parts of a take closer to its loudest. She starts to strain so softly that her spell drowns it out. */
+function level(sound) {
+  const fall = Math.exp(-1 / (0.06 * RATE));
+  let power = 0;
+  const heard = sound.map((v) => Math.sqrt((power = fall * power + (1 - fall) * v * v)));
+  const most = heard.reduce((a, b) => Math.max(a, b), 0);
+  return sound.map((v, i) => v * (most / Math.max(heard[i], most * 0.1)) ** 0.55);
+}
+
 function save(name, sound, target) {
   let gain = 0;
   // Round off the highest peaks rather than cutting them, then bring the loudness back.
@@ -106,5 +115,8 @@ function save(name, sound, target) {
 }
 
 for (const [name, [target, ...takes]] of Object.entries(LINES)) {
-  takes.forEach(([from, start, end], i) => save(`${name}-${i + 1}`, trim(recording(from).slice(Math.round(start * RATE), Math.round(end * RATE))), target));
+  takes.forEach(([from, start, end], i) => {
+    const take = trim(recording(from).slice(Math.round(start * RATE), Math.round(end * RATE)));
+    save(`${name}-${i + 1}`, name === 'voice-strain' ? level(take) : take, target);
+  });
 }
