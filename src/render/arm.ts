@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HUNTERS, type HunterId, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
+import type { Carried } from './carry';
 import { gathered, openHand } from './figure';
 import { Shine } from './change';
 import { Flame } from './flame';
@@ -71,13 +72,14 @@ const GESTURES: Record<SpellId, Gesture> = {
     cast: { back: 0, lift: 0, flick: 0 },
   },
   // One finger points at the target. The wrist is raised, so that the finger dips from its knuckle to lie along the aim
-  // and leads the eye to the crosshair. The others are tucked in under the palm, with the thumb resting beside them.
+  // and leads the eye to the crosshair. The others are tucked in under the palm, and the thumb
+  // lies along the side of the hand, nearly straight.
   ray: {
     arm: [0.34, 0.19],
     wrist: [0.37, 0.13],
     roll: -0.17,
     offset: [0, 0, 0],
-    digits: [finger(0.26, 0.4, 0.55, -0.06, 0.45), finger(0.35, 0.13, 0.06, 0.07), finger(1.08, 1.5, 0.75, 0.02), finger(1.2, 1.6, 0.8), finger(1.25, 1.6, 0.8, -0.05)],
+    digits: [finger(0.36, 0.27, 0.3, -0.24, 0.22), finger(0.35, 0.13, 0.06, 0.07), finger(1.08, 1.5, 0.75, 0.02), finger(1.2, 1.6, 0.8), finger(1.25, 1.6, 0.8, -0.05)],
     glow: 0.034,
     behind: 0,
     cast: { back: 0, lift: 0, flick: 0 },
@@ -134,13 +136,13 @@ const HEAVY_CUP: Gesture = {
   digits: [finger(0.1, 0.4, 0.7, -0.1), ...GESTURES.ember.digits.slice(1)] as Gesture['digits'],
 };
 
-/** Tusk's Ray: a fist with one claw out, and the thick thumb held low so that the pointing finger stands clear. */
+/** Tusk's Ray: a fist with one claw out, and the thick thumb straight beside it, low enough that the pointing finger stands clear. */
 const HEAVY_POINT: Gesture = {
   ...GESTURES.ray,
   arm: [0.34, 0.26],
   wrist: [0.3, 0.08],
   roll: -0.1,
-  digits: [finger(0.35, 0.45, 0.7, -0.15, 0.2), finger(0.22, 0.12, 0.08, 0.06), finger(1.05, 1.3, 0.65, 0.02), finger(1.15, 1.35, 0.65, -0.04), finger(1.2, 1.35, 0.65, -0.1)],
+  digits: [finger(0.42, 0.25, 0.3, -0.28, 0.1), finger(0.22, 0.12, 0.08, 0.06), finger(1.05, 1.3, 0.65, 0.02), finger(1.15, 1.35, 0.65, -0.04), finger(1.2, 1.35, 0.65, -0.1)],
 };
 
 /**
@@ -197,7 +199,6 @@ export class CastingArm {
   private idle: Idle;
   /** The line of light that an idle finger draws: where each point is and how old, the newest first. */
   private trail = Array.from({ length: TRAIL }, () => ({ sprite: glowSprite(0xffffff, 0.02), age: Infinity, bright: 0 }));
-  private walked = 0;
   private aim = { yaw: 0, pitch: 0 };
   /** Seconds since Ray was cast. */
   private struck = Infinity;
@@ -333,19 +334,19 @@ export class CastingArm {
   }
 
   /** Whether they stand there with nothing to do, looking the same way. */
-  private rests(p: Player, stride: number, ready: boolean): boolean {
+  private rests(p: Player, walking: boolean, ready: boolean): boolean {
     const { aim } = this, turned = Math.abs(p.yaw - aim.yaw) + Math.abs(p.pitch - aim.pitch);
-    const rests = stride === this.walked && p.grounded && turned < 0.002 && p.spell === this.held && !p.charge && !p.inForm && ready && this.thrown > LOB.back && this.struck > RECOILED && !this.flick.moving && Math.abs(this.jolt) < 0.02;
-    this.walked = stride;
+    const rests = !walking && p.grounded && turned < 0.002 && p.spell === this.held && !p.charge && !p.inForm && ready && this.thrown > LOB.back && this.struck > RECOILED && !this.flick.moving && Math.abs(this.jolt) < 0.02;
     aim.yaw = p.yaw;
     aim.pitch = p.pitch;
     return rests;
   }
 
-  update(p: Player, stride: number, aspect: number, dt: number): void {
+  /** `carried` is how the body carries the arm along. */
+  update(p: Player, carried: Carried, aspect: number, dt: number): void {
     this.time += dt;
-    const walking = stride !== this.walked;
-    this.idle.update(p.spell, !this.rests(p, stride, gathered(p) === 1), (walking ? 0.35 : 1) * (1 - openHand(p.charge)) * (p.spell === 'ray' && gathered(p) < 0.6 ? 0.3 : 1), dt);
+    const { walking } = carried;
+    this.idle.update(p.spell, !this.rests(p, walking, gathered(p) === 1), (walking ? 0.35 : 1) * (1 - openHand(p.charge)) * (p.spell === 'ray' && gathered(p) < 0.6 ? 0.3 : 1), dt);
     const idle = handIdle(this.idle, this.hunter, p.spell, this.time);
     this.settle(dt);
     this.kick *= Math.exp(-dt * 11);
@@ -409,17 +410,17 @@ export class CastingArm {
     const back = jolt * cast.back * (1 - braced) + (this.hunter === 'kestrel' && p.spell === 'bolt' ? this.swell * STRAINED : p.charge * 0.03);
     const shake = p.charge * 0.002 + this.swell * 0.0045 + tremor * 0.006;
     this.group.position.set(
-      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08 + jolt * this.lean * 0.006 - arm.across * thrust + hit.right + shiver * 0.0022 + idle.place[0],
-      -0.115 + pose.offset[1] + this.place[1] + idle.place[1] - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up + jolt * cast.lift * 0.08 + arm.up * thrust + hit.up + pain(struck, 1.4) * 0.0022,
-      -0.36 + pose.offset[2] + this.place[2] + back + drawn * DRAWN.place[2]! - lob.ahead - arm.ahead * thrust + hit.back + idle.place[2],
+      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + carried.place[0] + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08 + jolt * this.lean * 0.006 - arm.across * thrust + hit.right + shiver * 0.0022 + idle.place[0],
+      -0.115 + pose.offset[1] + this.place[1] + idle.place[1] + carried.place[1] + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up + jolt * cast.lift * 0.08 + arm.up * thrust + hit.up + pain(struck, 1.4) * 0.0022,
+      -0.36 + pose.offset[2] + this.place[2] + back + drawn * DRAWN.place[2]! - lob.ahead - arm.ahead * thrust + hit.back + idle.place[2] + carried.place[2],
     );
     const strain = this.swell * 0.014 + tremor * 0.03;
-    this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + arm.tip * thrust + hit.tip + (Math.random() - 0.5) * strain + idle.arm[0], pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03 + arm.swing * thrust - hit.swing + idle.arm[1], 0);
-    this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05 + arm.roll * thrust + hit.roll + shiver * 0.02 + idle.roll;
-    this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist + wrist[0] * thrust + hit.wrist + pain(struck, 0.7) * 0.025 + idle.wrist[0], pose.wrist[1] + wrist[1] * thrust - hit.aside + idle.wrist[1], 0);
+    this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + arm.tip * thrust + hit.tip + (Math.random() - 0.5) * strain + idle.arm[0] + carried.arm[0], pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03 + arm.swing * thrust - hit.swing + idle.arm[1] + carried.arm[1], 0);
+    this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05 + arm.roll * thrust + hit.roll + shiver * 0.02 + idle.roll + carried.roll;
+    this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist + wrist[0] * thrust + hit.wrist + pain(struck, 0.7) * 0.025 + idle.wrist[0] + carried.wrist[0], pose.wrist[1] + wrist[1] * thrust - hit.aside + idle.wrist[1] + carried.wrist[1], 0);
 
     pose.digits.forEach((f, i) => {
-      const [knuckle, middle, lean] = idle.fingers[i]!;
+      const [knuckle, middle, lean] = idle.fingers[i]!, trailing = carried.fingers[i]!;
       // Ray's shot bursts all of them open. The little finger is the first to close again, and the pointing one the last.
       const { curl, spread, twist } = mixed(f, BURST[this.hunter][i]!, burst(struck, i)), hurt = pain(struck, i * 1.3) * 0.05;
       // Cupped fingers give way as Ember's flame grows between them.
@@ -430,7 +431,7 @@ export class CastingArm {
       const cast = this.flick.finger(i), wide = cast.open * thrust, bent = open * (1 - wide * OPENED.bend);
       const hold = OPENED.grip[i ? 1 : 0]!.map((part) => part * (cast.grip * thrust + (Math.random() - 0.5) * tremor * 0.12));
       this.hand.bend(i, [
-        curl[0] * open + knuckle - wide * OPENED.knuckle + hold[0]!,
+        curl[0] * open + knuckle + trailing - wide * OPENED.knuckle + hold[0]!,
         curl[1] * bent + middle + hook * 0.26 + hold[1]! + hurt,
         curl[2] * bent + middle * 0.6 + hook * 0.48 + hold[2]! + hurt,
       ], spread + lean + OPENED.fan[i]! * (cast.fan * thrust + idle.loose[i]!), twist);

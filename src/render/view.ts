@@ -8,11 +8,12 @@ import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
 import { Blooms } from './bloom';
+import { Carry } from './carry';
 import { advance, animalShows, ease, hunterShows, newChange, untilHunter, type Change } from './change';
 import type { DebugCamera } from './debugCamera';
 import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
-import type { Figure } from './figure';
+import { type Figure, openHand } from './figure';
 import { Eruptions } from './eruption';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
@@ -159,8 +160,7 @@ export class View {
   private inside = true; // whether the view is inside your hunter's head
   private through = 0; // how much the view is passing through your eyes
   private lowered = 0; // how far the hand has sunk out of view, from 0 to 1
-  private stride = 0;
-  private lastPos = vec();
+  private carry!: Carry; // how your body carries the hand and the view along
   private time = 0;
   private quake = 0; // how hard the ground shakes, from 0 to 1
   private still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -334,7 +334,7 @@ export class View {
     this.arm = new CastingArm(game.players[0]!.hunter);
     this.armScene.add(this.arm.group);
     this.formBlend = this.through = this.lowered = 0;
-    this.lastPos = { ...game.players[0]!.pos };
+    this.carry = new Carry(game.players[0]!.hunter);
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
     // Cleared away last, so that the new game can go on using the same shaders.
@@ -559,6 +559,8 @@ export class View {
     const you = game.players[0]!;
     this.frame++;
     this.placeCamera(game, at[0]!, yaw, pitch, step);
+    this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
+    if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
@@ -583,9 +585,7 @@ export class View {
       avatar.lobbed += step;
       avatar.loosing.left -= step;
     }
-    if (you.grounded) this.stride += Math.hypot(at[0]!.x - this.lastPos.x, at[0]!.z - this.lastPos.z);
-    this.lastPos = at[0]!;
-    this.arm.update(this.seenAs(you), this.stride, this.camera.aspect, step);
+    this.arm.update(this.seenAs(you), this.carry.now, this.camera.aspect, step);
     // Back in your eyes, the hand comes up into view.
     this.lowered = this.inside ? this.lowered * Math.exp(-step * 13) : 1;
     this.arm.group.position.x += this.lowered * 0.1;
@@ -612,6 +612,14 @@ export class View {
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
+  }
+
+  /** Leans the view into a strafe and sinks it on a landing. The middle of the screen stays exactly on your aim. */
+  private sway(): void {
+    const { camera } = this, { lean, sink } = this.carry.now, much = 1 - this.formBlend;
+    camera.position.y += sink * much;
+    camera.rotateZ(lean * much);
+    camera.updateMatrixWorld();
   }
 
   /** Rocks the view after a blast close by. It only tilts and shifts, so the middle of the screen stays exactly on your aim. */

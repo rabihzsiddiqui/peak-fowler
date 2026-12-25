@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 11
 
+- **11.80** (2026-12-25) The hand in first person has weight: it swings with your steps, trails behind your turns and drops as you land. Ray's thumb lies naturally beside the finger
 - **11.70** (2026-12-25) Ray's beam leaves the finger and flies off to what it hit, as one straight line of light
 - **11.60** (2026-12-25) Ray points a finger again, and hurts to cast: the shot throws the hand back and bursts it open
 - **11.50** (2026-12-25) Ray is cast with a flat hand that chops forward, and its beam swings along with the hand
