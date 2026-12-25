@@ -53,10 +53,10 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/render` draws the game with Three.js.
     - `hero.ts` and `tusk.ts` build the two hunters. `fighter.ts` moves them both: the fighting stance, running in every direction and a casting move for each spell, with a `STYLE` for each hunter. Bodies and bones load in `body.ts` and arms are posed in `limbs.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`.
     - `bird.ts` has her bird form, which always flies, tilting away from walls that come close, and only runs with its wings tucked in inside tunnels, and `palette.ts` the colours they share. Hawk, her alternate look, has every blue turned to russet.
-    - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. Ivory, his alternate look, has a pale hide and green straps.
+    - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. `boarMoves.ts` is how that boar gallops, turns, jumps, charges and stands about. Ivory, his alternate look, has a pale hide and green straps.
     - `change.ts` has the move between hunter and animal, which tumbles the way they are going, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears, fitted to the skin with `surfaceRay.ts`.
-    - `carry.ts` is how the body carries that arm along: the swing of the steps, and its weight as you turn, stop, jump and land.
+    - `carry.ts` is how the body carries that arm along: the swing of the steps, and its weight as you turn, stop, jump and land. `spring.ts` is what makes loose things trail and swing.
     - `recoil.ts` is what Ray's shot does to the hand that casts it, in first person and from outside.
     - `idle.ts` has what hands and bodies do at rest: breathing, shifting weight, and playing with the spell in hand after a few quiet seconds.
     - `flame.ts` is the fire in Tusk's hand, which grows as he charges Ember.

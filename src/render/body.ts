@@ -100,6 +100,7 @@ export class Body {
     const { header } = this.model;
     const list = header.bones.map(({ name, parent, position, end }) => {
       const bone = new THREE.Bone();
+      bone.name = name;
       const start = new THREE.Vector3(...position);
       bone.position.copy(start);
       if (parent >= 0) bone.position.sub(new THREE.Vector3(...header.bones[parent]!.position));

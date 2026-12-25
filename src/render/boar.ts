@@ -2,13 +2,12 @@ import * as THREE from 'three';
 import boarData from '../assets/tusk/boar.bin?inline';
 import type { Player } from '../sim/game';
 import { Body } from './body';
+import { BoarMoves, FEET, type Foot, type FootId } from './boarMoves';
 import { animalGone, carryAnimal, ease, pathOf, Shine, swell } from './change';
 import type { Figure, Motion } from './figure';
 import { type Anatomy, Morph, type PartName } from './morph';
 import { BRUTE, type Skin } from './palette';
 import { Ember, wearHide } from './tusk';
-
-const { lerp, clamp } = THREE.MathUtils;
 
 /** Its parts, matched with Tusk's in tusk.ts. */
 const ANATOMY: Anatomy = {
@@ -26,62 +25,129 @@ for (const [s, side] of [['l', -1], ['r', 1]] as const) {
   Object.assign(PARTS, { [`f${s}_upper`]: `upper_${s}`, [`f${s}_lower`]: `fore_${s}`, [`b${s}_upper`]: `thigh_${s}`, [`b${s}_lower`]: `shin_${s}` });
 }
 
-/** Tusk's boar: the same mane, tusks, stone and ember on four legs. */
+const { acos, atan2, hypot, min, max } = Math;
+/** The point he tips and turns about, and how far his feet stand from the hips they hang from. */
+const MIDDLE = new THREE.Vector3(0, 0.55, 0.12);
+const LESS = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+/** A leg of two parts that bends to reach the ground: the front ones like a knee, the hind ones like a heel. */
+interface Leg {
+  id: FootId;
+  back: boolean;
+  upper: THREE.Bone;
+  lower: THREE.Bone;
+  hoof: THREE.Bone;
+  /** The bone it hangs from. */
+  from: THREE.Bone;
+  /** Where the hoof's joint stands, in his own space. */
+  stands: THREE.Vector3;
+  /** Both lengths, and how far ahead of straight down each part points at rest. */
+  long: [number, number];
+  rest: [number, number];
+}
+
+const AT = new THREE.Vector3(), LOOSE = new THREE.Vector3(), ROOT = new THREE.Matrix4(), HANG = new THREE.Matrix4();
+const forwards = (v: THREE.Vector3) => atan2(-v.z, -v.y);
+
+/** Tusk's boar: the same mane, tusks, stone and ember on four legs. How he moves is in boarMoves.ts. */
 export class Boar implements Figure {
   readonly group = new THREE.Group();
   private animal = new THREE.Group();
-  private body = new Body(this.animal, boarData);
+  /** All of him, turned and tipped as he runs. */
+  private trunk = new THREE.Group();
+  private body = new Body(this.trunk, boarData);
   private ember: Ember;
+  private moves = new BoarMoves(Math.random, () => !!LESS?.matches);
+  private legs: Leg[];
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, (name) => PARTS[name]);
 
   constructor(skin: Skin) {
     this.group.add(this.animal);
+    this.animal.add(this.trunk);
     wearHide(this.body, skin, [120, 90, 34]);
     this.ember = new Ember((this.body.facts as { jewel: ConstructorParameters<typeof Ember>[0] }).jewel, 1.05);
-    this.body.anchor('body').add(this.ember.group);
+    this.body.anchor('chest').add(this.ember.group);
     this.shine = new Shine(this.animal, skin.pale ? skin.light.getHex() : BRUTE.ember);
+    this.legs = FEET.map((id) => {
+      const [upper, lower, hoof] = ['upper', 'lower', 'hoof'].map((part) => this.bone(`${id}_${part}`)) as [THREE.Bone, THREE.Bone, THREE.Bone];
+      // The leg swings to the side as a whole before it bends.
+      upper.rotation.order = 'ZYX';
+      return {
+        id, back: id[0] === 'b', upper, lower, hoof, from: upper.parent as THREE.Bone, stands: this.body.rest.get(`${id}_hoof`)!.start,
+        long: [lower.position.length(), hoof.position.length()], rest: [forwards(lower.position), forwards(hoof.position)],
+      };
+    });
   }
 
-  update(p: Player, { time, stride, drift, pitch, change }: Motion): void {
-    const t = change.amount, settled = ease(t, 0.62, 1), path = pathOf('tusk', change);
-    const pace = Math.hypot(drift.x, drift.z);
-    const speed = Math.min(1, pace / 6) * settled, charge = clamp((pace - 10) / 8, 0, 1) * settled;
-    const forward = drift.z > 1 ? -1 : 1;
-    const bone = (name: string) => this.body.bones.get(name)!;
+  private bone(name: string): THREE.Bone {
+    return this.body.bones.get(name)!;
+  }
 
-    // Opposite feet move together at a trot. When he charges, the front pair and the back pair take turns.
-    const step = stride * lerp(3.1, 2.1, charge);
-    const legs: [string, number, number][] = [['fr', 0, 0], ['bl', 0, 2.4], ['fl', Math.PI, 0.5], ['br', Math.PI, 2.9]];
-    for (const [name, trot, gallop] of legs) {
-      const phase = step + lerp(trot, gallop, charge), back = name[0] === 'b';
-      let swing = Math.sin(phase) * forward * lerp(0.42, 0.75, charge) * speed;
-      let bend = Math.max(0, Math.cos(phase)) * lerp(0.7, 1, charge) * speed;
-      // In the air his legs reach out ahead and behind.
-      if (!p.grounded) [swing, bend] = [lerp(swing, back ? -0.5 : 0.55, settled), lerp(bend, 0.35, settled)];
-      // He lands on straight front legs with his hind legs gathered.
-      const landing = swell(t, 0.48, 0.8);
-      bone(`${name}_upper`).rotation.x = swing + landing * (back ? 0.35 : 0.2);
-      bone(`${name}_lower`).rotation.x = (back ? 1 : -1) * bend - landing * (back ? 0.4 : 0);
-    }
+  /** Moves a bone from its place at rest. */
+  private shift(name: string, x: number, y: number, z: number): void {
+    const bone = this.bone(name), { rest } = this.body, from = bone.parent instanceof THREE.Bone ? rest.get(bone.parent.name)!.start : undefined;
+    bone.position.copy(rest.get(name)!.start).add(AT.set(x, y, z));
+    if (from) bone.position.sub(from);
+  }
 
-    // His head stays low, dips to put the tusks forward in a charge, and is thrown up as he takes shape.
-    const breath = Math.sin(time * 1.9), calm = 1 - speed;
-    const toss = 0.45 * swell(t, 0.5, 0.95);
-    bone('head').rotation.set(
-      toss + pitch * 0.2 * settled + breath * 0.025 * calm - speed * 0.05 - charge * 0.22 + Math.sin(step * 2) * 0.05 * speed,
-      Math.sin(time * 0.5) * 0.08 * calm * settled, 0,
-    );
-    bone('tail').rotation.set(0.1 - speed * 0.7, 0, Math.sin(time * 2.3) * 0.25 + Math.sin(step) * 0.2 * speed);
-    bone('body').scale.setScalar(1 + breath * 0.006);
+  update(p: Player, { time, drift, pitch, dt, change }: Motion): void {
+    const t = change.amount, whole = ease(t, 0.62, 1), path = pathOf('tusk', change);
+    const pose = this.moves.update({
+      right: drift.x, up: drift.y, ahead: -drift.z, yaw: this.group.rotation.y, pitch, grounded: p.grounded, cooldown: p.ramCooldown,
+    }, whole, dt);
 
-    // He lands heavily: squashed by the slam, then springing back up past his full height.
-    const squash = 0.26 * swell(t, 0.46, 0.7) - 0.12 * swell(t, 0.68, 0.98);
+    // As he takes shape he lands heavily: squashed by the slam, then springing back up past his full height.
+    const squash = 0.26 * swell(t, 0.46, 0.7) - 0.12 * swell(t, 0.68, 0.98), landing = swell(t, 0.48, 0.8);
     this.animal.scale.set(1 + squash * 0.5, 1 - squash, 1 + squash * 0.35);
-    const bob = Math.abs(Math.sin(step)) * lerp(0.05, 0.11, charge) * speed;
-    const lean = p.grounded ? Math.sin(step + 0.8) * lerp(0.02, 0.09, charge) * speed : clamp(drift.y * 0.04, -0.35, 0.35) * settled;
-    carryAnimal(this.animal, path, 0.55, lean, bob - squash * 0.5);
+    carryAnimal(this.animal, path, MIDDLE.y, 0, -squash * 0.5);
+
+    const { trunk } = this;
+    trunk.rotation.set(pose.pitch, -pose.heading, pose.roll, 'YXZ');
+    trunk.position.copy(MIDDLE).negate().applyEuler(trunk.rotation).add(MIDDLE);
+    trunk.position.y += pose.height;
+
+    for (const name of ['chest', 'rump', 'head'] as const) this.bone(name).rotation.set(...pose[name], 'YXZ');
+    this.shift('chest', 0, 0, -pose.long * 0.5);
+    this.shift('rump', 0, 0, pose.long * 0.5);
+    // His head is thrown up as he takes shape.
+    this.bone('head').rotation.x += 0.45 * swell(t, 0.5, 0.95);
+    pose.ears.forEach(([back, out], i) => this.bone(i ? 'ear_l' : 'ear_r').rotation.set(back, 0, i ? out : -out));
+    this.bone('tail').rotation.set(-pose.tail[0], pose.tail[1], 0);
+    this.bone('tail_tip').rotation.set(-pose.tip[0], pose.tip[1], 0);
+    pose.mane.forEach(([x, y, z], i) => this.shift(`mane_${i + 1}`, x, y, z));
+    this.shift('belly', 0, pose.belly.up, 0);
+    this.bone('belly').scale.setScalar(1 + pose.belly.full);
+
+    trunk.updateMatrix();
+    this.bone('body').updateMatrix();
+    for (const leg of this.legs) this.stand(leg, pose.feet[leg.id], pose.heading, landing);
     this.shine.set(path.shine, animalGone(change));
     this.ember.update(time);
   }
+
+  /** Bends a leg so that its foot is where it should be, whatever the body above it does. */
+  private stand({ back, upper, lower, hoof, from, stands, long: [a, b], rest }: Leg, foot: Foot, heading: number, landing: number): void {
+    // On the ground a foot keeps to the ground. In the air it hangs from the body, tipped along with it.
+    const { hang, loose } = foot;
+    AT.set(stands.x + foot.right, stands.y + foot.up, stands.z - foot.ahead - landing * (back ? 0.1 : 0.05));
+    AT.x -= MIDDLE.x;
+    AT.z -= MIDDLE.z;
+    AT.applyAxisAngle(UP, -heading).add(LOOSE.set(MIDDLE.x, 0, MIDDLE.z));
+    AT.applyMatrix4(HANG.copy(this.trunk.matrix).invert());
+    AT.lerp(LOOSE.set(stands.x, stands.y + hang.up, stands.z - hang.ahead), loose);
+    from.updateMatrix();
+    AT.applyMatrix4(ROOT.multiplyMatrices(this.bone('body').matrix, from.matrix).invert()).sub(upper.position);
+
+    const out = atan2(AT.x - (lower.position.x + hoof.position.x), -AT.y), down = hypot(AT.x, AT.y);
+    const far = min(hypot(down, AT.z), (a + b) * 0.999), way = atan2(-AT.z, down), side = back ? -1 : 1;
+    const corner = (x: number, y: number, z: number) => acos(max(-1, min(1, (x * x + y * y - z * z) / (2 * x * y))));
+    const thigh = way + side * corner(a, far, b) - rest[0], shin = way - side * corner(far, b, a) - rest[1];
+    upper.rotation.set(thigh, 0, out);
+    lower.rotation.x = shin - thigh;
+    const tipped = (this.trunk.rotation.x + from.rotation.x) * (1 - loose);
+    hoof.rotation.x = max(-1.5, min(1.1, -(foot.curl + (hang.curl - foot.curl) * loose) - shin * (1 - loose) - tipped));
+  }
 }
+
+const UP = new THREE.Vector3(0, 1, 0);

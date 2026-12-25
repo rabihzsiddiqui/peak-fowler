@@ -170,7 +170,9 @@ export function tufts(roots, { length, width, root, tip, bend = 0.15, fine = fal
   // Fine fur is so small that it can be simpler.
   const RINGS = fine ? [[0, 1], [0.5, 0.75]] : [[0, 0.85], [0.35, 1], [0.7, 0.62]], SIDES = fine ? 3 : 4, last = (RINGS.length - 1) * SIDES;
   const verts = [], faces = [];
-  for (const { p, n, way, w, size = 1 } of roots) {
+  for (const { p, n, way, w, sway, size = 1 } of roots) {
+    /** What moves it, at a distance along it. Its tip can hang from bones of its own. */
+    const held = (t) => (sway ? new Map([...[...w].map(([bone, much]) => [bone, much * (1 - t)]), ...[...sway].map(([bone, much]) => [bone, much * t])]) : w);
     const d = way.clone().normalize().add(V(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(0.35)).normalize();
     const long = length * size * (0.7 + random() * 0.6), wide = width * (0.75 + random() * 0.5) * Math.sqrt(size);
     const side = V().crossVectors(d, n).normalize(), up = V().crossVectors(side, d).normalize();
@@ -178,9 +180,9 @@ export function tufts(roots, { length, width, root, tip, bend = 0.15, fine = fal
     const at = (t) => p.clone().addScaledVector(n, -wide * 0.6).addScaledVector(d, long * t).addScaledVector(up, -bend * long * t * t);
     for (const [t, thick] of RINGS) for (let k = 0; k < SIDES; k++) {
       const a = (k / SIDES) * Math.PI * 2, out = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a) * 0.5);
-      verts.push({ p: at(t).addScaledVector(out, wide * thick), n: out.clone().normalize().lerp(n, 0.65).normalize(), w, c: mix(root, tip, t * t * 0.9).map((x) => x * tone) });
+      verts.push({ p: at(t).addScaledVector(out, wide * thick), n: out.clone().normalize().lerp(n, 0.65).normalize(), w: held(t), c: mix(root, tip, t * t * 0.9).map((x) => x * tone) });
     }
-    const point = verts.push({ p: at(1), n: up.clone().lerp(n, 0.65).normalize(), w, c: tip.map((x) => x * tone) }) - 1;
+    const point = verts.push({ p: at(1), n: up.clone().lerp(n, 0.65).normalize(), w: held(1), c: tip.map((x) => x * tone) }) - 1;
     for (let r = 0; r + 1 < RINGS.length; r++) for (let k = 0; k < SIDES; k++) {
       const i = first + r * SIDES + k, j = first + r * SIDES + ((k + 1) % SIDES);
       faces.push([i, j, j + SIDES, i + SIDES]);

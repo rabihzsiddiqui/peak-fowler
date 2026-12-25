@@ -1,5 +1,6 @@
 import type { HunterId } from '../sim/arsenal';
 import type { Vec3 } from '../sim/vec';
+import { between, Spring } from './spring';
 
 /*
  * How the body carries the casting hand along in first person. On the run the arm swings with the steps: the hand goes
@@ -8,7 +9,7 @@ import type { Vec3 } from '../sim/vec';
  * you land. The forearm, the wrist and the fingers follow one after another, so nothing moves in one piece.
  */
 
-const { sin, cos, tanh, exp, abs, min, max, hypot, ceil, PI } = Math;
+const { sin, cos, tanh, exp, abs, min, max, hypot, PI } = Math;
 
 /** How a hand is carried. Lengths are in metres and turns in radians, at a full run. */
 interface Weight {
@@ -63,34 +64,10 @@ export interface Carried {
 
 export const STILL: Carried = { place: [0, 0, 0], arm: [0, 0], roll: 0, wrist: [0, 0], fingers: [0, 0, 0, 0, 0], lean: 0, sink: 0, walking: false };
 
-/** A weight on a spring, which follows whatever it hangs from. */
-class Spring {
-  at = 0;
-  private speed = 0;
-
-  constructor(private quick: number, private settle: number) {}
-
-  /** In small steps, so that it moves the same at any frame rate. */
-  follow(goal: number, dt: number): number {
-    const steps = max(1, ceil(dt * 240)), step = dt / steps;
-    for (let i = 0; i < steps; i++) {
-      this.speed += ((goal - this.at) * this.quick ** 2 - this.speed * 2 * this.settle * this.quick) * step;
-      this.at += this.speed * step;
-    }
-    return this.at;
-  }
-
-  push(speed: number): void {
-    this.speed += speed;
-  }
-}
-
 /** How fast someone falls when a landing jolts the hand fully, in metres a second. */
 const HARD = 11;
 /** How far the hand can trail behind a turn, in radians, and how quickly it catches up. */
 const TRAILS = 0.3, CATCHES = 11;
-/** Nearest way round from one direction to another. */
-const between = (from: number, to: number) => ((((to - from + PI) % (2 * PI)) + 2 * PI) % (2 * PI)) - PI;
 
 export class Carry {
   now: Carried = STILL;

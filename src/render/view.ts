@@ -728,7 +728,8 @@ export class View {
       // During a change both are posed, because each takes its proportions partly from the other.
       if (!figure.group.visible && !changing) continue;
       figure.group.position.copy(pos);
-      figure.group.rotation.set(0, yaw, -drift.x * 0.04 * change.amount, 'YXZ');
+      // The boar leans by himself.
+      figure.group.rotation.set(0, yaw, p.hunter === 'tusk' ? 0 : -drift.x * 0.04 * change.amount, 'YXZ');
       figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible });
       if (!fall) continue;
       fall.carry(figure.group);
