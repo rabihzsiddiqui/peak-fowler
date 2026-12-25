@@ -3,7 +3,7 @@ import type { GameEvent, Player } from './sim/game';
 
 /*
  * When the hunters use their voice, and what for. The lines are the `voice-` files in src/assets/sounds: Kestrel's are
- * recordings, and Tusk's grunts, growls and roars, `voice-tusk-`, are made by tools/bake-sounds.mjs.
+ * recordings, and Tusk's grunts, growls and roars, `voice-tusk-`, are hers made many times bigger. tools/cut-voice.mjs does both.
  * Quick shots and burning stay silent: a voice on everything that happens many times a second soon grates.
  */
 

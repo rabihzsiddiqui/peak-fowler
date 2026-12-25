@@ -1,4 +1,5 @@
-// Cuts Kestrel's voice out of Rabih's recordings: node tools/cut-voice.mjs <folder with the MP3s>. Needs ffmpeg.
+// Cuts Kestrel's voice out of Rabih's recordings, and makes Tusk's from them: node tools/cut-voice.mjs <folder with the MP3s>.
+// Needs ffmpeg with the rubberband filter.
 // Every take is as loud to the ear as the others of its kind, measured where it is loudest, because takes differ in length.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -39,6 +40,27 @@ const LINES = {
   'voice-death': [-15.5, ['DeathKestrel1', 0.2, 1], ['DeathKestrel2', 0.34, 1.13]],
 };
 
+/**
+ * Tusk's voice is Kestrel's recordings again, turned into something several times her size. Each line has how loud it is,
+ * how deep (the share of her pitch that is left), how much time it takes compared with hers, and its takes. They come from
+ * other lines of hers than the one he says, where there is a choice, so the two don't sound like echoes of each other.
+ */
+const TUSK = {
+  // Huffs through the nose, and a grunt.
+  'voice-tusk-jump': [-30, 0.42, 1.1, ['TransformBackKestrel1', 2.875, 3.2], ['TransformBackKestrel2', 2.61, 2.9], ['JumpKestrel', 2.14, 2.42]],
+  'voice-tusk-leap': [-22, 0.4, 1.15, ['DoubleJumpKestrel', 0.8, 1.18], ['DoubleJumpKestrel', 1.77, 2.04], ['TransformBackKestrel2', 0.095, 0.42], ['lightpainkestrel', 0.13, 0.5]],
+  'voice-tusk-change': [-25, 0.32, 1, ['TransformKestrel2', 1.035, 1.74], ['TransformKestrel2', 2.285, 2.98], ['TransformKestrel1', 2.275, 2.8]],
+  'voice-tusk-return': [-26, 0.42, 1.1, ['TransformBackKestrel1', 3.63, 3.98], ['TransformBackKestrel2', 1.52, 1.88], ['TransformBackKestrel2', 3.63, 3.94]],
+  'voice-tusk-strain': [-22.5, 0.4, 1, ['ChargeKestrel3Long', 0.4, 1.28], ['ChargeKestrel4Long', 0.34, 0.97]],
+  'voice-tusk-cast': [-19.5, 0.34, 1.05, ['ChargeKestrel', 0.19, 0.6], ['ChargeKestrel', 2.64, 2.95], ['ChargeKestrel2', 2.99, 3.32], ['DoubleJumpKestrel', 0.13, 0.35]],
+  'voice-tusk-overcast': [-18, 0.33, 1.1, ['ChargeKestrel3Long', 1.7, 2.56], ['ChargeKestrel4Long', 1.5, 2.42], ['ChargeKestrel', 1.24, 2.1], ['ChargeKestrel2', 1.64, 2.6]],
+  'voice-tusk-light': [-20, 0.4, 1.05, ['heavykestrel', 2.43, 2.77], ['heavykestrel', 4.155, 4.54], ['lightpainkestrel', 3.3, 3.72], ['DoubleJumpKestrel', 2.63, 2.86], ['lightpainkestrel', 2.62, 2.86]],
+  'voice-tusk-heavy': [-17.5, 0.4, 1.1, ['heavykestrel', 0.145, 0.66], ['heavykestrel', 1.37, 2.05], ['heavykestrel', 3.02, 3.41], ['TransformKestrel1', 2.275, 2.8]],
+  'voice-tusk-death': [-15.5, 0.3, 1.6, ['DeathKestrel1', 0.24, 1], ['DeathKestrel2', 0.38, 1.13]],
+};
+/** How much longer his throat and mouth are than hers, as a share of the notes they ring at. */
+const GIANT = 0.55;
+
 const folder = process.argv[2];
 if (!folder) throw new Error('Say where the recordings are: node tools/cut-voice.mjs <folder>');
 const recordings = new Map();
@@ -72,6 +94,53 @@ function loudness(sound) {
   });
   // The filters take 2 dB from a note at 1 kHz, which should count in full.
   return 10 * Math.log10(most / size) + 2;
+}
+
+/** Runs a sound through ffmpeg's filters. */
+function filter(sound, graph) {
+  const input = Buffer.from(Float32Array.from(sound).buffer), as = ['-f', 'f32le', '-ar', String(RATE), '-ac', '1'];
+  const bytes = execFileSync('ffmpeg', ['-v', 'error', ...as, '-i', '-', '-filter_complex', graph, '-map', '[out]', ...as, '-'], { input, maxBuffer: 1e8 });
+  return new Float32Array(new Uint8Array(bytes).buffer);
+}
+
+/**
+ * Turns her voice into Tusk's. Slowing a recording down makes a bigger body of the one that made it. His pitch goes down
+ * further than that, and the time it took is given back. An octave below, only felt, he gets his chest. Nothing in here
+ * may switch him on and off quickly: that sounds as if he spoke into a fan.
+ */
+function giant(sound, deep, time) {
+  const pitch = `rubberband=pitch=${deep / GIANT}:formant=preserved:pitchq=quality:window=short`;
+  const low = `rubberband=pitch=${deep / GIANT / 2}:formant=preserved:pitchq=quality:window=short`;
+  const voice = filter(sound, [
+    `[0]apad=pad_dur=0.3,asetrate=${Math.round(RATE * GIANT)},aresample=${RATE},atempo=${(1 / GIANT / time).toFixed(4)},asplit[a][b]`,
+    // A body that size swallows the sharpness that a shout needs.
+    `[a]${pitch},treble=gain=9:frequency=1400:width_type=q:width=0.6[top]`,
+    `[b]${low},lowpass=frequency=420,lowpass=frequency=420,volume=0.35[chest]`,
+    '[top][chest]amix=inputs=2:normalize=0,highpass=frequency=45[out]',
+  ].join(';'));
+  return rasp(comeIn(voice));
+}
+
+/** Starts a take where it is first loud enough to notice. */
+function comeIn(sound) {
+  const step = Math.round(0.005 * RATE), levels = [];
+  for (let i = 0; i < sound.length; i += step) levels.push(Math.sqrt(sound.slice(i, i + step).reduce((sum, v) => sum + v * v, 0) / step));
+  return sound.slice(Math.max(0, levels.findIndex((v) => v > Math.max(...levels) * 0.1) - 1) * step);
+}
+
+/** Roughens a voice: it is pushed against its limit, and torn air goes along with it, as loud as the voice is at the time. */
+function rasp(sound) {
+  const top = sound.reduce((most, v) => Math.max(most, Math.abs(v)), 0), follow = 1 - Math.exp(-1 / (0.03 * RATE));
+  let level = 0, low = 0, band = 0, seed = 1;
+  return sound.map((v) => {
+    level += follow * (Math.abs(v / top) - level);
+    // The same noise every time, so that building again changes nothing.
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    const f = 2 * Math.sin((Math.PI * 1500) / RATE);
+    low += f * band;
+    band += f * (seed / 2147483648 - low - band / 0.8);
+    return Math.tanh((v / top) * 2) + band * level * 0.55;
+  });
 }
 
 /** Leaves out the end that is too faint to be heard in a match. */
@@ -118,5 +187,12 @@ for (const [name, [target, ...takes]] of Object.entries(LINES)) {
   takes.forEach(([from, start, end], i) => {
     const take = trim(recording(from).slice(Math.round(start * RATE), Math.round(end * RATE)));
     save(`${name}-${i + 1}`, name === 'voice-strain' ? level(take) : take, target);
+  });
+}
+for (const [name, [target, deep, time, ...takes]] of Object.entries(TUSK)) {
+  takes.forEach(([from, start, end], i) => {
+    // No two takes are quite as deep.
+    const take = trim(giant(recording(from).slice(Math.round(start * RATE), Math.round(end * RATE)), deep * (1 + 0.05 * ((i % 3) - 1)), time));
+    save(`${name}-${i + 1}`, name === 'voice-tusk-strain' ? level(take) : take, target);
   });
 }

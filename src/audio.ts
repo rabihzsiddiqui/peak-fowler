@@ -2,7 +2,7 @@ import { BOLT, EMBER } from './sim/arsenal';
 import { chargeable, type Game, type Player } from './sim/game';
 import { lineFor, STRAIN, Voice, voiceName, type Line } from './voice';
 
-/** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and Kestrel's voice from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
+/** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and the voices from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
 const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-inline', import: 'default', eager: true });
 
 /** Set so that each recording is about as loud to the ear, over its whole length, as the baked sounds around it. */
@@ -12,12 +12,14 @@ const HEAVY = 0.5;
 /** A held spell is heard from this much charge, so that quick taps stay clean. */
 const GATHERING = 0.15;
 /**
- * The build-up of each spell that charges. It rises for `rise` seconds, which is how long the spell takes to fill, and its
- * last `hold` seconds repeat while it is held.
+ * The build-up of each spell that charges, and the light of a gold Bolt. It rises for `rise` seconds, which is how long the
+ * spell takes to fill, and its last `hold` seconds repeat while it is held. `ease` is how gradually it comes in.
  */
 const BUILDUPS = {
-  bolt: { name: 'bolt-charge', rise: BOLT.chargeTime, hold: 1 },
-  ember: { name: 'ember-charge', rise: EMBER.chargeTime, hold: 2 },
+  bolt: { name: 'bolt-charge', rise: BOLT.chargeTime, hold: 1, ease: 0.04 },
+  // It comes up out of the ready signal, which lasts a second.
+  gold: { name: 'gold-charge', rise: 0, hold: 6, ease: 0.2 },
+  ember: { name: 'ember-charge', rise: EMBER.chargeTime, hold: 2, ease: 0.04 },
 };
 /** Hawk and Ivory are as good as twins of Kestrel and Tusk, so a slightly deeper voice tells them apart. */
 const TWIN = 0.93;
@@ -62,8 +64,8 @@ export class Sound {
   private signals = new Map<number, Playing>();
   /** Each player's last quick Bolt. Its rumble is long, so the next one fades it out, or rapid fire would blur into a roar. */
   private bolts = new Map<number, Playing>();
-  /** Each player's spell while it charges. */
-  private charges = new Map<number, Playing>();
+  /** Each player's spell while it charges, and which of the build-ups it is. */
+  private charges = new Map<number, Playing & { name: string }>();
   /** What each player is saying, and when they may speak again. */
   private voices = new Map<number, Voice>();
   private words = new Map<number, Playing>();
@@ -201,18 +203,19 @@ export class Sound {
   }
 
   /**
-   * Starts, follows and ends the build-up of one player's spell. Kestrel's ready signal takes over from hers. Tusk's fire
-   * goes on roaring under his for as long as he holds it.
+   * Starts, follows and ends the build-up of one player's spell. Kestrel's ready signal takes over from hers, and then her
+   * hand shines for as long as she holds the gold Bolt. Tusk's fire goes on roaring under his signal.
    */
   private gather(p: Player, loudness: number): void {
     const held = chargeable(p) && p.charge > 0 && p.health > 0;
     // Whatever ends a charge cuts its ready signal short.
     if (!held) this.fade(this.signals, p.id, 0.02);
     this.strain(p, held, loudness);
+    if (!held || p.charge <= GATHERING) return this.fade(this.charges, p.id, 0.015);
+    const { name, rise, hold, ease } = BUILDUPS[p.spell !== 'bolt' ? 'ember' : p.over >= 1 ? 'gold' : 'bolt'];
     const playing = this.charges.get(p.id);
-    if (!held || p.charge <= GATHERING || p.over >= 1) return this.fade(this.charges, p.id, 0.015);
-    if (playing) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, 0.05);
-    const { name, rise, hold } = BUILDUPS[p.spell === 'bolt' ? 'bolt' : 'ember'];
+    if (playing?.name === name) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, Math.max(ease, 0.05));
+    this.fade(this.charges, p.id, 0.015);
     const sound = this.takes.get(name)?.[0];
     if (!sound) return;
     const source = this.context!.createBufferSource(), gain = this.context!.createGain();
@@ -221,10 +224,10 @@ export class Sound {
     source.loopStart = sound.duration - hold;
     source.loopEnd = sound.duration;
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(loudness, this.context!.currentTime, 0.04);
+    gain.gain.setTargetAtTime(loudness, this.context!.currentTime, ease);
     source.connect(gain).connect(this.out!);
     source.start(0, p.charge * rise);
-    this.charges.set(p.id, { source, gain });
+    this.charges.set(p.id, { source, gain, name });
   }
 
   /** Has a player say something, unless they are busy saying something that matters more, or said it a moment ago. */
@@ -238,7 +241,7 @@ export class Sound {
     this.fade(this.words, p.id, 0.015);
     this.loudness = loudness;
     const said = this.play(name, p.alternate ? TWIN : 1, line === 'overcast' ? this.finish.get(p.id) : undefined)!;
-    if (line === 'strain' && p.hunter === 'kestrel') {
+    if (line === 'strain') {
       const [file] = [...this.files].find(([, sound]) => sound === said.source.buffer)!;
       const shout = this.files.get(file.replace('strain', 'overcast'));
       if (shout) this.finish.set(p.id, shout);
@@ -247,7 +250,7 @@ export class Sound {
     this.keep(this.words, p.id, said);
   }
 
-  /** Now and then has a hunter strain as they charge. Kestrel's gold shot then gets the shout from the same recording. */
+  /** Now and then has a hunter strain as they charge. Their strongest shot then gets the shout from the same recording. */
   private strain(p: Player, held: boolean, loudness: number): void {
     if (!held) {
       this.strained.delete(p.id);
