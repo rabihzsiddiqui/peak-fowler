@@ -13,7 +13,7 @@ import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { atPeak, BRUTE, css, glowSprite, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
 import { type Limb, Strip } from './shape';
-import { Lids, tuskLooks } from './tuskLooks';
+import { Lids, tuskLooks, tuskMouth } from './tuskLooks';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
@@ -232,8 +232,8 @@ export class Tusk implements Figure {
 
   constructor(skin: Skin) {
     this.group.add(this.figure);
-    const worn = wearHide(this.body, skin);
-    this.expression = new Expression(tuskLooks(worn));
+    const mouth = tuskMouth(this.body), worn = wearHide(this.body, skin);
+    this.expression = new Expression(tuskLooks(worn, mouth), mouth);
     this.lids = new Lids(worn.get('flesh')!);
     const { hips, jewel } = this.body.facts as Facts;
     this.ember = new Ember(jewel);
@@ -276,7 +276,8 @@ export class Tusk implements Figure {
 
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
-    this.expression.fire(charge < 0.5);
+    // His Ember has nothing beyond a full charge.
+    this.expression.fire(charge, force === 'gold' || (spell === 'ember' && charge >= 1));
   }
 
   update(p: Player, motion: Motion): void {

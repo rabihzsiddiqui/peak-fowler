@@ -5,19 +5,20 @@ import tuskData from '../src/assets/tusk/tusk.bin?inline';
 import { Body } from '../src/render/body';
 import { Expression, type LookId, type Mood } from '../src/render/expression';
 import { UNIT } from '../src/render/face';
-import { kestrelLooks } from '../src/render/kestrelLooks';
-import { Lids, tuskLooks } from '../src/render/tuskLooks';
+import { kestrelLooks, kestrelMouth } from '../src/render/kestrelLooks';
+import type { Edges } from '../src/render/mouth';
+import { Lids, tuskLooks, tuskMouth } from '../src/render/tuskLooks';
 
 const body = new Body(new THREE.Group(), bodyData), level = body.size.head.eyes;
 
-const LOOK_IDS: LookId[] = ['smirk', 'stare', 'wince', 'blink'];
+const LOOK_IDS: LookId[] = ['smirk', 'stare', 'wince', 'blink', 'shout'];
 
 function start() {
-  const face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
-  const expression = new Expression(kestrelLooks({ face, lashes }, level));
+  const mouth = kestrelMouth(body), face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
+  const expression = new Expression(kestrelLooks({ face, lashes, mouth }, level), mouth);
   /** Lets time pass, and returns how strongly each look was shown at most. They run about unless told otherwise, so they don't blink. */
   const seconds = (time: number, mood: Partial<Mood> = {}) => {
-    const most = { smirk: 0, stare: 0, wince: 0, blink: 0 };
+    const most = { smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 };
     for (let t = 0; t < time; t += 1 / 60) {
       expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60);
       for (const id of LOOK_IDS) most[id] = Math.max(most[id], shown(id));
@@ -25,7 +26,7 @@ function start() {
     return most;
   };
   const shown = (id: LookId) => face.morphTargetInfluences![face.morphTargetDictionary![id]!]!;
-  return { expression, face, lashes, seconds, shown };
+  return { expression, face, lashes, mouth, seconds, shown };
 }
 const STILL = { vel: { x: 0, z: 0 } };
 
@@ -39,24 +40,56 @@ describe('what her face shows', () => {
   it('is nothing until something happens, and nothing again afterwards', () => {
     const { expression, seconds, shown } = start();
     seconds(1);
-    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0]);
-    expression.fire(true);
+    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0, 0]);
+    expression.fire(0, false);
     seconds(0.3, { health: 60 });
     seconds(0.5, { charge: 1, health: 60 });
+    expression.fire(1, true);
     seconds(4, { health: 60 });
-    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0]);
+    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0, 0]);
   });
 
   it('smirks after quick shots, and not after charged ones', () => {
     const { expression, seconds, shown } = start();
     seconds(0.1);
-    expression.fire(true);
+    expression.fire(0, false);
     seconds(0.15);
     expect(shown('smirk')).toBeGreaterThan(0.9);
     seconds(3);
-    expression.fire(false);
+    expression.fire(1, false);
     seconds(0.15);
     expect(shown('smirk')).toBe(0);
+  });
+
+  it('shouts with charged shots, wider the fuller they are, and longest with the strongest', () => {
+    const [half, full, gold] = ([[0.5, false], [1, false], [1, true]] as const).map(([charge, strongest]) => {
+      const { expression, mouth, seconds, shown } = start();
+      seconds(0.1);
+      expect(mouth.visible).toBe(false);
+      expression.fire(charge, strongest);
+      const { shout: wide } = seconds(0.12);
+      expect(mouth.visible).toBe(true);
+      let long = 0.12;
+      while (shown('shout') > 0.3) long += (seconds(1 / 60), 1 / 60);
+      seconds(2);
+      expect(shown('shout')).toBe(0);
+      expect(mouth.visible).toBe(false);
+      return { wide, long };
+    }) as [{ wide: number; long: number }, { wide: number; long: number }, { wide: number; long: number }];
+    expect(half.wide).toBeGreaterThan(0.4);
+    expect(full.wide).toBeGreaterThan(half.wide + 0.2);
+    expect(gold.wide).toBeGreaterThan(0.95);
+    expect(gold.long).toBeGreaterThan(full.long + 0.3);
+    expect(gold.long).toBeLessThan(1);
+  });
+
+  it('never shows more than one look in full', () => {
+    const { expression, seconds, shown } = start();
+    for (let i = 0; i < 200; i++) {
+      if (i % 9 === 0) expression.fire((i % 4) / 3, i % 5 === 0);
+      seconds(1 / 60, { charge: (i % 50) / 50, health: 100 - (i % 60) });
+      expect(LOOK_IDS.reduce((sum, id) => sum + shown(id), 0)).toBeLessThanOrEqual(1.0001);
+    }
   });
 
   it('stares harder the longer a charge builds, and hardest at gold', () => {
@@ -74,7 +107,7 @@ describe('what her face shows', () => {
   it('winces when she is hurt, whatever else she does, and not when she is healed', () => {
     const { expression, seconds, shown } = start();
     seconds(1, { charge: 1, health: 50 });
-    expression.fire(true);
+    expression.fire(0, false);
     seconds(0.15, { charge: 1, health: 10 });
     expect(shown('wince')).toBeGreaterThan(0.9);
     expect(shown('stare') + shown('smirk')).toBeLessThan(0.1);
@@ -127,9 +160,9 @@ describe('blinking', () => {
 });
 
 describe("Tusk's face", () => {
-  const tusk = new Body(new THREE.Group(), tuskData);
+  const tusk = new Body(new THREE.Group(), tuskData), mouth = tuskMouth(tusk);
   const worn = new Map(['flesh', 'fur', 'horn'].map((name) => [name, new THREE.Mesh(tusk.geometry(name))]));
-  const parts = tuskLooks(worn), flesh = parts[0]!;
+  const parts = tuskLooks(worn, mouth), flesh = parts[0]!;
 
   it('moves nothing below his neck', () => {
     for (const { geometry } of parts) for (const by of geometry.morphAttributes.position!) for (let i = 0; i < by.count; i++) {
@@ -147,7 +180,7 @@ describe("Tusk's face", () => {
   });
 
   it('turns his lids down over his eyes', () => {
-    const lids = new Lids(flesh), look = { smirk: 0, stare: 0, wince: 0, blink: 0 };
+    const lids = new Lids(flesh), look = { smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 };
     const edge = () => lids.mesh.rotation.x;
     const open = edge();
     lids.show({ ...look, stare: 1 });
@@ -157,6 +190,43 @@ describe("Tusk's face", () => {
     expect(stare).toBeGreaterThan(0);
     expect(edge()).toBeLessThan(-0.4);
   });
+});
+
+describe('mouths', () => {
+  const hunters = {
+    kestrel: () => start().face,
+    tusk: () => {
+      const tusk = new Body(new THREE.Group(), tuskData), mouth = tuskMouth(tusk);
+      const worn = new Map(['flesh', 'fur', 'horn'].map((name) => [name, new THREE.Mesh(tusk.geometry(name))]));
+      return tuskLooks(worn, mouth)[0]!;
+    },
+  };
+  for (const [name, make] of Object.entries(hunters)) {
+    const face = make(), { geometry } = face, { seam } = geometry.userData.edges as Edges, at = geometry.getAttribute('position');
+    /** How far a look moves the two lips apart at a place along them, in metres. */
+    const apart = (look: LookId, [upper, lower]: [number, number]) => {
+      const by = geometry.morphAttributes.position![face.morphTargetDictionary![look]!]!;
+      return Math.hypot(by.getX(upper) - by.getX(lower), by.getY(upper) - by.getY(lower), by.getZ(upper) - by.getZ(lower));
+    };
+
+    it(`of ${name} are cut from corner to corner, and closed at rest and in every look but a shout`, () => {
+      expect(seam.length).toBeGreaterThan(30);
+      expect(at.getX(seam[0]![0])).toBeCloseTo(-at.getX(seam.at(-1)![0]), 2);
+      for (const pair of seam) {
+        for (const shape of ['position', 'normal']) {
+          const all = geometry.getAttribute(shape);
+          for (let k = 0; k < 3; k++) expect(all.getComponent(pair[0], k)).toBe(all.getComponent(pair[1], k));
+        }
+        for (const look of Object.keys(face.morphTargetDictionary!) as LookId[]) if (look !== 'shout') expect(apart(look, pair)).toBe(0);
+      }
+    });
+
+    it(`of ${name} open in the middle and stay shut at the corners`, () => {
+      const middle = seam.reduce((a, b) => (Math.abs(at.getX(b[0])) < Math.abs(at.getX(a[0])) ? b : a)), wide = Math.abs(at.getX(seam[0]![0])) * 2;
+      expect(apart('shout', middle)).toBeGreaterThan(wide * 0.2);
+      for (const pair of [seam[0]!, seam.at(-1)!]) expect(apart('shout', pair)).toBe(0);
+    });
+  }
 });
 
 describe('the shapes of the looks', () => {

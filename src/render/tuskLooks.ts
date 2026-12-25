@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Body } from './body';
 import { bend, type LookId } from './expression';
+import { type Along, type Inside, isLow, type Lips, openMouth, part } from './mouth';
 import { grid } from './shape';
 
 /*
- * How Tusk's face moves for each of his looks: a lopsided sneer as he fires, a snarl while a charge builds, and a pained
- * bellow when he is hurt. His ears say as much as the rest of his face, and can be seen from further away.
+ * How Tusk's face moves for each of his looks: a lopsided sneer as he fires, a snarl while a charge builds, a roar as he
+ * lets it go, and a pained bellow when he is hurt. His ears say as much as the rest of his face, and can be seen from further away.
  *
  * Units are millimetres from the point between his eyes: x towards his right, y up and z forwards. The places on his
  * face are those of tools/bake-tusk.mjs.
  */
 
 const { clamp, lerp, smootherstep, smoothstep } = THREE.MathUtils;
+const SCALE = { unit: 0.001, middle: 1.7 };
 const bump = (x: number, width: number) => Math.exp(-((x / width) ** 2));
 
 /** His left side and his right side. */
@@ -29,26 +32,56 @@ interface Look {
   /** How far the upper lip is drawn up beside the snout, and the corners of his mouth go up. */
   sneer: Sides;
   corner: Sides;
-  /** How far his lower jaw drops. */
+  /** How far his lower jaw drops while his lips stay shut. */
   open: number;
+  /** How far it drops and his upper lip lifts when they part. */
+  drop: number;
+  lift: number;
   /** How far his ears are laid back, in radians. */
   ears: Sides;
 }
 
 const LOOKS: Record<Exclude<LookId, 'blink'>, Look> = {
   // On his right, where the broken tusk leaves his mouth in view.
-  smirk: { inner: [-8, 1], outer: [-5, 13], squint: 2, snout: 5, aside: 6, flare: 4, sneer: [-2, 15], corner: [-5, 20], open: 2, ears: [-0.12, -0.35] },
-  stare: { inner: [-13, -13], outer: [-3, -3], squint: 3, snout: 7, aside: 0, flare: 4, sneer: [8, 8], corner: [-6, -6], open: 3, ears: [0.5, 0.5] },
-  wince: { inner: [-10, -10], outer: [-7, -7], squint: 7, snout: 4, aside: 0, flare: 0, sneer: [8, 8], corner: [2, 5], open: 10, ears: [0.95, 0.95] },
+  smirk: { inner: [-8, 1], outer: [-5, 13], squint: 2, snout: 5, aside: 6, flare: 4, sneer: [-2, 15], corner: [-5, 20], open: 2, drop: 0, lift: 0, ears: [-0.12, -0.35] },
+  stare: { inner: [-13, -13], outer: [-3, -3], squint: 3, snout: 7, aside: 0, flare: 4, sneer: [8, 8], corner: [-6, -6], open: 3, drop: 0, lift: 0, ears: [0.5, 0.5] },
+  wince: { inner: [-10, -10], outer: [-7, -7], squint: 7, snout: 4, aside: 0, flare: 0, sneer: [8, 8], corner: [2, 5], open: 10, drop: 0, lift: 0, ears: [0.95, 0.95] },
+  shout: { inner: [-13, -13], outer: [3, 3], squint: 5, snout: 13, aside: 0, flare: 8, sneer: [0, 0], corner: [0, 0], open: 0, drop: 38, lift: 9, ears: [0.75, 0.75] },
+};
+
+/** His lips part along the crease between them, which runs lower under his snout. */
+const LINE: [number, number][] = [[0, -113.5], [20, -113], [40, -110.5], [50, -106.5], [60, -104.5], [80, -104], [92, -105], [103, -103.5]];
+/** How far forward that crease lies. */
+const CREASE: [number, number][] = [[0, 317], [20, 314], [40, 304], [60, 283], [80, 262], [95, 240]];
+/** Reads a height off a line through points. */
+const along = (points: [number, number][], away: number) => {
+  const i = points.findIndex(([x]) => x > away);
+  return i < 0 ? points.at(-1)![1] : lerp(points[i - 1]![1], points[i]![1], smoothstep(away, points[i - 1]![0], points[i]![0]));
+};
+const LIPS: Lips = {
+  line: (away) => along(LINE, away),
+  half: 92, cut: 100, front: 200, thick: [9, 13], reach: [30, 34, 60], corner: 0.35,
+};
+const MOUTH: Inside = {
+  deep: 150, roof: 12, floor: 17,
+  rows: [
+    { low: false, count: 14, half: 72, arch: 62, front: 287, root: -100, edge: -122, thick: 10, point: 0.55, uneven: 0.35 },
+    { low: true, count: 12, half: 66, arch: 58, front: 279, root: -136, edge: -110, thick: 10, point: 0.5, uneven: 0.35 },
+  ],
+  tongue: { at: [0, -131, 215], size: [40, 18, 60] },
+  colors: { lip: 0x7a3a34, flesh: 0x6a221c, throat: 0x1c0806, tooth: 0xcbb684, tongue: 0xa84a48 },
 };
 
 /** The middle of each ear's root, and from there to its tip. */
 const ROOT = new THREE.Vector3(88, 52, 100), EAR = new THREE.Vector3(104, 110, -70), LONG = EAR.lengthSq();
+/** His jaw hangs from below his ears, so the further forward a place on it is, the further it drops. */
+const hinge = (z: number) => clamp((z - 80) / 200, 0, 1.2);
 /** What an ear turns about as it is laid back. */
 const HINGE = new THREE.Vector3().crossVectors(EAR, new THREE.Vector3(0.1, -0.6, -1)).normalize();
 const FROM = new THREE.Vector3(), TO = new THREE.Vector3();
 
-function shift(look: Look, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+/** `low` is for what goes along with his lower lip. */
+function shift(look: Look, x: number, y: number, z: number, low: boolean, out: THREE.Vector3): THREE.Vector3 {
   const a = Math.abs(x), side = Math.sign(x), right = smootherstep(x, -25, 25);
   const of = ([l, r]: Sides) => lerp(l, r, right);
   out.set(0, 0, 0);
@@ -84,9 +117,15 @@ function shift(look: Look, x: number, y: number, z: number, out: THREE.Vector3):
   // his lips, which runs lower under his snout, and what lies in between is drawn into his mouth.
   const crease = lerp(-121, -107, smootherstep(a, 40, 68));
   out.z -= 1.2 * look.open * bump(y - crease, 6) * bump(a, 90) * smoothstep(z, 200, 260);
-  const jaw = (1 - smootherstep(y, crease - 5, crease + 5)) * smootherstep(y, -260, -170) * clamp((z - 80) / 200, 0, 1.2);
-  out.y -= look.open * jaw;
-  out.z -= 0.25 * look.open * jaw;
+  const swing = smootherstep(y, -260, -170) * hinge(z), jaw = (1 - smootherstep(y, crease - 5, crease + 5)) * swing;
+  // Between his tusks and his lips are hollows that would show in the open mouth. They are pressed flat behind the lips.
+  if (look.drop && a > 34 && a < 96) {
+    const above = y - LIPS.line(a), hollow = smoothstep(along(CREASE, a) - z, 12, 20) * (1 - smoothstep(a, 86, 96)) * front;
+    if (above > -16 && above < 14) out.y += ((low ? -24 : 14) - above) * hollow;
+  }
+  const parted = look.drop ? part(LIPS, x, y, low, look.drop, look.lift) * swing : 0;
+  out.y += parted - look.open * jaw;
+  out.z += 0.25 * (Math.min(0, parted) - look.open * jaw);
   return out;
 }
 
@@ -117,11 +156,11 @@ export class Lids {
     });
     this.mesh = new THREE.Mesh(mergeGeometries(shells), hide.material);
     this.mesh.position.set(0, 1.7 + EYES.up / 1000, -EYES.ahead / 1000);
-    this.show({ smirk: 0, stare: 0, wince: 0, blink: 0 });
+    this.show({ smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 });
   }
 
-  show({ stare, wince, blink }: Record<LookId, number>): void {
-    this.mesh.rotation.x = LIDS.open + (LIDS.stare - LIDS.open) * stare + (LIDS.shut - LIDS.open) * (wince + blink);
+  show({ stare, wince, blink, shout }: Record<LookId, number>): void {
+    this.mesh.rotation.x = LIDS.open + (LIDS.stare - LIDS.open) * (stare + 0.7 * shout) + (LIDS.shut - LIDS.open) * (wince + blink);
   }
 }
 
@@ -136,15 +175,21 @@ function colourAt(shape: THREE.BufferGeometry, x: number, y: number, z: number):
   return new THREE.Color().fromBufferAttribute(shape.getAttribute('color') as THREE.BufferAttribute, found);
 }
 
+/** Opens his mouth, and returns what is inside. */
+export const tuskMouth = (body: Body): THREE.Mesh => openMouth(body, 'flesh', SCALE, LIPS, MOUTH);
+
 /** Gives his face its looks, and returns the parts that show them. */
-export function tuskLooks(worn: Map<string, THREE.Mesh>): THREE.Mesh[] {
-  const parts = ['flesh', 'fur', 'horn'].map((name) => worn.get(name)!);
+export function tuskLooks(worn: Map<string, THREE.Mesh>, mouth: THREE.Mesh): THREE.Mesh[] {
+  const parts = [...['flesh', 'fur', 'horn'].map((name) => worn.get(name)!), mouth];
   parts.forEach((part, i) => {
-    bend(part, Object.keys(LOOKS) as LookId[], { unit: 0.001, middle: 1.7 }, (id, x, y, z, out) => {
-      if (y < -270) return out.set(0, 0, 0);
+    const { geometry } = part, goes = geometry.userData.along as Along[] | undefined;
+    bend(part, Object.keys(LOOKS) as LookId[], SCALE, (id, x, y, z, out, point) => {
+      const look = LOOKS[id as keyof typeof LOOKS];
+      if (y < -270 || goes?.[point] === 'skull') return out.set(0, 0, 0);
+      if (goes?.[point] === 'jaw') return out.set(0, -look.drop * hinge(z), -0.25 * look.drop * hinge(z));
       // Tusks don't bend. They go where their roots go.
-      if (i === 2) return z < 240 ? out.set(0, 0, 0) : shift(LOOKS[id as keyof typeof LOOKS], Math.sign(x) * (Math.abs(x) > 74 ? 85 : 62), -114, 270, out);
-      return shift(LOOKS[id as keyof typeof LOOKS], x, y, z, out);
+      if (i === 2) return z < 240 ? out.set(0, 0, 0) : shift(look, Math.sign(x) * (Math.abs(x) > 74 ? 85 : 62), -114, 270, true, out);
+      return shift(look, x, y, z, isLow(geometry, LIPS.line, x, y, point), out);
     });
   });
   return parts;

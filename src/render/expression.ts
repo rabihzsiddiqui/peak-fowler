@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import type { Scale } from './mouth';
 
 /*
- * What a hunter's face shows while they fight: one look as they fire, one while a charge builds, one when they are hurt,
- * and blinking while they stand still.
+ * What a hunter's face shows while they fight: one look as they fire, one while a charge builds, one as they let it go
+ * with a shout, one when they are hurt, and blinking while they stand still.
  *
  * Each look says how far places on the face move. The finished head is moved by it once, when the first of its kind is
  * made, and the graphics card blends the results. Without any of them the face is exactly as it was sculpted. How the
@@ -11,16 +12,19 @@ import * as THREE from 'three';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
-export type LookId = 'smirk' | 'stare' | 'wince' | 'blink';
-/** How far a look moves a place on the face: x towards their right, y up from the eyes and z forwards. */
-export type Bend = (look: LookId, x: number, y: number, z: number, out: THREE.Vector3) => THREE.Vector3;
+export type LookId = 'smirk' | 'stare' | 'wince' | 'blink' | 'shout';
+/**
+ * How far a look moves a place on the face: x towards their right, y up from the eyes and z forwards. `point` is the number
+ * of the point that is there, because both lips have one where they touch.
+ */
+export type Bend = (look: LookId, x: number, y: number, z: number, out: THREE.Vector3, point: number) => THREE.Vector3;
 
 const AT = new THREE.Vector3(), HERE = new THREE.Vector3(), BESIDE = new THREE.Vector3(), ABOVE = new THREE.Vector3(), AHEAD = new THREE.Vector3();
 const STRETCH = new THREE.Matrix3();
 const STEP = 0.5;
 
 /** Gives a part of a face its looks. `unit` is what they are measured in, and `middle` is the height that they are measured from. */
-export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle }: { unit: number; middle: number }, move: Bend): void {
+export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle }: Scale, move: Bend): void {
   const { geometry } = part;
   // Every hunter of a kind shares the result.
   if (!geometry.morphAttributes.position) {
@@ -30,12 +34,12 @@ export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle }: { unit
       const by = new Float32Array(position.count * 3), tilt = new Float32Array(position.count * 3);
       for (let i = 0; i < position.count; i++) {
         const x = position.getX(i) / unit, y = (position.getY(i) - middle) / unit, z = -position.getZ(i) / unit;
-        if (move(id, x, y, z, HERE).lengthSq() < 1e-4) continue;
+        if (move(id, x, y, z, HERE, i).lengthSq() < 1e-4) continue;
         by.set([HERE.x * unit, HERE.y * unit, -HERE.z * unit], i * 3);
         // How the light falls on the skin once it has been stretched like that.
-        move(id, x + STEP, y, z, BESIDE).sub(HERE).divideScalar(STEP);
-        move(id, x, y + STEP, z, ABOVE).sub(HERE).divideScalar(STEP);
-        move(id, x, y, z + STEP, AHEAD).sub(HERE).divideScalar(STEP);
+        move(id, x + STEP, y, z, BESIDE, i).sub(HERE).divideScalar(STEP);
+        move(id, x, y + STEP, z, ABOVE, i).sub(HERE).divideScalar(STEP);
+        move(id, x, y, z + STEP, AHEAD, i).sub(HERE).divideScalar(STEP);
         STRETCH.set(1 + BESIDE.x, ABOVE.x, AHEAD.x, BESIDE.y, 1 + ABOVE.y, AHEAD.y, BESIDE.z, ABOVE.z, 1 + AHEAD.z).invert().transpose();
         AT.set(normal.getX(i), normal.getY(i), -normal.getZ(i)).applyMatrix3(STRETCH).normalize();
         tilt.set([AT.x - normal.getX(i), AT.y - normal.getY(i), -AT.z - normal.getZ(i)], i * 3);
@@ -51,9 +55,14 @@ export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle }: { unit
 }
 
 /** How quickly each look comes, and how quickly it goes again. */
-const PACE = { smirk: [26, 6], stare: [9, 5], wince: [40, 5.5] } as const;
+const PACE = { smirk: [26, 6], stare: [9, 5], wince: [40, 5.5], shout: [42, 11] } as const;
 /** Seconds that the smirk stays after a shot, and the shortest and longest wince. */
 const SMIRK = 0.55, WINCE = [0.16, 0.4] as const;
+/**
+ * Seconds that a shout lasts, as long as the voice does: with a charged shot, and with one at its strongest. `least` is the
+ * charge from which they shout, and how far the mouth opens then. A full charge opens it `most`, and the strongest all the way.
+ */
+const SHOUT = { short: 0.3, long: 0.68, from: 0.5, least: 0.5, most: 0.85 };
 /** Seconds between blinks, how often one is followed by another at once, and how long the eyes take to shut and to open. */
 const BLINK = { least: 2, most: 5.5, twice: 0.15, shut: 0.06, open: 0.11 };
 
@@ -70,9 +79,13 @@ export interface Mood {
 /** Decides what a face shows, and moves from one look to the next. */
 export class Expression {
   /** How strongly each look shows. They never add up to more than one. */
-  readonly now: Record<LookId, number> = { smirk: 0, stare: 0, wince: 0, blink: 0 };
-  private coming = { smirk: 0, stare: 0, wince: 0 };
+  readonly now: Record<LookId, number> = { smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 };
+  private coming = { smirk: 0, stare: 0, wince: 0, shout: 0 };
   private smirking = 0;
+  /** Seconds that are left of a shout, how long it lasts, and how wide the mouth opens. */
+  private shouting = 0;
+  private breath = 1;
+  private wide = 0;
   private wincing = 0;
   private pain = 0;
   private health?: number;
@@ -81,13 +94,17 @@ export class Expression {
   private blinked = Infinity;
   private shapes: { part: THREE.Mesh; looks: LookId[] }[];
 
-  constructor(parts: THREE.Mesh[]) {
+  /** `mouth` is what lies behind the lips, which is only drawn while they are apart. */
+  constructor(parts: THREE.Mesh[], private mouth: THREE.Object3D) {
     this.shapes = parts.map((part) => ({ part, looks: Object.keys(part.morphTargetDictionary!) as LookId[] }));
   }
 
-  /** They smirk after a quick shot. After a charged one their stare lasts until it has left the hand. */
-  fire(quick: boolean): void {
-    this.smirking = quick ? SMIRK : 0;
+  /** They smirk after a quick shot, and let a charged one go with a shout. `strongest` is for a shot that nothing goes beyond. */
+  fire(charge: number, strongest: boolean): void {
+    const loud = charge >= SHOUT.from;
+    this.smirking = loud ? 0 : SMIRK;
+    this.shouting = this.breath = loud ? (strongest ? SHOUT.long : SHOUT.short) : 0;
+    this.wide = strongest ? 1 : lerp(SHOUT.least, SHOUT.most, smoothstep(charge, SHOUT.from, 1));
   }
 
   update({ charge, over, health, grounded, vel }: Mood, dt: number): void {
@@ -106,15 +123,21 @@ export class Expression {
     go('wince', health <= 0 ? 1 : this.wincing > 0 ? this.pain : 0);
     go('stare', smoothstep(charge, 0.12, 0.9) * 0.62 + Math.min(1, over) * 0.38);
     go('smirk', this.smirking > 0 ? 1 : 0);
+    // The mouth closes a little as the breath runs out.
+    go('shout', this.shouting > 0 && health > 0 ? this.wide * lerp(0.7, 1, this.shouting / this.breath) : 0);
     this.wincing -= dt;
     this.smirking -= dt;
-    this.blink(dt, grounded && Math.hypot(vel.x, vel.z) < 0.3 && !charge && this.smirking <= 0 && this.wincing <= 0 && health > 0);
+    this.shouting -= dt;
+    this.blink(dt, grounded && Math.hypot(vel.x, vel.z) < 0.3 && !charge && this.smirking <= 0 && this.wincing <= 0 && this.shouting <= 0 && health > 0);
 
-    // Pain comes before everything else, and a charge before a smirk.
-    now.wince = coming.wince;
-    now.stare = coming.stare * (1 - coming.wince);
-    now.smirk = coming.smirk * (1 - coming.wince) * (1 - coming.stare);
-    now.blink = lidded(this.blinked) * (1 - now.wince - now.stare - now.smirk);
+    // Pain comes before everything else, then a shout, then a charge and last a smirk.
+    let left = 1;
+    for (const look of ['wince', 'shout', 'stare', 'smirk'] as const) {
+      now[look] = coming[look] * left;
+      left -= now[look];
+    }
+    now.blink = lidded(this.blinked) * left;
+    this.mouth.visible = now.shout > 0;
     for (const { part, looks } of this.shapes) looks.forEach((id, i) => (part.morphTargetInfluences![i] = now[id]));
   }
 

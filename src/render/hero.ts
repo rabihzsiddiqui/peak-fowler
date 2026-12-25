@@ -10,7 +10,7 @@ import { Fighter, type Style } from './fighter';
 import { openHand, type Figure, type Motion } from './figure';
 import type { Force } from './flick';
 import { buildHair } from './hair';
-import { kestrelLooks } from './kestrelLooks';
+import { kestrelLooks, kestrelMouth } from './kestrelLooks';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
 import { dyes, glowSprite, HERO, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS, surface } from './palette';
@@ -143,7 +143,8 @@ export class Hero implements Figure {
   constructor(cloth?: number) {
     this.group.add(this.figure);
     shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));
-    this.expression = new Expression(kestrelLooks(wearFace(this.body, cloth), this.body.size.head.eyes));
+    const mouth = kestrelMouth(this.body);
+    this.expression = new Expression(kestrelLooks({ ...wearFace(this.body, cloth), mouth }, this.body.size.head.eyes), mouth);
     this.outfit = dress(this.body, dyes(cloth));
     this.plumage = new Plumage(this.body, dyes(cloth));
     this.figure.add(this.plumage.mesh);
@@ -214,7 +215,7 @@ export class Hero implements Figure {
 
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
-    this.expression.fire(charge < 0.5);
+    this.expression.fire(charge, force === 'gold');
   }
 
   update(p: Player, motion: Motion): void {
