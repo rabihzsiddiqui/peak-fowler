@@ -23,6 +23,8 @@ export interface Motion {
   billow: boolean;
   /** Whether they can be heard straining to charge a spell. */
   straining?: boolean;
+  /** How far their mouth is open for a cry of pain that can be heard, from 0 to 1. Only Kestrel's follows it. */
+  crying?: number;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */

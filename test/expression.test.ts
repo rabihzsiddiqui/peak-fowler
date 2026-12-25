@@ -11,16 +11,16 @@ import { Lids, tuskLooks, tuskMouth } from '../src/render/tuskLooks';
 
 const body = new Body(new THREE.Group(), bodyData), level = body.size.head.eyes;
 
-const LOOK_IDS: LookId[] = ['smirk', 'stare', 'wince', 'blink', 'shout'];
+const LOOK_IDS: LookId[] = ['smirk', 'stare', 'wince', 'cry', 'blink', 'shout'];
 
 function start() {
   const mouth = kestrelMouth(body), face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
   const expression = new Expression(kestrelLooks({ face, lashes, mouth }, level), mouth);
   /** Lets time pass, and returns how strongly each look was shown at most. They run about unless told otherwise, so they don't blink. */
-  const seconds = (time: number, mood: Partial<Mood> = {}, straining = false) => {
-    const most = { smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 };
+  const seconds = (time: number, mood: Partial<Mood> = {}, straining = false, crying = 0) => {
+    const most = { smirk: 0, stare: 0, wince: 0, cry: 0, blink: 0, shout: 0 };
     for (let t = 0; t < time; t += 1 / 60) {
-      expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60, straining);
+      expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60, { straining, crying });
       for (const id of LOOK_IDS) most[id] = Math.max(most[id], shown(id));
     }
     return most;
@@ -40,13 +40,13 @@ describe('what her face shows', () => {
   it('is nothing until something happens, and nothing again afterwards', () => {
     const { expression, seconds, shown } = start();
     seconds(1);
-    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0, 0]);
+    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0, 0, 0]);
     expression.fire(0, false);
     seconds(0.3, { health: 60 });
     seconds(0.5, { charge: 1, health: 60 });
     expression.fire(1, true);
     seconds(4, { health: 60 });
-    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0, 0]);
+    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   it('smirks after quick shots, and not after charged ones', () => {
@@ -101,11 +101,33 @@ describe('what her face shows', () => {
     expect(seconds(0.12).shout).toBeGreaterThan(0.95);
   });
 
+  it('opens her mouth for as long as she can be heard crying out, with her eyes shut', () => {
+    const { mouth, seconds, shown } = start();
+    seconds(0.2);
+    // A hit that she makes no sound for leaves her mouth shut.
+    seconds(0.2, { health: 80 });
+    expect(mouth.visible).toBe(false);
+    seconds(0.15, { health: 50 }, false, 0.8);
+    expect(mouth.visible).toBe(true);
+    expect(shown('cry')).toBeGreaterThan(0.75);
+    // A long cry goes on after the wince would have ended.
+    seconds(0.6, { health: 50 }, false, 0.5);
+    expect(shown('cry') + shown('wince')).toBeGreaterThan(0.85);
+    seconds(0.25, { health: 50 });
+    expect(mouth.visible).toBe(false);
+    // She is heard as she is beaten too.
+    seconds(0.1, { health: 0 }, false, 1);
+    expect(shown('cry')).toBeGreaterThan(0.9);
+    seconds(0.5, { health: 0 });
+    expect(mouth.visible).toBe(false);
+    expect(shown('wince')).toBeGreaterThan(0.95);
+  });
+
   it('never shows more than one look in full', () => {
     const { expression, seconds, shown } = start();
     for (let i = 0; i < 200; i++) {
       if (i % 9 === 0) expression.fire((i % 4) / 3, i % 5 === 0);
-      seconds(1 / 60, { charge: (i % 50) / 50, health: 100 - (i % 60) }, i % 70 < 30);
+      seconds(1 / 60, { charge: (i % 50) / 50, health: 100 - (i % 60) }, i % 70 < 30, i % 25 < 9 ? 0.9 : 0);
       expect(LOOK_IDS.reduce((sum, id) => sum + shown(id), 0)).toBeLessThanOrEqual(1.0001);
     }
   });
@@ -227,7 +249,7 @@ describe('mouths', () => {
       return Math.hypot(by.getX(upper) - by.getX(lower), by.getY(upper) - by.getY(lower), by.getZ(upper) - by.getZ(lower));
     };
 
-    it(`of ${name} are cut from corner to corner, and closed at rest and in every look but a shout`, () => {
+    it(`of ${name} are cut from corner to corner, and closed at rest and in every look but a shout or a cry`, () => {
       expect(seam.length).toBeGreaterThan(30);
       expect(at.getX(seam[0]![0])).toBeCloseTo(-at.getX(seam.at(-1)![0]), 2);
       for (const pair of seam) {
@@ -235,7 +257,7 @@ describe('mouths', () => {
           const all = geometry.getAttribute(shape);
           for (let k = 0; k < 3; k++) expect(all.getComponent(pair[0], k)).toBe(all.getComponent(pair[1], k));
         }
-        for (const look of Object.keys(face.morphTargetDictionary!) as LookId[]) if (look !== 'shout') expect(apart(look, pair)).toBe(0);
+        for (const look of Object.keys(face.morphTargetDictionary!) as LookId[]) if (look !== 'shout' && look !== 'cry') expect(apart(look, pair)).toBe(0);
       }
     });
 
@@ -266,7 +288,7 @@ describe('the shapes of the looks', () => {
       for (let i = 0; i < by.count; i++) {
         const [, y, z] = place(geometry, i);
         // Her jaw reaches back to her ears, and pulls at the skin under it.
-        if (y > 62 || (id === 'shout' ? z < 4 || y < -118 : z < 50)) expect(by.getX(i) ** 2 + by.getY(i) ** 2 + by.getZ(i) ** 2).toBe(0);
+        if (y > 62 || (id === 'shout' || id === 'cry' ? z < 4 || y < -118 : z < 50)) expect(by.getX(i) ** 2 + by.getY(i) ** 2 + by.getZ(i) ** 2).toBe(0);
       }
     });
   });

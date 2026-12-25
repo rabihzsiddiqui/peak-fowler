@@ -41,7 +41,7 @@ interface Look {
   ears: Sides;
 }
 
-const LOOKS: Record<Exclude<LookId, 'blink'>, Look> = {
+const LOOKS: Record<Exclude<LookId, 'blink' | 'cry'>, Look> = {
   // On his right, where the broken tusk leaves his mouth in view.
   smirk: { inner: [-8, 1], outer: [-5, 13], squint: 2, snout: 5, aside: 6, flare: 4, sneer: [-2, 15], corner: [-5, 20], open: 2, drop: 0, lift: 0, ears: [-0.12, -0.35] },
   stare: { inner: [-13, -13], outer: [-3, -3], squint: 3, snout: 7, aside: 0, flare: 4, sneer: [8, 8], corner: [-6, -6], open: 3, drop: 0, lift: 0, ears: [0.5, 0.5] },
@@ -159,7 +159,7 @@ export class Lids {
     this.show({ smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 });
   }
 
-  show({ stare, wince, blink, shout }: Record<LookId, number>): void {
+  show({ stare, wince, blink, shout }: Omit<Record<LookId, number>, 'cry'>): void {
     this.mesh.rotation.x = LIDS.open + (LIDS.stare - LIDS.open) * (stare + 0.7 * shout) + (LIDS.shut - LIDS.open) * (wince + blink);
   }
 }

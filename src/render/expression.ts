@@ -3,7 +3,7 @@ import type { Scale } from './mouth';
 
 /*
  * What a hunter's face shows while they fight: one look as they fire, one while a charge builds, one as they let it go
- * with a shout, one when they are hurt, and blinking while they stand still.
+ * with a shout, one when they are hurt, one when they cry out from it, and blinking while they stand still.
  *
  * Each look says how far places on the face move. The finished head is moved by it once, when the first of its kind is
  * made, and the graphics card blends the results. Without any of them the face is exactly as it was sculpted. How the
@@ -12,7 +12,7 @@ import type { Scale } from './mouth';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
-export type LookId = 'smirk' | 'stare' | 'wince' | 'blink' | 'shout';
+export type LookId = 'smirk' | 'stare' | 'wince' | 'cry' | 'blink' | 'shout';
 /**
  * How far a look moves a place on the face: x towards their right, y up from the eyes and z forwards. `point` is the number
  * of the point that is there, because both lips have one where they touch.
@@ -55,7 +55,7 @@ export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle }: Scale,
 }
 
 /** How quickly each look comes, and how quickly it goes again. */
-const PACE = { smirk: [26, 6], stare: [9, 5], wince: [40, 5.5], shout: [42, 11] } as const;
+const PACE = { smirk: [26, 6], stare: [9, 5], wince: [40, 5.5], cry: [55, 30], shout: [42, 11] } as const;
 /** Seconds that the smirk stays after a shot, and the shortest and longest wince. */
 const SMIRK = 0.55, WINCE = [0.16, 0.4] as const;
 /**
@@ -67,6 +67,12 @@ const SHOUT = { short: 0.3, long: 0.68, from: 0.5, least: 0.5, most: 0.85 };
 const STRAIN = { wide: 0.3, pace: 16 };
 /** Seconds between blinks, how often one is followed by another at once, and how long the eyes take to shut and to open. */
 const BLINK = { least: 2, most: 5.5, twice: 0.15, shut: 0.06, open: 0.11 };
+
+/** What can be heard from them right now: their voice straining to charge a spell, and how far a cry of pain opens the mouth, from 0 to 1. */
+export interface Heard {
+  straining?: boolean;
+  crying?: number;
+}
 
 /** What decides how they look. */
 export interface Mood {
@@ -81,8 +87,8 @@ export interface Mood {
 /** Decides what a face shows, and moves from one look to the next. */
 export class Expression {
   /** How strongly each look shows. They never add up to more than one. */
-  readonly now: Record<LookId, number> = { smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 };
-  private coming = { smirk: 0, stare: 0, wince: 0, shout: 0 };
+  readonly now: Record<LookId, number> = { smirk: 0, stare: 0, wince: 0, cry: 0, blink: 0, shout: 0 };
+  private coming = { smirk: 0, stare: 0, wince: 0, cry: 0, shout: 0 };
   private smirking = 0;
   /** Seconds that are left of a shout, how long it lasts, and how wide the mouth opens. */
   private shouting = 0;
@@ -109,8 +115,7 @@ export class Expression {
     this.wide = strongest ? 1 : lerp(SHOUT.least, SHOUT.most, smoothstep(charge, SHOUT.from, 1));
   }
 
-  /** `straining` is while their voice strains to charge a spell. */
-  update({ charge, over, health, grounded, vel }: Mood, dt: number, straining = false): void {
+  update({ charge, over, health, grounded, vel }: Mood, dt: number, { straining = false, crying = 0 }: Heard = {}): void {
     const lost = (this.health ?? health) - health;
     this.health = health;
     if (lost > 0) {
@@ -123,7 +128,8 @@ export class Expression {
       if (coming[look] < 0.002) coming[look] = 0;
     };
     // Whoever is beaten doesn't recover from it.
-    go('wince', health <= 0 ? 1 : this.wincing > 0 ? this.pain : 0);
+    go('wince', health <= 0 ? 1 : this.wincing > 0 || crying > 0.2 ? this.pain : 0);
+    go('cry', crying);
     go('stare', smoothstep(charge, 0.12, 0.9) * 0.62 + Math.min(1, over) * 0.38);
     go('smirk', this.smirking > 0 ? 1 : 0);
     // The mouth closes a little as the breath runs out.
@@ -135,14 +141,14 @@ export class Expression {
     this.shouting -= dt;
     this.blink(dt, grounded && Math.hypot(vel.x, vel.z) < 0.3 && !charge && this.smirking <= 0 && this.wincing <= 0 && this.shouting <= 0 && health > 0);
 
-    // Pain comes before everything else, then a shout, then a charge and last a smirk.
+    // Pain comes before everything else, and the mouth opens as they cry out from it. Then a shout, a charge and last a smirk.
     let left = 1;
-    for (const look of ['wince', 'shout', 'stare', 'smirk'] as const) {
+    for (const look of ['cry', 'wince', 'shout', 'stare', 'smirk'] as const) {
       now[look] = coming[look] * left;
       left -= now[look];
     }
     now.blink = lidded(this.blinked) * left;
-    this.mouth.visible = now.shout > 0;
+    this.mouth.visible = now.shout > 0 || now.cry > 0;
     for (const { part, looks } of this.shapes) looks.forEach((id, i) => (part.morphTargetInfluences![i] = now[id]));
   }
 

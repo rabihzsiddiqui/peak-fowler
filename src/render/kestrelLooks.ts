@@ -6,7 +6,7 @@ import { type Along, type Inside, isLow, type Lips, openMouth, part } from './mo
 
 /*
  * How Kestrel's face moves for each of her looks: a smirk as she fires, a hard stare while a charge builds, a shout as she
- * lets it go, a wince when she is hurt, and blinking. They follow the "Gentle smile" and "Determined" heads on her reference sheet.
+ * lets it go, a wince when she is hurt, the same with her mouth open as she cries out, and blinking. They follow the "Gentle smile" and "Determined" heads on her reference sheet.
  *
  * Units are those of tools/sculpt-face.mjs, about a millimetre, from the point between the eyes: x towards her right,
  * y up and z forwards.
@@ -46,6 +46,8 @@ const LOOKS: Record<LookId, Look> = {
   stare: { inner: [-6.4, -6.4], outer: [1, 1], pinch: 2.6, upper: [0.13, 0.13], lower: [0.26, 0.26], cheek: [0.2, 0.2], out: [1.4, 1.4], up: [-3, -3], middle: 0, press: 0.3, open: 0, lift: 0 },
   // One eye shuts and the other nearly does.
   wince: { inner: [-6.6, -6], outer: [-3.2, -2], pinch: 3.6, upper: [0.58, 0.48], lower: [0.42, 0.36], cheek: [1.2, 1], out: [5, 3.8], up: [-1.4, -3], middle: 1.2, press: 0.42, open: 0, lift: 0 },
+  // The same eyes, so that only her mouth moves with her voice.
+  cry: { inner: [-6.2, -5.4], outer: [-3.6, -2.6], pinch: 3.6, upper: [0.58, 0.5], lower: [0.42, 0.38], cheek: [1.4, 1.3], out: [3.4, 2.8], up: [-1, -1.8], middle: 0, press: 0, open: 8.5, lift: 3 },
   blink: { inner: [0, 0], outer: [0, 0], pinch: 0, upper: [0.86, 0.86], lower: [0.14, 0.14], cheek: [0, 0], out: [0, 0], up: [0, 0], middle: 0, press: 0, open: 0, lift: 0 },
   shout: { inner: [-6.8, -6.8], outer: [2.4, 2.4], pinch: 2.8, upper: [0.08, 0.08], lower: [0.24, 0.24], cheek: [1.1, 1.1], out: [1.6, 1.6], up: [0, 0], middle: 0, press: 0, open: 8, lift: 2.6 },
 };

@@ -40,6 +40,7 @@ await showLoading(0.2);
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera, settings.graphics);
 view.straining = (player) => sound.straining(player);
+view.crying = (player) => sound.crying(player);
 const thumbHelp = new AimHelp();
 const autoFire = new AutoFire();
 const hud = new Hud();

@@ -39,6 +39,31 @@ const LINES: Record<Line, { rank: number; gap: number }> = {
   death: { rank: 7, gap: 0 },
 };
 
+/** How wide a mouth opens for the lines that are cries of pain. */
+const CRIES: Partial<Record<Line, number>> = { light: 0.55, heavy: 0.85, death: 1 };
+/** Seconds between two measurements of how loud a line is, and how far ahead of the sound the mouth moves. */
+const MEASURE = 0.02, AHEAD = 0.035;
+
+/** How loud a recording is as it goes along, from 0 to 1, measured every fiftieth of a second. A mouth that follows it opens and shuts with the voice. */
+export function loudnessOf(samples: Float32Array, rate: number): number[] {
+  const size = Math.round(rate * MEASURE), loud: number[] = [];
+  for (let from = 0; from < samples.length; from += size) {
+    let sum = 0;
+    const part = samples.subarray(from, from + size);
+    for (const v of part) sum += v * v;
+    loud.push(Math.sqrt(sum / part.length));
+  }
+  const most = Math.max(...loud) || 1;
+  // A mouth is open wide long before the voice is at its loudest.
+  return loud.map((v) => Math.min(1, (v / most) * 1.6) ** 0.7);
+}
+
+/** How far open a mouth is, some seconds into a recording. */
+export function openAt(loud: number[], seconds: number): number {
+  const at = (seconds + AHEAD) / MEASURE - 0.5, i = Math.floor(at), of = (k: number) => loud[Math.max(0, k)] ?? 0;
+  return of(i) + (of(i + 1) - of(i)) * (at - i);
+}
+
 /** Who has something to say about an event, and what. */
 export function lineFor(e: GameEvent, players: Player[]): { by: Player; line: Line } | undefined {
   const said = (id: number | undefined, line: Line) => {
@@ -76,6 +101,11 @@ export class Voice {
   /** Whether they are straining at the moment. */
   straining(now: number): boolean {
     return this.line === 'strain' && now < this.until;
+  }
+
+  /** How wide the mouth goes for the cry of pain that can be heard at the moment, or 0. */
+  crying(now: number): number {
+    return now < this.until ? (CRIES[this.line] ?? 0) : 0;
   }
 
   /** Breaks off what is being said. */

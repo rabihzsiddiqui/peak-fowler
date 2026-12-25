@@ -1,7 +1,7 @@
 import { BOLT, EMBER } from './sim/arsenal';
 import { chargeable, type Game, type Player } from './sim/game';
 import { jumpTimes } from './render/change';
-import { lineFor, STRAIN, Voice, voiceName, type Line } from './voice';
+import { lineFor, loudnessOf, openAt, STRAIN, Voice, voiceName, type Line } from './voice';
 
 /** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and the voices from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
 const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-inline', import: 'default', eager: true });
@@ -32,6 +32,8 @@ const LOUDEST = 0.25;
 interface Playing {
   source: AudioBufferSourceNode;
   gain: GainNode;
+  /** When it began, by the clock of the sound. */
+  from: number;
 }
 
 const arriving = new Map<string, Promise<ArrayBuffer>>();
@@ -71,6 +73,8 @@ export class Sound {
   /** What each player is saying, and when they may speak again. */
   private voices = new Map<number, Voice>();
   private words = new Map<number, Playing>();
+  /** How loud each cry of pain is as it goes along. */
+  private cries = new Map<AudioBuffer, number[]>();
   /** Who has had their chance to strain in this charge, and the shout that finishes what they began. */
   private strained = new Set<number>();
   private finish = new Map<number, AudioBuffer>();
@@ -233,7 +237,7 @@ export class Sound {
     gain.gain.setTargetAtTime(loudness, this.context!.currentTime, ease);
     source.connect(gain).connect(this.out!);
     source.start(0, p.charge * rise);
-    this.charges.set(p.id, { source, gain, name });
+    this.charges.set(p.id, { source, gain, from: this.context!.currentTime, name });
   }
 
   /** Has a player say something, unless they are busy saying something that matters more, or said it a moment ago. */
@@ -277,6 +281,16 @@ export class Sound {
     return !!this.context && !!this.voices.get(player)?.straining(this.context.currentTime);
   }
 
+  /** How far a player's mouth is open, from 0 to 1, for the cry of pain they can be heard with right now. It follows the voice. */
+  crying(player: number): number {
+    const said = this.words.get(player), now = this.context?.currentTime ?? 0, wide = this.voices.get(player)?.crying(now);
+    if (!said || !wide) return 0;
+    const { buffer, playbackRate } = said.source, cry = buffer!;
+    let loud = this.cries.get(cry);
+    if (!loud) this.cries.set(cry, (loud = loudnessOf(cry.getChannelData(0), cry.sampleRate)));
+    return wide * openAt(loud, (now - said.from) * playbackRate.value);
+  }
+
   /** Ends the sounds that would otherwise go on while the game stands still. */
   pause(): void {
     for (const player of [...this.charges.keys()]) this.fade(this.charges, player, 0.015);
@@ -304,7 +318,7 @@ export class Sound {
     gain.gain.value = (VOLUMES[name] ?? 1) * this.loudness;
     source.connect(gain).connect(name.startsWith('voice-') ? this.voiceOut! : this.out!);
     source.start(wait && this.context!.currentTime + wait);
-    return { source, gain };
+    return { source, gain, from: this.context!.currentTime + wait };
   }
 
   /** Remembers a player's sound, so that it can be cut short. */

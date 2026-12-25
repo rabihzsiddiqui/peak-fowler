@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, Player } from '../src/sim/game';
-import { lineFor, Voice } from '../src/voice';
+import { lineFor, loudnessOf, openAt, Voice } from '../src/voice';
 
 const pos = { x: 0, y: 0, z: 0 };
 const players = [
@@ -65,5 +65,27 @@ describe('her voice', () => {
       groans++;
     }
     expect(groans).toBe(2);
+  });
+
+  it('opens a mouth as wide as a cry of pain is loud, and shuts it with the end of the sound', () => {
+    // Half a second that swells and dies away, with silence behind it.
+    const rate = 22050, samples = Float32Array.from({ length: rate * 0.7 }, (_, i) => Math.sin(i * 0.3) * Math.max(0, Math.sin((i / rate / 0.5) * Math.PI)) * (i < rate / 2 ? 0.4 : 0));
+    const loud = loudnessOf(samples, rate), mouth = (seconds: number) => openAt(loud, seconds);
+    expect(mouth(0)).toBeLessThan(0.6);
+    expect(mouth(0.25)).toBeCloseTo(1);
+    expect(mouth(0.12)).toBeGreaterThan(mouth(0));
+    for (const late of [0.5, 0.65, 0.7, 3]) expect(mouth(late)).toBe(0);
+  });
+
+  it('only cries out from pain, and wider the worse it is', () => {
+    const wide = (['strain', 'cast', 'light', 'heavy', 'death'] as const).map((line) => {
+      const voice = new Voice();
+      voice.speak(line, 10, 0.5);
+      expect(voice.crying(10.6)).toBe(0);
+      return voice.crying(10.2);
+    });
+    expect(wide.slice(0, 2)).toEqual([0, 0]);
+    expect(wide[3]).toBeGreaterThan(wide[2]!);
+    expect(wide[4]).toBeGreaterThan(wide[3]!);
   });
 });
