@@ -1,6 +1,6 @@
 import { BOLT, EMBER } from './sim/arsenal';
 import { chargeable, type Game, type Player } from './sim/game';
-import { lineFor, Voice, type Line } from './voice';
+import { lineFor, STRAIN, Voice, type Line } from './voice';
 
 /** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and Kestrel's voice from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
 const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-inline', import: 'default', eager: true });
@@ -66,6 +66,11 @@ export class Sound {
   /** What each player is saying, and when they may speak again. */
   private voices = new Map<number, Voice>();
   private words = new Map<number, Playing>();
+  /** Who has had their chance to strain in this charge, and the shout that finishes what they began. */
+  private strained = new Set<number>();
+  private finish = new Map<number, AudioBuffer>();
+  /** Every sound by the name of its file. */
+  private files = new Map<string, AudioBuffer>();
   /** From 0 to 1. */
   private volume = 1;
 
@@ -106,6 +111,7 @@ export class Sound {
       try {
         // Unpacking uses up what it is given, and nothing else needs it.
         const sound = await context.decodeAudioData(await download(address));
+        this.files.set(path.replace(/^.*\/|\.wav$/g, ''), sound);
         this.takes.set(name, [...(this.takes.get(name) ?? []), sound]);
       } catch {
         // The game plays fine without one of its sounds.
@@ -195,6 +201,7 @@ export class Sound {
     const held = chargeable(p) && p.charge > 0 && p.health > 0;
     // Whatever ends a charge cuts its ready signal short.
     if (!held) this.fade(this.signals, p.id, 0.02);
+    if (p.hunter === 'kestrel') this.strain(p, held, loudness);
     const playing = this.charges.get(p.id);
     if (!held || p.charge <= GATHERING || p.over >= 1) return this.fade(this.charges, p.id, 0.015);
     if (playing) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, 0.05);
@@ -223,9 +230,30 @@ export class Sound {
     if (!voice.wants(line, now)) return;
     this.fade(this.words, p.id, 0.015);
     this.loudness = loudness;
-    const said = this.play(`voice-${line}`, p.alternate ? HAWK : 1)!;
+    const said = this.play(`voice-${line}`, p.alternate ? HAWK : 1, line === 'overcast' ? this.finish.get(p.id) : undefined)!;
+    if (line === 'strain') {
+      const [file] = [...this.files].find(([, sound]) => sound === said.source.buffer)!;
+      const shout = this.files.get(file.replace('strain', 'overcast'));
+      if (shout) this.finish.set(p.id, shout);
+    }
     voice.speak(line, now, said.source.buffer!.duration / said.source.playbackRate.value);
     this.keep(this.words, p.id, said);
+  }
+
+  /** Now and then has Kestrel strain as she charges. A gold shot then gets the shout from the same recording. */
+  private strain(p: Player, held: boolean, loudness: number): void {
+    if (!held) {
+      this.strained.delete(p.id);
+      const voice = this.voices.get(p.id);
+      if (voice?.straining(this.context!.currentTime)) {
+        voice.stop();
+        this.fade(this.words, p.id, 0.03);
+      }
+    } else if (p.charge >= STRAIN.from && !this.strained.has(p.id)) {
+      this.strained.add(p.id);
+      this.finish.delete(p.id);
+      if (Math.random() < STRAIN.chance) this.say(p, 'strain', loudness);
+    }
   }
 
   /** Ends the sounds that would otherwise go on while the game stands still. */
@@ -233,12 +261,13 @@ export class Sound {
     for (const player of [...this.charges.keys()]) this.fade(this.charges, player, 0.015);
   }
 
-  /** Plays one take of a sound. A lower `pitch` is deeper and slower. */
-  private play(name: string, pitch = 1): Playing | undefined {
+  /** Plays one take of a sound, any of them unless `wanted` says which. A lower `pitch` is deeper and slower. */
+  private play(name: string, pitch = 1, wanted?: AudioBuffer): Playing | undefined {
     const takes = this.takes.get(name);
     if (!takes) return undefined;
     // The take just played goes to the back, and only the ones before it are in the running.
-    const [take] = takes.splice(Math.floor(Math.random() * Math.max(1, takes.length - 1)), 1);
+    const at = wanted ? takes.indexOf(wanted) : Math.floor(Math.random() * Math.max(1, takes.length - 1));
+    const [take] = takes.splice(at, 1);
     takes.push(take!);
     const source = this.context!.createBufferSource(), gain = this.context!.createGain();
     source.buffer = take!;
