@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 10
 
+- **10.95** (2026-12-24) Kestrel's voice as she turns into the bird and back
 - **10.94** (2026-12-24) Kestrel has a voice: when she is hurt or defeated, on charged shots and on jumps
 - **10.93** (2026-12-24) Tusk's expressions, and both hunters blink while they stand still
 - **10.92** (2026-12-24) Kestrel's face: a smirk on quick shots, a stare while charging, a wince when hurt

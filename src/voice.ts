@@ -5,8 +5,8 @@ import type { GameEvent, Player } from './sim/game';
  * Quick shots and burning stay silent: a voice on everything that happens many times a second soon grates.
  */
 
-/** `jump` is a breath, `leap` a jump in the air, `cast` a charged shot and `overcast` a gold one. */
-export type Line = 'jump' | 'leap' | 'cast' | 'overcast' | 'light' | 'heavy' | 'death';
+/** `jump` is a breath, `leap` a jump in the air, `change` turning into the bird, `return` turning back, `cast` a charged shot and `overcast` a gold one. */
+export type Line = 'jump' | 'leap' | 'change' | 'return' | 'cast' | 'overcast' | 'light' | 'heavy' | 'death';
 
 /** A hit that takes this much health hurts badly: a charged Bolt, Ray, a direct Ember, the bird's seed or a boar. */
 const HEAVY_HIT = 30;
@@ -17,23 +17,26 @@ const HEAVY_CHARGE = 0.5;
 const LINES: Record<Line, { rank: number; gap: number }> = {
   jump: { rank: 0, gap: 2 },
   leap: { rank: 1, gap: 1 },
-  cast: { rank: 2, gap: 2 },
-  overcast: { rank: 3, gap: 0 },
-  light: { rank: 4, gap: 1.2 },
-  heavy: { rank: 5, gap: 0.6 },
-  death: { rank: 6, gap: 0 },
+  change: { rank: 2, gap: 1.5 },
+  return: { rank: 2, gap: 1.5 },
+  cast: { rank: 3, gap: 2 },
+  overcast: { rank: 4, gap: 0 },
+  light: { rank: 5, gap: 1.2 },
+  heavy: { rank: 6, gap: 0.6 },
+  death: { rank: 7, gap: 0 },
 };
 
 /** Who has something to say about an event, and what. */
 export function lineFor(e: GameEvent, players: Player[]): { by: Player; line: Line } | undefined {
   const said = (id: number | undefined, line: Line) => {
     const by = id === undefined ? undefined : players[id];
-    // The bird has no human voice, but a defeat is always heard.
-    return by?.hunter === 'kestrel' && (!by.inForm || line === 'death') ? { by, line } : undefined;
+    // The bird has no human voice. Kestrel is still heard on her way into it, and when she is defeated.
+    return by?.hunter === 'kestrel' && (!by.inForm || line === 'change' || line === 'death') ? { by, line } : undefined;
   };
   switch (e.type) {
     // Only your own jumps can be heard, as with the sound of the jump itself.
     case 'jump': return e.by === 0 ? said(e.by, e.air ? 'leap' : 'jump') : undefined;
+    case 'form': return said(e.by, players[e.by]!.inForm ? 'change' : 'return');
     case 'fire': return e.over ? said(e.by, 'overcast') : e.charge >= HEAVY_CHARGE ? said(e.by, 'cast') : undefined;
     case 'hit': return said(e.victim, e.damage >= HEAVY_HIT ? 'heavy' : 'light');
     case 'destroyed': return said(e.victim, 'death');
