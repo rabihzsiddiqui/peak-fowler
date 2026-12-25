@@ -30,7 +30,7 @@ export const MAX_HEALTH = 100;
 export const KILLS_TO_WIN = 10;
 export const MATCH_SECONDS = 300;
 export const RESPAWN_SECONDS = 3;
-const SPAWN_SHIELD = 1.5; // seconds without taking damage, ended early by attacking
+export const SPAWN_SHIELD = 1.5; // seconds without taking damage, ended early by attacking
 const HEALTH_PICKUP = 50;
 const PAD_REACH = 1;
 

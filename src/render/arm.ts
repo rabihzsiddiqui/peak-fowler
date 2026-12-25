@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HUNTERS, type HunterId, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { gathered, openHand } from './figure';
+import { Shine } from './change';
 import { Flame } from './flame';
 import { Flick, type Force, releaseOf } from './flick';
 import { Hand } from './hand';
@@ -174,9 +175,12 @@ const STAR: Record<Force, number> = { quick: 0.42, full: 0.7, gold: 0.85 };
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
 
+const ELBOW = new THREE.Vector3(), FINGERTIP = new THREE.Vector3();
+
 export class CastingArm {
   readonly group = new THREE.Group();
   private hand: Hand;
+  private shine: Shine;
   private chain?: HandChain;
   private magic = new THREE.Group();
   private halo = glowSprite(0xffffff, 1);
@@ -242,6 +246,7 @@ export class CastingArm {
     else this.dressTusk(add);
 
     this.magic.add(this.halo, this.core, this.flare, this.light, this.flame.mesh, ...this.motes);
+    this.shine = new Shine(this.group, 0xffffff);
     this.hand.palm.add(this.magic);
   }
 
@@ -400,6 +405,8 @@ export class CastingArm {
     const tip = new THREE.Vector3();
     this.group.updateMatrixWorld(true);
     this.chain?.update();
+    // The light of someone who can't be hurt yet runs out through the fingers.
+    this.shine.guard(p.shield, this.time, this.group.localToWorld(ELBOW.set(0, 0, 0.12)), this.group.localToWorld(FINGERTIP.set(0, 0.02, -0.2)));
     this.hand.palm.worldToLocal(this.hand.tip.getWorldPosition(tip));
     blend(pose.focus, goal.focus ?? tip.toArray(), ease);
     this.magic.position.fromArray(pose.focus);
