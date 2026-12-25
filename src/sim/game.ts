@@ -153,7 +153,9 @@ export interface Pickup {
 
 /** `by` is the player who caused the event. */
 export type GameEvent =
-  | { type: 'jump' | 'land' | 'form' | 'switch' | 'pickup' | 'mine' | 'ram' | 'pad' | 'spawn'; by: number }
+  /** `air` is whether it was a jump in mid-air. */
+  | { type: 'jump'; by: number; air: boolean }
+  | { type: 'land' | 'form' | 'switch' | 'pickup' | 'mine' | 'ram' | 'pad' | 'spawn'; by: number }
   | { type: 'fire'; by: number; spell: SpellId; charge: number; over: boolean }
   /** A hunter's own spell has reached its strongest charge. */
   | { type: 'charged'; by: number; spell: SpellId }
@@ -163,8 +165,8 @@ export type GameEvent =
   | { type: 'impact'; by: number; pos: Vec3 }
   /** A charged Bolt has struck something. `body` is whether that was a hunter, and not a wall or a practice orb. */
   | { type: 'burst'; by: number; pos: Vec3; charge: number; over: boolean; body: boolean }
-  | { type: 'burn'; by: number; pos: Vec3; victim?: number }
-  | { type: 'hit'; by: number; pos: Vec3; victim?: number }
+  | { type: 'burn'; by: number; pos: Vec3; victim?: number; damage: number }
+  | { type: 'hit'; by: number; pos: Vec3; victim?: number; damage: number }
   | { type: 'destroyed'; by: number; pos: Vec3; victim?: number };
 
 export interface Game {
@@ -357,7 +359,8 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
   // Jumps are counted across a change of form, so changing in the air never gives any back.
   const airJump = p.airJumps < jumpsOf(p) - 1;
   if (p.jumpBuffer > 0 && (p.coyote > 0 || airJump)) {
-    if (p.coyote > 0) {
+    const air = p.coyote <= 0;
+    if (!air) {
       p.vel.y = JUMP_SPEED;
     } else {
       p.vel.y = AIR_JUMP_SPEED;
@@ -366,7 +369,7 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
     p.jumpBuffer = 0;
     p.coyote = 0;
     p.grounded = false;
-    game.events.push({ type: 'jump', by: p.id });
+    game.events.push({ type: 'jump', by: p.id, air });
   }
 
   const wasGrounded = p.grounded;
@@ -740,7 +743,7 @@ function hurt(game: Game, by: number, victim: Victim, damage: number, pos: Vec3,
       // Nobody scores for defeating themselves.
       if (by !== player.id) game.players[by]!.kills++;
     }
-    game.events.push({ type: down ? 'destroyed' : kind, by, pos, victim: player.id });
+    game.events.push(down ? { type: 'destroyed', by, pos, victim: player.id } : { type: kind, by, pos, victim: player.id, damage });
   } else if (target) {
     target.health -= damage;
     const down = target.health <= 0;
@@ -749,6 +752,6 @@ function hurt(game: Game, by: number, victim: Victim, damage: number, pos: Vec3,
       target.burn = null;
       game.destroyed++;
     }
-    game.events.push({ type: down ? 'destroyed' : kind, by, pos });
+    game.events.push(down ? { type: 'destroyed', by, pos } : { type: kind, by, pos, damage });
   }
 }

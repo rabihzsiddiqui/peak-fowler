@@ -1,7 +1,8 @@
 import { BOLT, EMBER } from './sim/arsenal';
 import { chargeable, type Game, type Player } from './sim/game';
+import { lineFor, Voice, type Line } from './voice';
 
-/** Every sound file by name. Most come from `tools/bake-sounds.mjs`. A number at the end marks one of several takes. */
+/** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and Kestrel's voice from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
 const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-inline', import: 'default', eager: true });
 
 /** Set so that each recording is about as loud to the ear, over its whole length, as the baked sounds around it. */
@@ -18,6 +19,8 @@ const BUILDUPS = {
   bolt: { name: 'bolt-charge', rise: BOLT.chargeTime, hold: 1 },
   ember: { name: 'ember-charge', rise: EMBER.chargeTime, hold: 2 },
 };
+/** Hawk is as good as Kestrel's twin, so a slightly deeper voice tells them apart. */
+const HAWK = 0.93;
 /** Gain at full volume. */
 const LOUDEST = 0.25;
 
@@ -60,6 +63,9 @@ export class Sound {
   private bolts = new Map<number, Playing>();
   /** Each player's spell while it charges. */
   private charges = new Map<number, Playing>();
+  /** What each player is saying, and when they may speak again. */
+  private voices = new Map<number, Voice>();
+  private words = new Map<number, Playing>();
   /** From 0 to 1. */
   private volume = 1;
 
@@ -121,6 +127,10 @@ export class Sound {
     const ears = game.players[0]!.pos;
     const near = (from: Player['pos']) => Math.max(0, 1 - Math.hypot(from.x - ears.x, from.y - ears.y, from.z - ears.z) / 32) ** 2 * 0.7;
     for (const p of game.players) this.gather(p, p.id === 0 ? 1 : near(p.pos));
+    for (const e of game.events) {
+      const said = lineFor(e, game.players);
+      if (said) this.say(said.by, said.line, said.by.id === 0 ? 1 : near(said.by.pos));
+    }
     // A charged Bolt has its own blow to the body, instead of the smack of a quick one.
     const slammed = game.events.some((e) => e.type === 'burst' && e.by === 0 && e.body && e.charge >= HEAVY);
     for (const e of game.events) {
@@ -201,6 +211,21 @@ export class Sound {
     source.connect(gain).connect(this.out!);
     source.start(0, p.charge * rise);
     this.charges.set(p.id, { source, gain });
+  }
+
+  /** Has a player say something, unless they are busy saying something that matters more, or said it a moment ago. */
+  private say(p: Player, line: Line, loudness: number): void {
+    const takes = this.takes.get(`voice-${line}`);
+    if (loudness < 0.02 || !takes) return;
+    let voice = this.voices.get(p.id);
+    if (!voice) this.voices.set(p.id, (voice = new Voice()));
+    const now = this.context!.currentTime;
+    if (!voice.wants(line, now)) return;
+    this.fade(this.words, p.id, 0.015);
+    this.loudness = loudness;
+    const said = this.play(`voice-${line}`, p.alternate ? HAWK : 1)!;
+    voice.speak(line, now, said.source.buffer!.duration / said.source.playbackRate.value);
+    this.keep(this.words, p.id, said);
   }
 
   /** Ends the sounds that would otherwise go on while the game stands still. */
