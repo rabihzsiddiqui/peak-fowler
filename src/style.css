@@ -691,18 +691,14 @@ body {
   stroke-width: 1.5;
 }
 
-/* Out of sight until you defeat someone. */
-#crosshair .takedown path {
+/* Out of sight until you hit or defeat someone. */
+#crosshair .mark path {
   fill: #ffd977;
   opacity: 0;
 }
 
-#crosshair.hit svg {
-  transform: scale(1.35);
-}
-
-#crosshair.hit .ring {
-  stroke: var(--hot);
+#crosshair .kill path {
+  fill: #ff2b3c;
 }
 
 /* Auto fire has someone in the crosshair. */

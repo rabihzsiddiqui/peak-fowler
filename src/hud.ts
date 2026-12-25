@@ -1,6 +1,6 @@
 import { element, $ } from './dom';
 import { LifeBar } from './lifeBar';
-import { Reticle } from './reticle';
+import { Reticle, type Mark } from './reticle';
 import type { HunterId } from './sim/arsenal';
 import { MAX_HEALTH, ranking, type Game } from './sim/game';
 import { SpellWheel } from './spellWheel';
@@ -25,22 +25,22 @@ export class Hud {
   private spells!: SpellWheel;
   private buttons!: TouchButtons;
   private hunter?: HunterId;
-  private hitFlash = 0;
   private hurtFlash = 0;
   private attacker = 0;
   private slowTimer = 0;
 
   handle(game: Game): void {
+    let mark: Mark | undefined;
     for (const e of game.events) {
       if (e.type === 'burn' && e.victim === 0) this.hurtFlash = Math.max(this.hurtFlash, 0.4);
       if (e.type !== 'hit' && e.type !== 'destroyed') continue;
-      if (e.by === 0 && e.victim !== 0) this.hitFlash = 0.1;
+      // One spell can hit several at once, and a kill among them counts for more.
+      if (e.by === 0 && e.victim !== 0 && mark !== 'kill') mark = e.type === 'hit' ? 'hit' : 'kill';
       if (e.victim === 0) {
         this.hurtFlash = 0.8;
         this.attacker = e.by;
       }
       if (e.type === 'destroyed' && e.victim !== undefined) {
-        if (e.by === 0 && e.victim !== 0) this.reticle.takedown(game.players[0]!.hunter);
         const [by, victim] = [game.players[e.by]!.name, game.players[e.victim]!.name];
         const own = e.victim === 0 ? 'You were caught in your own blast' : `${victim} was caught in their own blast`;
         const line = element('div', e.by === e.victim ? own : `${by} defeated ${victim}`);
@@ -50,14 +50,14 @@ export class Hud {
         setTimeout(() => line.remove(), 5000);
       }
     }
+    if (mark) this.reticle.mark(mark, game.players[0]!.hunter);
   }
 
   /** `onEnemy` is whether auto fire has someone in the crosshair. */
   update(game: Game, yaw: number, { focalLength, beast, within, passing, fps }: Sight, onEnemy: boolean, dt: number): void {
     const p = game.players[0]!;
-    this.hitFlash -= dt;
     this.hurtFlash -= dt;
-    this.reticle.update(p, game.mines, this.hitFlash > 0, focalLength, beast, onEnemy, dt);
+    this.reticle.update(p, game.mines, focalLength, beast, onEnemy, dt);
     this.life.update(Math.max(0, p.health) / MAX_HEALTH, beast, dt);
     $('health').classList.toggle('burning', !!p.burn);
     this.spells.update(p, beast > 0.5);
@@ -100,7 +100,7 @@ export class Hud {
       this.spells = new SpellWheel($('spells'), hunter);
       this.buttons = new TouchButtons($('touch'), hunter);
     }
-    this.hitFlash = this.hurtFlash = this.attacker = this.slowTimer = 0;
+    this.hurtFlash = this.attacker = this.slowTimer = 0;
     this.life.reset();
     $('feed').replaceChildren();
   }
