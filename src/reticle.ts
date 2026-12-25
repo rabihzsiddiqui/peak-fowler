@@ -172,19 +172,19 @@ const fadeAt = (out: number, size: number): Keyframe[] => {
   const transform = `translateY(${out}px) scale(${size})`;
   return [{ opacity: 1, transform }, { opacity: 1, transform, offset: 0.5 }, { opacity: 0, transform }];
 };
-/** Four blades spring out from around the ring: small and quick for a hit, large, red and sharper for a kill. Tusk's are blunt, like his lines. */
-const BLADES = [45, 135, 225, 315];
+/** Four blades spring out from around the ring: small and quick for a hit, large, red and sharper for a kill. Tusk's are blunt, like his lines. Every other one is mirrored, so that the left side matches the right. */
+const BLADES = ['rotate(45)', 'rotate(135)', 'rotate(225)', 'rotate(315)'].map((turn, i) => (i % 2 ? `${turn} scale(-1 1)` : turn));
 const MARKS = {
   hit: { out: 28, size: 1, duration: 320 },
   kill: { out: 42, size: 2.1, duration: 850 },
 };
 export type Mark = keyof typeof MARKS;
 const CHIP = 'M-4 0L4 0 3 13-3 13Z';
-/** The middle of the ring is up. Kestrel's kill is a barbed dagger with a needle at both ends. */
+/** The middle of the ring is up. Kestrel's kill is a talon: a scale of the toe, and the claw that hooks out of it. */
 const SHARDS: Record<HunterId, Record<Mark, string>> = {
   kestrel: {
     hit: 'M0 -3Q4.5 7 0 20Q-4.5 7 0 -3Z',
-    kill: 'M0 -10L1.9 5 4.8 2.4 2 11 0 26-2 11-4.8 2.4-1.9 5Z',
+    kill: 'M-4.6 2.2C-7.6 12-6.6 25 11 31C4.4 25 2.4 14 4.4 3.4C1.4.9-1.8.6-4.6 2.2ZM-5-1.4C-1.8-3 2-2.8 5-.6C5.4-4.4 3.6-8.4 0-11C-3.2-8.8-5-5-5-1.4Z',
   },
   tusk: { hit: CHIP, kill: CHIP },
 };
@@ -221,7 +221,7 @@ export class Reticle {
     this.charge = svg('path', 'charge', this.image);
     this.gems = svg('path', 'gems', this.image);
     this.dot = svg('circle', 'dot', this.image);
-    const blades = (kind: Mark) => BLADES.map((angle) => svg('path', '', svg('g', `mark ${kind}`, this.image, { transform: `rotate(${angle})` })));
+    const blades = (kind: Mark) => BLADES.map((transform) => svg('path', '', svg('g', `mark ${kind}`, this.image, { transform })));
     this.marks = { hit: blades('hit'), kill: blades('kill') };
   }
 
