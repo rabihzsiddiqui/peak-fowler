@@ -232,6 +232,84 @@ function echo(sound, amount, seconds, brightness = 0.55) {
   });
 }
 
+/** Moves smoothly through [place, value] points, evenly to the ear. Places go from 0 to 1 over the sound. */
+const path = (points) => (u) => {
+  let i = 1;
+  while (i < points.length - 1 && u > points[i][0]) i++;
+  const [from, a] = points[i - 1], [to, b] = points[i], k = Math.min(1, Math.max(0, (u - from) / (to - from)));
+  return a * (b / a) ** (k * k * (3 - 2 * k));
+};
+
+/** The notes that a big throat and muzzle ring at, for each way he holds his mouth: shut, and more and more open. `snarl` bares the teeth. */
+const MOUTH = {
+  shut: [220, 640, 1650, 2350, 3200],
+  oo: [310, 690, 1700, 2400, 3300],
+  oh: [430, 780, 1750, 2450, 3300],
+  ah: [610, 980, 1850, 2600, 3450],
+  snarl: [520, 1330, 2050, 2750, 3600],
+};
+const WIDTH = [80, 100, 150, 210, 280];
+
+/**
+ * Tusk's voice, made as a throat makes one: folds that snap shut `pitch` times a second, and a mouth that rings and changes
+ * shape as it opens. No two beats of the folds are alike, and every other one is weaker, which is what turns a voice
+ * into a growl. `rough` is how much of that there is, `breath` how much air escapes, and `force` how hard he
+ * pushes. A voice that is pushed gets sharper as well as louder.
+ */
+function beast(seconds, { pitch, mouth, shape, rough = 0.5, breath = 0.2, force = 1 }) {
+  const wander = flicker(seconds, 9), shake = flicker(seconds, 38), flutter = flicker(seconds, 27);
+  const size = between(0.96, 1.04), notes = WIDTH.map((_, k) => path(mouth.map(([at, how]) => [at, MOUTH[how][k] * size])));
+  const last = WIDTH.map(() => [0, 0]);
+  const edges = [[1500, 7 * force ** 2], [2400, 5]].map(([from, gain]) => ({ step: 1 - Math.exp((-2 * Math.PI * from) / RATE), gain, dull: 0 }));
+  let phase = 0, beat = 0, strength = 1, soft = 0, before = 0;
+  return drive(clear(make(seconds, (t, u) => {
+    phase += (pitch(u) * (0.94 + 0.12 * wander(t)) * (1 + 0.22 * rough * (shake(t) - 0.5))) / RATE;
+    if (phase >= 1) {
+      phase -= 1;
+      beat++;
+      strength = (beat % 2 ? 1 : 1 - 0.65 * rough) * between(1 - 0.45 * rough, 1);
+    }
+    // The folds let air through more and more, then snap shut.
+    const open = phase / 0.62, pulse = open < 1 ? 2 * open - 3 * open * open : 0;
+    soft += 0.8 * (pulse * strength - soft);
+    const noise = random() * 2 - 1, hiss = noise - 0.6 * before;
+    before = noise;
+    let sound = (soft + hiss * breath * (open < 1 ? 1 : 0.35)) * (1 - 0.5 * rough * flutter(t)) * shape(t);
+    for (let k = 0; k < WIDTH.length; k++) {
+      const narrow = Math.exp((-Math.PI * WIDTH[k]) / RATE), c = -narrow * narrow, b = 2 * narrow * Math.cos((2 * Math.PI * notes[k](u)) / RATE);
+      const out = (1 - b - c) * sound + b * last[k][0] + c * last[k][1];
+      last[k] = [out, last[k][0]];
+      sound = out;
+    }
+    for (const edge of edges) {
+      edge.dull += edge.step * (sound - edge.dull);
+      sound = edge.dull + (sound - edge.dull) * edge.gain;
+    }
+    // Air torn by the growl itself, which is most of what tells a roar from a hum.
+    return sound + noise * Math.max(0, pulse) * strength * shape(t) * rough * force * 4;
+  })), force);
+}
+
+/** Air driven through his snout, which flutters. */
+function snort(seconds, from, to, shape) {
+  const rough = flicker(seconds, 75);
+  return air(seconds, 'band', slide(from, to), 1.8, (t) => shape(t) * (0.15 + rough(t)));
+}
+
+/** Comes in over `attack` seconds, holds until `until`, and then dies away over the rest of `seconds`. */
+const hold = (attack, until, seconds) => (t) => Math.min(1, t / attack) ** 1.5 * (t < until ? 1 : Math.cos((Math.min(1, (t - until) / (seconds - until)) * Math.PI) / 2) ** 1.6);
+
+/** The loudest fifth of a second. Voices are measured by it, as in `cut-voice.mjs`, because their lines differ in length. */
+function loudest(sound) {
+  const size = Math.min(sound.length, 0.2 * RATE);
+  let energy = 0, most = 0, end = size;
+  for (let i = 0; i < sound.length; i++) {
+    energy += sound[i] ** 2 - (i >= size ? sound[i - size] ** 2 : 0);
+    if (energy > most) [most, end] = [energy, i + 1];
+  }
+  return sound.slice(Math.max(0, end - size), end);
+}
+
 /** Loudness as an ear hears it (A-weighted), over the whole sound. */
 function loudness(sound) {
   const size = 2 ** Math.ceil(Math.log2(sound.length)), re = new Float64Array(size), im = new Float64Array(size);
@@ -261,11 +339,12 @@ function loudness(sound) {
 }
 
 function save(name, sound, target) {
-  const repeats = name.endsWith('-charge');
+  const repeats = name.endsWith('-charge'), voice = name.startsWith('voice-');
+  const measured = (s) => loudness(voice ? loudest(s) : s);
   // Round off the highest peaks rather than cutting them, then bring the loudness back.
   let gain = 0;
   for (let round = 0; round < 12; round++) {
-    gain = 10 ** ((target - loudness(sound)) / 20) / GAME_GAIN;
+    gain = 10 ** ((target - measured(sound)) / 20) / GAME_GAIN;
     const top = gain * sound.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
     if (top < 0.98) break;
     sound = sound.map((v) => Math.tanh(v * gain * 0.9));
@@ -476,6 +555,60 @@ const SOUNDS = [
       [air(1.2, 'band', slide(5200, 2600), 1.2, (t) => swell(0.14, 1.4)(t) * whirl(t + 0.03)), 1],
       // The ring of the gold Bolt's recording, higher and softer, because it is the same hunter's magic.
       [grain(0.25, 1.4, 1.22 * root, swell(0.03, 1.8)), 2.2]), 0.7, 1.6, 0.6);
+  }],
+
+  // Tusk's voice, line by line as in `src/voice.ts`. Each one is as loud as Kestrel's.
+  // A huff through the snout as he heaves himself off the ground.
+  ['voice-tusk-jump', 3, -49, () => mix(0.26,
+    [snort(0.24, between(900, 1100), 420, swell(0.03, 0.22)), 1],
+    [beast(0.2, { pitch: path([[0, 88], [1, 66]]), mouth: [[0, 'shut'], [1, 'shut']], shape: hold(0.03, 0.06, 0.2), breath: 0.5 }), 0.35])],
+  ['voice-tusk-leap', 4, -41, () => {
+    const p = between(0.92, 1.1);
+    return beast(0.24, { pitch: path([[0, 95 * p], [0.35, 135 * p], [1, 84 * p]]), mouth: [[0, 'shut'], [0.35, 'oh'], [1, 'oo']], shape: hold(0.02, 0.1, 0.24), rough: 0.4, breath: 0.25, force: 0.8 });
+  }],
+  // Turning into the boar: a snarl that sinks into a snort.
+  ['voice-tusk-change', 3, -44, () => {
+    const p = between(0.92, 1.08);
+    return mix(0.68,
+      [beast(0.5, { pitch: path([[0, 82 * p], [0.4, 118 * p], [1, 62 * p]]), mouth: [[0, 'oo'], [0.4, 'snarl'], [1, 'shut']], shape: hold(0.05, 0.25, 0.5), rough: 0.85, breath: 0.3 }), 1],
+      [snort(0.26, 850, 380, swell(0.03, 0.23)), 0.55, 0.42]);
+  }],
+  // And back: a breath let out, and a low hum of effort.
+  ['voice-tusk-return', 3, -45, () => {
+    const p = between(0.92, 1.08);
+    return mix(0.5,
+      [snort(0.2, 700, 420, swell(0.02, 0.18)), 0.5],
+      [beast(0.4, { pitch: path([[0, 74 * p], [0.3, 92 * p], [1, 64 * p]]), mouth: [[0, 'shut'], [0.4, 'oh'], [1, 'shut']], shape: hold(0.05, 0.16, 0.4), rough: 0.5, breath: 0.3, force: 0.8 }), 1, 0.08]);
+  }],
+  // A growl behind his teeth that builds while he holds the fire.
+  ['voice-tusk-strain', 2, -41.5, () => {
+    const p = between(0.95, 1.08);
+    return beast(0.85, { pitch: path([[0, 58 * p], [0.85, 88 * p], [1, 84 * p]]), mouth: [[0, 'shut'], [0.6, 'oo'], [1, 'snarl']], shape: (t) => hold(0.08, 0.75, 0.85)(t) * (0.55 + 0.45 * Math.min(1, t / 0.7)), rough: 0.9, breath: 0.2 });
+  }],
+  // A bark for a charged shot, and a full roar for one at its strongest.
+  ['voice-tusk-cast', 4, -38.5, () => {
+    const p = between(0.93, 1.1);
+    return beast(0.42, { pitch: path([[0, 105 * p], [0.25, 158 * p], [1, 88 * p]]), mouth: [[0, 'oh'], [0.2, 'ah'], [1, 'oh']], shape: hold(0.012, 0.18, 0.42), rough: 0.6, breath: 0.25, force: 1.3 });
+  }],
+  ['voice-tusk-overcast', 4, -37, () => {
+    const p = between(0.93, 1.08);
+    return beast(0.95, { pitch: path([[0, 100 * p], [0.15, 165 * p], [0.55, 142 * p], [1, 70 * p]]), mouth: [[0, 'oh'], [0.12, 'ah'], [0.6, 'snarl'], [1, 'oo']], shape: hold(0.015, 0.55, 0.95), rough: 0.85, breath: 0.35, force: 1.5 });
+  }],
+  ['voice-tusk-light', 5, -39, () => {
+    const p = between(0.9, 1.14), how = ['oh', 'ah', 'snarl'][Math.floor(random() * 3)];
+    return beast(between(0.24, 0.34), { pitch: path([[0, 128 * p], [0.2, 140 * p], [1, 78 * p]]), mouth: [[0, how], [0.45, 'oh'], [1, 'shut']], shape: hold(0.008, 0.09, 0.24), rough: 0.55, breath: 0.25 });
+  }],
+  // Pain with a squeal of the boar at the front of it.
+  ['voice-tusk-heavy', 4, -36.5, () => {
+    const p = between(0.92, 1.1);
+    return mix(0.6,
+      [beast(0.58, { pitch: path([[0, 150 * p], [0.15, 190 * p], [0.5, 128 * p], [1, 68 * p]]), mouth: [[0, 'snarl'], [0.3, 'ah'], [1, 'oo']], shape: hold(0.008, 0.25, 0.58), rough: 0.75, breath: 0.35, force: 1.3 }), 1],
+      [beast(0.2, { pitch: path([[0, 420 * p], [0.3, 560 * p], [1, 300 * p]]), mouth: [[0, 'snarl'], [1, 'ah']], shape: hold(0.01, 0.06, 0.2), rough: 0.8, breath: 0.3 }), 0.22]);
+  }],
+  // A bellow that breaks, sinks and rattles out.
+  ['voice-tusk-death', 2, -34.5, () => {
+    const p = between(0.94, 1.06);
+    return beast(1.35, { pitch: path([[0, 135 * p], [0.12, 188 * p], [0.45, 132 * p], [0.8, 62 * p], [1, 34 * p]]), mouth: [[0, 'oh'], [0.1, 'ah'], [0.45, 'snarl'], [0.8, 'oh'], [1, 'shut']], shape: hold(0.01, 0.6, 1.35), rough: 0.9, breath: 0.4, force: 1.5 });
   }],
 ];
 
