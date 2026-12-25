@@ -1,0 +1,141 @@
+# Version history
+
+Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10.91 were numbered afterwards from the project's history, counting from the first playable version.
+
+## 10
+
+- **10.91** (2026-12-24) The version number in the menu
+- **10.90** (2026-12-24) Kestrel's skirt and cape move as real cloth
+- **10.83** (2026-12-24) Low steps when backing away
+- **10.82** (2026-12-24) Longer, slower strides sideways and back
+- **10.81** (2026-12-24) The legs carry Kestrel's second jump
+- **10.80** (2026-12-24) A move for the second jump
+- **10.70** (2026-12-24) A cast of its own for the gold Bolt, every shot seen from outside, and a running leap
+- **10.61** (2026-12-24) Smooth cheeks, with the nose set into them
+- **10.60** (2026-12-24) Charged and gold Bolts are thrown with force
+- **10.50** (2026-12-24) Kestrel's eyes and make-up match the head sheet
+- **10.40** (2026-12-24) Running with real steps, and strafing
+- **10.32** (2026-12-24) A rounder forehead and cheekbones, and a fringe that lies on her head
+- **10.31** (2026-12-24) Her eyes sit in sockets, and her chin is longer
+- **10.30** (2026-12-24) Kestrel's nose, chin and jaw follow the head sheet
+- **10.21** (2026-12-24) The chest and hips turn the right way on the run
+- **10.20** (2026-12-24) Hunters hold their spell's gesture while standing, and swing the free arm on the run
+- **10.13** (2026-12-24) Tusk's full charge and blast are one blow each
+- **10.12** (2026-12-24) The gold Bolt lands as one blow
+- **10.11** (2026-12-24) A full, heavy landing for charged Bolts
+- **10.10** (2026-12-24) A powerful charge sound for Tusk
+- **10.01** (2026-12-24) No more lines across floors and walls
+- **10.00** (2026-12-24) New pickup stands, jump pads, fires and banners for both arenas
+
+## 9
+
+- **9.82** (2026-12-24) A new Bolt icon, and head icons for changing back
+- **9.81** (2026-12-24) Crosshairs scale with the screen
+- **9.80** (2026-12-24) A spell switch button, and charges are kept over a pickup
+- **9.70** (2026-12-24) Phone controls redesigned
+- **9.60** (2026-12-24) Auto fire for phones
+- **9.52** (2026-12-24) The bird flies up slopes
+- **9.51** (2026-12-24) Her jumps show as one plain fill
+- **9.50** (2026-12-24) The bird keeps flying and her jumps are counted, and first person has a soft frame
+- **9.41** (2026-12-24) The view flies back into the hunter's eyes
+- **9.40** (2026-12-24) Quick Bolts thrown with a flick, with a new sound
+- **9.30** (2026-12-24) A crosshair, health bar and camera move for each animal
+- **9.20** (2026-12-24) A real blast for Ember, and beating wings for the bird
+- **9.13** (2026-12-23) A steady hand through quick Bolts, with a star of light for each
+- **9.12** (2026-12-23) A softer quick Bolt, with fingers that open in a wave
+- **9.11** (2026-12-23) The arm pulls straight back on a quick Bolt
+- **9.10** (2026-12-23) Half the loading time, sharper skies and hand recoil
+- **9.00** (2026-12-23) The Mews remade at sunset, with warm stone and sunbeams
+
+## 8
+
+- **8.10** (2026-12-23) Moonlit sky, ground fog and graphics settings
+- **8.00** (2026-12-23) A ruined castle surrounds the arenas
+
+## 7
+
+- **7.90** (2026-12-23) Hawk and Ivory, the alternate looks
+- **7.82** (2026-12-23) First-person hands balanced in size
+- **7.81** (2026-12-23) The hand bends at the heel of the palm
+- **7.80** (2026-12-23) The charge pushes Kestrel's hand back, and health is a potion
+- **7.70** (2026-12-23) Enter and Optimize on the loading screen
+- **7.62** (2026-12-23) A flick of the wrist for Ember, and sparks for the next flame
+- **7.61** (2026-12-23) The hand stays steady at full charge
+- **7.60** (2026-12-23) Ember is really thrown, the run is fixed, and Ray shows when it is ready
+- **7.50** (2026-12-23) A proper effect when someone is defeated
+- **7.40** (2026-12-23) A loading screen
+- **7.32** (2026-12-23) The gold Bolt bends slightly towards a near target
+- **7.31** (2026-12-23) Ember's fires fade smoothly
+- **7.30** (2026-12-23) A magical burst for the bird's seeds, and a yellow Ray
+- **7.21** (2026-12-23) Music as MP3
+- **7.20** (2026-12-23) Hunters grow into their animals part by part
+- **7.10** (2026-12-22) Kestrel's cape turns into wings feather by feather
+- **7.00** (2026-12-22) The Castle remade in realistic stone, wood and iron
+
+## 6
+
+- **6.80** (2026-12-22) Bots aim like people
+- **6.70** (2026-12-22) Tusk's charge is plain to see, and touch has a slight aim assist
+- **6.63** (2026-12-22) Kestrel's finger poses for the full and the gold charge swapped
+- **6.62** (2026-12-22) More impact for Bolt
+- **6.61** (2026-12-22) New Bolt and hit sounds, and a charge build-up
+- **6.60** (2026-12-22) Fighting stances, a stronger run and casting moves
+- **6.52** (2026-12-22) Tusk's shoulder stone sits on his shoulders
+- **6.51** (2026-12-22) The touch stick stays where the thumb landed
+- **6.50** (2026-12-22) Layered spell, hit and movement sounds instead of beeps
+- **6.41** (2026-12-22) Menu music
+- **6.40** (2026-12-22) Match music, and volume settings
+- **6.34** (2026-12-22) Enemy Kestrels' hair and birds take their player colour
+- **6.33** (2026-12-22) Hair on Tusk's hand, shorter claws and a curled thumb
+- **6.32** (2026-12-22) A smooth line from Tusk's wrist into his thumb
+- **6.31** (2026-12-22) The recorded sounds match the level of the others
+- **6.30** (2026-12-22) A HUD of his own for Tusk
+- **6.20** (2026-12-22) Enemy Kestrels use her real model, and Rabih's four recorded sounds
+- **6.11** (2026-12-22) Tusk's hand is narrower, with the thumb further in
+- **6.10** (2026-12-22) A broad hand of his own for Tusk
+- **6.02** (2026-12-22) Tusk's own claw gestures for Bolt
+- **6.01** (2026-12-22) Tusk spreads his fingers for Bolt, and Kestrel's hand strains on a gold charge
+- **6.00** (2026-12-22) A second arena, the Mews, and a special charge for each hunter's own spell
+
+## 5
+
+- **5.64** (2026-12-22) A natural wrist for Bolt
+- **5.63** (2026-12-22) Bolt's hand follows the second reference photo
+- **5.62** (2026-12-22) Bolt's thumb sits further out
+- **5.61** (2026-12-22) Bolt's resting hand follows the reference photo
+- **5.60** (2026-12-22) Dark fantasy HUD and menu, with the spell triangle and the curved health bar
+- **5.50** (2026-12-22) Three jumps for the bird, a dive on the way out, and a faster Bolt
+- **5.41** (2026-12-22) Kestrel leaps into the bird with open arms
+- **5.40** (2026-12-22) A larger bird, and morphs that tumble the way you move
+- **5.30** (2026-12-22) The bird runs on foot in tight spaces, and Tusk has thicker wrists
+- **5.20** (2026-12-22) Her bird rebuilt feather by feather
+- **5.11** (2026-12-22) Clearer shapes in her head and hair
+- **5.10** (2026-12-22) Kestrel's hair and face reshaped from the head sheet
+- **5.01** (2026-12-22) Tusk's first-person hand no longer blocks the view
+- **5.00** (2026-12-22) Tusk and his boar in their real design
+
+## 4
+
+- **4.10** (2026-12-22) A stylised head, and morphs between hunter and animal
+- **4.02** (2026-12-22) Smoother hair
+- **4.01** (2026-12-22) Her face is closer to the head sheet
+- **4.00** (2026-12-22) Kestrel rebuilt on a real body, to the proportions of her reference sheet
+
+## 3
+
+- **3.41** (2026-12-22) Gold chains on the hand, and a more relaxed Bolt gesture
+- **3.40** (2026-12-22) Bolt is cast from the palm, and its crosshair grows with the charge
+- **3.30** (2026-12-22) Hair built from layered locks
+- **3.20** (2026-12-22) A crosshair for each spell, and new gestures for Bolt and Ray
+- **3.11** (2026-12-22) Her cape drapes off both shoulders
+- **3.10** (2026-12-22) A realistic first-person hand, and a reshaped head for Kestrel
+- **3.01** (2026-12-22) The camera no longer ends up inside the animal
+- **3.00** (2026-12-22) Dark fantasy: Kestrel as the blue-haired mage, with her bird, and a moonlit castle
+
+## 2
+
+- **2.00** (2026-12-22) Fantasy style: a casting arm with a gesture for each spell, an arena, and matches against bots
+
+## 1
+
+- **1.00** (2026-12-22) First playable version: three weapons, two hunters and their animal forms
