@@ -45,7 +45,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/touchButtons.ts` draws the phone controls, a set for each hunter. Every button has its own shape, and the large one shows the spell in hand, its charge, and what casting does as an animal.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/version.ts` has the version number that the menu shows, and the rule for raising it with every update. `CHANGELOG.md` lists every version since the first.
-- `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, and the rest built by `tools/bake-sounds.mjs`.
+- `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, Kestrel's voice, and the rest built by `tools/bake-sounds.mjs`. `src/voice.ts` decides when she speaks.
 - `src/loading.ts` runs the loading screen. `index.html` has its markup and a small script that shows the download, which works before the game's code has arrived. The game waits there for a click on Enter, because browsers only allow music after one. The optional Optimize button has `rehearse` in `src/render/view.ts` draw everything once, so nothing is left to load in the middle of a match. Players who chose it before get it when they press Play. Tips change every six seconds or on a click. Sounds and music are files of their own that download in the background, so they never hold up the way in.
 - `src/settings.ts` has the graphics presets. Phones start on Medium and everything else on High.
 - `src/music.ts` loops the menu and match music. The files in `src/assets/music` end with their own opening mixed under the last notes, so the repeat is seamless.
@@ -70,6 +70,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers. `skyline.ts` builds the ruined castle beyond the walls in code, as four meshes with two small pictures, so it adds almost nothing to the download. `sky.ts` sets the time of day in each arena, night for the castle and sunset for the Mews: a photographed sky, which also lights the reflections, and the light that goes with it. `mist.ts` has the haze and the fog on the ground.
 - `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
 - `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness. Name some, as in `node tools/bake-sounds.mjs bolt`, to build only those.
+- `tools/cut-voice.mjs` cuts Kestrel's voice out of longer recordings, which are not in the repository, and evens out how loud the takes are.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
 - `tools/bake-bird.mjs` builds her bird, feather by feather. It needs no source files.
 - `tools/bake-tusk.mjs` builds Tusk from the same source files. `clay.mjs` is the sculpting kit, `sculpt-boar.mjs` the boar, `tusk-parts.mjs` their fur, horn and metal, and `mesh.mjs` what all the body tools share.
@@ -77,6 +78,8 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 ## Credits
 
 The music is by Rabih, and so are the sounds of a charged Ember, Kestrel's second Bolt charge, its release and a takedown.
+
+Kestrel's voice was made by Rabih with [ElevenLabs](https://elevenlabs.io) text to speech. The `voice-` files are part of this game. ElevenLabs' terms apply to them, which among other things rule out training AI on them.
 
 The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own.
 

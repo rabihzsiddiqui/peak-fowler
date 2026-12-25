@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEvent, Player } from '../src/sim/game';
+import { lineFor, Voice } from '../src/voice';
+
+const pos = { x: 0, y: 0, z: 0 };
+const players = [
+  { id: 0, hunter: 'kestrel', inForm: false },
+  { id: 1, hunter: 'tusk', inForm: false },
+  { id: 2, hunter: 'kestrel', inForm: true },
+] as Player[];
+const said = (e: GameEvent) => lineFor(e, players)?.line;
+
+describe('what Kestrel says', () => {
+  it('shouts on charged shots only', () => {
+    const fire = (charge: number, over = false, by = 0): GameEvent => ({ type: 'fire', by, spell: 'bolt', charge, over });
+    expect([fire(0), fire(0.3), fire(1), fire(1, true), fire(1, false, 1)].map(said)).toEqual([undefined, undefined, 'cast', 'overcast', undefined]);
+  });
+
+  it('tells light hits from heavy ones, and speaks for whoever was hit', () => {
+    const hit = (damage: number, victim?: number): GameEvent => ({ type: 'hit', by: 1, pos, victim, damage });
+    expect([hit(10, 0), hit(48, 0), hit(48, 1), hit(48)].map(said)).toEqual(['light', 'heavy', undefined, undefined]);
+  });
+
+  it('is silent as a bird until she is defeated', () => {
+    expect(said({ type: 'hit', by: 0, pos, victim: 2, damage: 48 })).toBeUndefined();
+    expect(said({ type: 'destroyed', by: 0, pos, victim: 2 })).toBe('death');
+  });
+});
+
+describe('her voice', () => {
+  it('says one thing at a time, and lets pain cut in', () => {
+    const voice = new Voice();
+    voice.speak('overcast', 10, 1);
+    expect(voice.wants('leap', 10.2)).toBe(false);
+    expect(voice.wants('light', 10.2)).toBe(true);
+    expect(voice.wants('leap', 11)).toBe(true);
+  });
+
+  it('does not groan at every hit of a rapid burst', () => {
+    const voice = new Voice();
+    let groans = 0;
+    for (let t = 0; t < 2.4; t += 0.11) {
+      if (!voice.wants('light', t)) continue;
+      voice.speak('light', t, 0.3);
+      groans++;
+    }
+    expect(groans).toBe(2);
+  });
+});
