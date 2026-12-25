@@ -1,12 +1,13 @@
 import type { GameEvent, Player } from './sim/game';
 
 /*
- * When Kestrel speaks, and what. The lines are the `voice-` files in src/assets/sounds. Tusk has none yet.
+ * When the hunters use their voice, and what for. The lines are the `voice-` files in src/assets/sounds: Kestrel's are
+ * recordings, and Tusk's grunts, growls and roars, `voice-tusk-`, are made by tools/bake-sounds.mjs.
  * Quick shots and burning stay silent: a voice on everything that happens many times a second soon grates.
  */
 
-/** `jump` is a breath, `leap` a jump in the air, `change` turning into the bird, `return` turning back, `strain` holding a charge,
- * `cast` a charged shot and `overcast` a gold one. */
+/** `jump` is a breath, `leap` a jump in the air, `change` turning into the animal, `return` turning back, `strain` holding a charge,
+ * `cast` a charged shot and `overcast` one at its strongest, which is gold for Kestrel. */
 export type Line = 'jump' | 'leap' | 'change' | 'return' | 'strain' | 'cast' | 'overcast' | 'light' | 'heavy' | 'death';
 
 /** A hit that takes this much health hurts badly: a charged Bolt, Ray, a direct Ember, the bird's seed or a boar. */
@@ -15,8 +16,8 @@ const HEAVY_HIT = 30;
 const HEAVY_CHARGE = 0.5;
 
 /**
- * Now and then she can be heard straining as she charges: from this much charge, in this share of charges. It ends about when
- * the shot turns gold.
+ * Now and then they can be heard straining as they charge: from this much charge, in this share of charges. It ends about
+ * when the shot is at its strongest.
  */
 export const STRAIN = { from: 0.45, chance: 0.4 };
 
@@ -38,14 +39,18 @@ const LINES: Record<Line, { rank: number; gap: number }> = {
 export function lineFor(e: GameEvent, players: Player[]): { by: Player; line: Line } | undefined {
   const said = (id: number | undefined, line: Line) => {
     const by = id === undefined ? undefined : players[id];
-    // The bird has no human voice. Kestrel is still heard on her way into it, and when she is defeated.
-    return by?.hunter === 'kestrel' && (!by.inForm || line === 'change' || line === 'death') ? { by, line } : undefined;
+    if (!by) return undefined;
+    // The bird has no human voice. Kestrel is still heard on her way into it, and when she is defeated. Tusk is as much a beast as his boar.
+    return by.hunter === 'tusk' || !by.inForm || line === 'change' || line === 'death' ? { by, line } : undefined;
   };
   switch (e.type) {
     // Only your own jumps can be heard, as with the sound of the jump itself.
     case 'jump': return e.by === 0 ? said(e.by, e.air ? 'leap' : 'jump') : undefined;
     case 'form': return said(e.by, players[e.by]!.inForm ? 'change' : 'return');
-    case 'fire': return e.over ? said(e.by, 'overcast') : e.charge >= HEAVY_CHARGE ? said(e.by, 'cast') : undefined;
+    case 'fire':
+      if (e.charge < HEAVY_CHARGE) return undefined;
+      // Tusk's Ember has nothing beyond a full charge.
+      return said(e.by, e.over || (e.spell === 'ember' && e.charge >= 1) ? 'overcast' : 'cast');
     case 'hit': return said(e.victim, e.damage >= HEAVY_HIT ? 'heavy' : 'light');
     case 'destroyed': return said(e.victim, 'death');
     default: return undefined;
@@ -64,7 +69,7 @@ export class Voice {
     return now - (this.last.get(line) ?? -Infinity) >= gap && (now >= this.until || rank > LINES[this.line].rank);
   }
 
-  /** Whether she is straining at the moment. */
+  /** Whether they are straining at the moment. */
   straining(now: number): boolean {
     return this.line === 'strain' && now < this.until;
   }

@@ -7,22 +7,29 @@ const players = [
   { id: 0, hunter: 'kestrel', inForm: false },
   { id: 1, hunter: 'tusk', inForm: false },
   { id: 2, hunter: 'kestrel', inForm: true },
+  { id: 3, hunter: 'tusk', inForm: true },
 ] as Player[];
 const said = (e: GameEvent) => lineFor(e, players)?.line;
 
-describe('what Kestrel says', () => {
+describe('what the hunters say', () => {
   it('shouts on charged shots only', () => {
     const fire = (charge: number, over = false, by = 0): GameEvent => ({ type: 'fire', by, spell: 'bolt', charge, over });
-    expect([fire(0), fire(0.3), fire(1), fire(1, true), fire(1, false, 1)].map(said)).toEqual([undefined, undefined, 'cast', 'overcast', undefined]);
+    expect([fire(0), fire(0.3), fire(1), fire(1, true), fire(1, false, 1)].map(said)).toEqual([undefined, undefined, 'cast', 'overcast', 'cast']);
   });
 
   it('tells light hits from heavy ones, and speaks for whoever was hit', () => {
     const hit = (damage: number, victim?: number): GameEvent => ({ type: 'hit', by: 1, pos, victim, damage });
-    expect([hit(10, 0), hit(48, 0), hit(48, 1), hit(48)].map(said)).toEqual(['light', 'heavy', undefined, undefined]);
+    expect([hit(10, 0), hit(48, 0), hit(48, 1), hit(48)].map(said)).toEqual(['light', 'heavy', 'heavy', undefined]);
   });
 
   it('has a sound for each way of changing', () => {
-    expect([0, 1, 2].map((by) => said({ type: 'form', by }))).toEqual(['return', undefined, 'change']);
+    expect([0, 1, 2, 3].map((by) => said({ type: 'form', by }))).toEqual(['return', 'return', 'change', 'change']);
+  });
+
+  it('roars for Tusk\'s Ember at full charge, and grunts as a boar too', () => {
+    const fire = (charge: number): GameEvent => ({ type: 'fire', by: 1, spell: 'ember', charge, over: false });
+    expect([fire(0), fire(0.7), fire(1)].map(said)).toEqual([undefined, 'cast', 'overcast']);
+    expect(said({ type: 'hit', by: 0, pos, victim: 3, damage: 10 })).toBe('light');
   });
 
   it('is silent as a bird until she is defeated', () => {

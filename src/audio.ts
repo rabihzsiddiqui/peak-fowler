@@ -19,8 +19,8 @@ const BUILDUPS = {
   bolt: { name: 'bolt-charge', rise: BOLT.chargeTime, hold: 1 },
   ember: { name: 'ember-charge', rise: EMBER.chargeTime, hold: 2 },
 };
-/** Hawk is as good as Kestrel's twin, so a slightly deeper voice tells them apart. */
-const HAWK = 0.93;
+/** Hawk and Ivory are as good as twins of Kestrel and Tusk, so a slightly deeper voice tells them apart. */
+const TWIN = 0.93;
 /** Gain at full volume. */
 const LOUDEST = 0.25;
 
@@ -201,7 +201,7 @@ export class Sound {
     const held = chargeable(p) && p.charge > 0 && p.health > 0;
     // Whatever ends a charge cuts its ready signal short.
     if (!held) this.fade(this.signals, p.id, 0.02);
-    if (p.hunter === 'kestrel') this.strain(p, held, loudness);
+    this.strain(p, held, loudness);
     const playing = this.charges.get(p.id);
     if (!held || p.charge <= GATHERING || p.over >= 1) return this.fade(this.charges, p.id, 0.015);
     if (playing) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, 0.05);
@@ -222,7 +222,7 @@ export class Sound {
 
   /** Has a player say something, unless they are busy saying something that matters more, or said it a moment ago. */
   private say(p: Player, line: Line, loudness: number): void {
-    const takes = this.takes.get(`voice-${line}`);
+    const name = p.hunter === 'tusk' ? `voice-tusk-${line}` : `voice-${line}`, takes = this.takes.get(name);
     if (loudness < 0.02 || !takes) return;
     let voice = this.voices.get(p.id);
     if (!voice) this.voices.set(p.id, (voice = new Voice()));
@@ -230,8 +230,8 @@ export class Sound {
     if (!voice.wants(line, now)) return;
     this.fade(this.words, p.id, 0.015);
     this.loudness = loudness;
-    const said = this.play(`voice-${line}`, p.alternate ? HAWK : 1, line === 'overcast' ? this.finish.get(p.id) : undefined)!;
-    if (line === 'strain') {
+    const said = this.play(name, p.alternate ? TWIN : 1, line === 'overcast' ? this.finish.get(p.id) : undefined)!;
+    if (line === 'strain' && p.hunter === 'kestrel') {
       const [file] = [...this.files].find(([, sound]) => sound === said.source.buffer)!;
       const shout = this.files.get(file.replace('strain', 'overcast'));
       if (shout) this.finish.set(p.id, shout);
@@ -240,7 +240,7 @@ export class Sound {
     this.keep(this.words, p.id, said);
   }
 
-  /** Now and then has Kestrel strain as she charges. A gold shot then gets the shout from the same recording. */
+  /** Now and then has a hunter strain as they charge. Kestrel's gold shot then gets the shout from the same recording. */
   private strain(p: Player, held: boolean, loudness: number): void {
     if (!held) {
       this.strained.delete(p.id);

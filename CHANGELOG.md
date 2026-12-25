@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 10
 
+- **10.99** (2026-12-24) Tusk has a voice: grunts, growls and roars
 - **10.98** (2026-12-24) Kestrel's charge up is quieter than her release, and long shouts start on time
 - **10.97** (2026-12-24) Hunters come back made of golden light, which burns away as their protection ends, in place of the blue bubble
 - **10.96** (2026-12-24) A louder voice as Kestrel charges
