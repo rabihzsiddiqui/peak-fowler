@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HunterId } from '../sim/arsenal';
 import type { Space } from '../sim/collision';
+import { WARD, WARD_PARS, wardOf, wardUniforms } from './ward';
 
 // The move between a hunter and their animal. The rules switch at once, so the controls answer straight away.
 // What is drawn takes a moment longer: the hunter leads into the animal's shape, the two swap inside a flash
@@ -195,6 +196,7 @@ export class Shine {
   private melt = { value: 0 };
   /** Where a final blow landed, as seen from the camera. The last number is 1 while there is one. */
   private wound = { value: new THREE.Vector4() };
+  private ward = wardUniforms();
 
   constructor(private group: THREE.Object3D, color: number) {
     this.color = new THREE.Color(color);
@@ -212,6 +214,7 @@ export class Shine {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey();
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
+      Object.assign(shader.uniforms, this.ward);
       shader.uniforms.uMelt = this.melt;
       shader.uniforms.uWound = this.wound;
       shader.uniforms.uMeltColor = { value: this.color };
@@ -226,7 +229,7 @@ export class Shine {
             vMelt += float(gl_InstanceID) * vec3(0.37, 0.61, 0.23);
           #endif`,
         );
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}`).replace(
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}`).replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (uMelt > 0.0) {
@@ -236,7 +239,8 @@ export class Shine {
           if (uWound.w > 0.0) left = patches * 0.3 + min(2.0, distance(vMeltSeen, uWound.xyz)) * 0.5 - uMelt * 1.31;
           if (left < 0.0) discard;
           totalEmissiveRadiance += uMeltColor * (1.6 + uWound.w) * (1.0 - smoothstep(0.0, 0.09 + uWound.w * 0.07, left));
-        }`,
+        }
+        ${WARD}`,
       );
     };
     material.customProgramCacheKey = () => `${key} melt`;
@@ -250,6 +254,21 @@ export class Shine {
       object.castShadow = false;
       this.shadows!.push(object);
     });
+  }
+
+  /**
+   * Turns it into light for the `left` seconds in which it can't be hurt. The light burns away from the point `from`
+   * to `to`, both as seen from the camera.
+   */
+  guard(left: number, time: number, from: THREE.Vector3, to: THREE.Vector3): void {
+    const { uWardLight, uWardFront, uWardWay, uWardTime } = this.ward, { light, front } = wardOf(left);
+    uWardLight.value = light;
+    if (!light) return;
+    uWardFront.value = front;
+    uWardTime.value = time;
+    const way = new THREE.Vector3().subVectors(to, from);
+    way.divideScalar(way.lengthSq());
+    uWardWay.value.set(way.x, way.y, way.z, -way.dot(from));
   }
 
   /** `gone` is how much has crumbled away, all over or outwards from `wound`, which is a place as seen from the camera. */
