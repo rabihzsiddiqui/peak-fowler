@@ -29,6 +29,7 @@ import { buildStands, type Stands } from './stands';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { Tusk } from './tusk';
+import { WARD_LIGHT, wardOf } from './ward';
 
 const VERTICAL_FOV = 68;
 const SHOT_POOL = 48;
@@ -65,6 +66,9 @@ const STARDUST: Spray = { color: 0xffffff, spread: 0.3, speed: 6.5, life: 1.2, s
 const ASH: Spray = { color: 0xffffff, spread: 0.34, speed: 0.8, life: 1.1, size: 0.12, weight: -2.6 };
 /** Light that a jump in the air leaves behind, falling away under the feet. */
 const KICKED: Spray = { color: 0xffffff, spread: 0.3, speed: 1.8, life: 0.5, size: 0.16, weight: 5 };
+/** Motes that rise from someone who can't be hurt yet, and what flies off as they give that up. */
+const WARDED: Spray = { color: WARD_LIGHT, spread: 0.36, speed: 0.4, life: 0.7, size: 0.1, weight: -2.4 };
+const SHED: Spray = { color: WARD_LIGHT, spread: 0.35, speed: 3.4, life: 0.4, size: 0.13, weight: 0 };
 /** One big light that is gone in a moment. */
 const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5, weight: 0 };
 
@@ -80,7 +84,8 @@ const MIST: Record<Graphics['mist'], number> = { off: 0, light: 0.13, full: 0.26
 interface Avatar {
   hunter: Figure;
   form: Figure;
-  shield: THREE.Mesh;
+  /** Seconds left of the light that keeps them from harm, as it was in the last frame. */
+  shield: number;
   stride: number;
   /** Seconds since they threw Ember. */
   lobbed: number;
@@ -276,14 +281,11 @@ export class View {
     };
 
     this.avatars = game.players.map((p) => {
-      const shield = add(glow(new THREE.SphereGeometry(1.1, 24, 16)));
-      shield.material.color.set(0x7f9bff);
-      shield.material.opacity = 0.16;
       const skin = skinOf(p);
       const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(skin), new Boar(skin)] : [new Hero(skin.dye), new Bird(skin.dye)];
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
+      return { hunter, form, shield: 0, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(buildTarget(TARGET_RADIUS));
@@ -452,11 +454,11 @@ export class View {
         this.sparks.spray(1, e.pos, { ...FLASH, color: OVERCHARGED });
       }
       if (e.type === 'spawn') {
-        // Your own puff would fill the screen in first person.
+        // Your own flash would fill the screen in first person.
         const p = game.players[e.by]!, avatar = this.avatars[e.by]!;
         avatar.fall = undefined;
         avatar.change = newChange();
-        if (e.by !== 0 || this.outside) this.puff({ ...p.pos, y: p.pos.y + 0.7 }, 5, 0x7f8dff);
+        if (e.by !== 0 || this.outside) this.sparks.spray(1, { ...p.pos, y: p.pos.y + 0.9 }, { ...FLASH, color: WARD_LIGHT, size: 3.4 });
       }
     }
   }
@@ -625,8 +627,8 @@ export class View {
     this.camera.lookAt(pos.x, pos.y + height, pos.z);
     this.camera.updateMatrixWorld();
     this.outside = true;
-    for (const { hunter, form, shield } of this.avatars) hunter.group.visible = form.group.visible = shield.visible = false;
-    const still: Player = { ...you, pos, vel: vec(), health: MAX_HEALTH, inForm: false, grounded: true, charge: 0, over: 0, burn: null, spell: HUNTERS[you.hunter].spell };
+    for (const { hunter, form } of this.avatars) hunter.group.visible = form.group.visible = false;
+    const still: Player = { ...you, pos, vel: vec(), health: MAX_HEALTH, shield: 0, inForm: false, grounded: true, charge: 0, over: 0, burn: null, spell: HUNTERS[you.hunter].spell };
     this.updateAvatar(game, still, new THREE.Vector3().copy(pos), PORTRAIT_TURN, 0, dt);
   }
 
@@ -675,7 +677,7 @@ export class View {
 
   private updateAvatar(game: Game, p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const avatar = this.avatars[p.id]!;
-    const { hunter, form, shield, change } = avatar;
+    const { hunter, form, change } = avatar;
     const alive = p.health > 0, { fall } = avatar;
     if (fall) this.scatterFall(p, fall, dt);
     // The body stays as it was at the final blow while it crumbles.
@@ -688,7 +690,6 @@ export class View {
     const own = p.id === 0 && !this.outside, clear = !own || this.camera.position.distanceTo(pos) > 1.2;
     hunter.group.visible = shown && (!own || (alive ? !this.inside : clear && this.away > 1.1)) && hunterShows(change);
     form.group.visible = shown && clear && animalShows(change);
-    shield.visible = alive && p.shield > 0 && p.id !== 0;
 
     // In first person your own flames would hide everything, so the life bar burns instead.
     if (alive && p.burn && (p.id !== 0 || this.outside)) {
@@ -725,9 +726,24 @@ export class View {
     if (alive && hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
       this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);
     }
-    if (shield.visible) {
-      const spheres = bodySpheres(p);
-      shield.position.set(pos.x, pos.y + (spheres.length > 1 ? 0.95 : 0.4), pos.z);
+    this.ward(p, avatar, pos, dt);
+  }
+
+  /** Someone who has just come back is made of light until they can be hurt. */
+  private ward(p: Player, avatar: Avatar, pos: THREE.Vector3, dt: number): void {
+    const { hunter, form, change } = avatar, left = p.health > 0 ? p.shield : 0, before = avatar.shield;
+    avatar.shield = left;
+    const tall = THREE.MathUtils.lerp(STAND_HEIGHT, HUNTERS[p.hunter].form.height, change.amount);
+    const feet = pos.clone().applyMatrix4(this.camera.matrixWorldInverse), top = pos.clone().setY(pos.y + tall).applyMatrix4(this.camera.matrixWorldInverse);
+    for (const { shine } of [hunter, form]) shine.guard(left, this.time, feet, top);
+    if (!hunter.group.visible && !form.group.visible) return;
+    if (left > 0) {
+      // Motes rise from wherever the light still is.
+      const { front } = wardOf(left), at = { x: pos.x, y: pos.y + tall * THREE.MathUtils.lerp(front, 1, Math.random()), z: pos.z };
+      this.sparks.spray(often(45, dt), at, WARDED);
+    } else if (before > 0.05 && p.health > 0) {
+      // Attacking gives it up early, and it flies off.
+      for (const { pos: middle } of bodySpheres(p)) this.sparks.spray(9, middle, SHED);
     }
   }
 

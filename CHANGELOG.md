@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 10
 
+- **10.97** (2026-12-24) Hunters come back made of golden light, which burns away as their protection ends, in place of the blue bubble
 - **10.96** (2026-12-24) A louder voice as Kestrel charges
 - **10.95** (2026-12-24) More of Kestrel's voice: turning into the bird and back, straining as she charges, and more gold shots and double jumps
 - **10.94** (2026-12-24) Kestrel has a voice: when she is hurt or defeated, on charged shots and on jumps
