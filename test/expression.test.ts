@@ -17,10 +17,10 @@ function start() {
   const mouth = kestrelMouth(body), face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
   const expression = new Expression(kestrelLooks({ face, lashes, mouth }, level), mouth);
   /** Lets time pass, and returns how strongly each look was shown at most. They run about unless told otherwise, so they don't blink. */
-  const seconds = (time: number, mood: Partial<Mood> = {}) => {
+  const seconds = (time: number, mood: Partial<Mood> = {}, straining = false) => {
     const most = { smirk: 0, stare: 0, wince: 0, blink: 0, shout: 0 };
     for (let t = 0; t < time; t += 1 / 60) {
-      expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60);
+      expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60, straining);
       for (const id of LOOK_IDS) most[id] = Math.max(most[id], shown(id));
     }
     return most;
@@ -83,11 +83,29 @@ describe('what her face shows', () => {
     expect(gold.long).toBeLessThan(1);
   });
 
+  it('parts her lips a little for as long as her voice strains, and no longer', () => {
+    const { expression, mouth, seconds, shown } = start();
+    seconds(0.5, { charge: 0.6 });
+    expect(mouth.visible).toBe(false);
+    const { shout: wide } = seconds(0.6, { charge: 0.8 }, true);
+    expect(mouth.visible).toBe(true);
+    expect(wide).toBeGreaterThan(0.25);
+    expect(wide).toBeLessThan(0.35);
+    // The stare goes on around it.
+    expect(shown('stare')).toBeGreaterThan(0.3);
+    seconds(0.8, { charge: 1 });
+    expect(mouth.visible).toBe(false);
+    // The shout at the end goes further, from wherever the strain has got to.
+    seconds(0.2, { charge: 1 }, true);
+    expression.fire(1, true);
+    expect(seconds(0.12).shout).toBeGreaterThan(0.95);
+  });
+
   it('never shows more than one look in full', () => {
     const { expression, seconds, shown } = start();
     for (let i = 0; i < 200; i++) {
       if (i % 9 === 0) expression.fire((i % 4) / 3, i % 5 === 0);
-      seconds(1 / 60, { charge: (i % 50) / 50, health: 100 - (i % 60) });
+      seconds(1 / 60, { charge: (i % 50) / 50, health: 100 - (i % 60) }, i % 70 < 30);
       expect(LOOK_IDS.reduce((sum, id) => sum + shown(id), 0)).toBeLessThanOrEqual(1.0001);
     }
   });
@@ -243,10 +261,38 @@ describe('the shapes of the looks', () => {
 
   it('leave the back of her head and her neck alone', () => {
     const { geometry } = face;
-    for (const by of geometry.morphAttributes.position!) for (let i = 0; i < by.count; i++) {
-      const [, y, z] = place(geometry, i);
-      if (z < 50 || y > 62) expect(by.getX(i) ** 2 + by.getY(i) ** 2 + by.getZ(i) ** 2).toBe(0);
-    }
+    LOOK_IDS.forEach((id, look) => {
+      const by = geometry.morphAttributes.position![look]!;
+      for (let i = 0; i < by.count; i++) {
+        const [, y, z] = place(geometry, i);
+        // Her jaw reaches back to her ears, and pulls at the skin under it.
+        if (y > 62 || (id === 'shout' ? z < 4 || y < -118 : z < 50)) expect(by.getX(i) ** 2 + by.getY(i) ** 2 + by.getZ(i) ** 2).toBe(0);
+      }
+    });
+  });
+
+  it('swing her whole jaw down from below her ears for a shout, and not only her chin', () => {
+    const shout = LOOK_IDS.indexOf('shout'), { geometry } = face;
+    /** The point of her skin that is nearest to a place, at rest and with her mouth open. */
+    const both = (x: number, y: number, z: number) => {
+      let best = Infinity, found = 0;
+      for (let i = 0; i < geometry.getAttribute('position').count; i++) {
+        const [a, b, c] = place(geometry, i), d = Math.hypot(a - x, b - y, c - z);
+        if (d < best) [best, found] = [d, i];
+      }
+      expect(best).toBeLessThan(5);
+      return [place(geometry, found), place(geometry, found, shout, 1)] as const;
+    };
+    const chin = both(0, -88, 122), side = both(36, -74, 72), corner = both(42, -64, 40), cheek = both(62, -14, 72);
+    const [front, half, back, still] = [chin, side, corner, cheek].map(([rest, open]) => rest[1] - open[1]) as [number, number, number, number];
+    expect(front).toBeGreaterThan(12);
+    expect(half).toBeGreaterThan(front * 0.4);
+    expect(half).toBeLessThan(front * 0.7);
+    expect(back).toBeGreaterThan(2);
+    expect(Math.abs(still)).toBeLessThan(0.5);
+    // Bone keeps its length.
+    const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+    for (const place of [side, corner]) expect(Math.abs(apart(chin[0], place[0]) - apart(chin[1], place[1]))).toBeLessThan(1.5);
   });
 
   it('keep the lids in front of the eyes, also halfway', () => {

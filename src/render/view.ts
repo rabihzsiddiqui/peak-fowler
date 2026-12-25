@@ -147,6 +147,8 @@ export class View {
 
   /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
   showcase = false;
+  /** Whether a player can be heard straining to charge a spell. Their mouth opens a little for as long as it lasts. */
+  straining: (player: number) => boolean = () => false;
   /** Whether everything in this game has been drawn once. */
   rehearsed = false;
   private posing = false; // whether the last frame was drawn that way
@@ -730,7 +732,7 @@ export class View {
       figure.group.position.copy(pos);
       // The boar leans by himself.
       figure.group.rotation.set(0, yaw, p.hunter === 'tusk' ? 0 : -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible });
+      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible, straining: this.straining(p.id) });
       if (!fall) continue;
       fall.carry(figure.group);
       figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));

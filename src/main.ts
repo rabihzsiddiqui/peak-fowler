@@ -39,6 +39,7 @@ await Promise.all([loadHand(), loadSkies()]);
 await showLoading(0.2);
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera, settings.graphics);
+view.straining = (player) => sound.straining(player);
 const thumbHelp = new AimHelp();
 const autoFire = new AutoFire();
 const hud = new Hud();

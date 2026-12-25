@@ -266,6 +266,11 @@ export class Sound {
     }
   }
 
+  /** Whether a player can be heard straining to charge a spell right now. */
+  straining(player: number): boolean {
+    return !!this.context && !!this.voices.get(player)?.straining(this.context.currentTime);
+  }
+
   /** Ends the sounds that would otherwise go on while the game stands still. */
   pause(): void {
     for (const player of [...this.charges.keys()]) this.fade(this.charges, player, 0.015);

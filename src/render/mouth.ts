@@ -35,6 +35,8 @@ export interface Lips {
   reach: [up: number, down: number, out: number];
   /** How far the corners go down with the jaw, as a share of its way. */
   corner: number;
+  /** How much more gently the skin beyond the lips gives way, so that it doesn't crease beside the corners. */
+  soft: number;
 }
 
 /** What `cut` leaves on a shape: which of its points are below the line, and the two edges from their left to their right. */
@@ -47,7 +49,8 @@ export interface Edges {
 export function part(lips: Lips, x: number, y: number, low: boolean, drop: number, lift: number): number {
   const a = Math.abs(x), { half, thick, reach } = lips, above = y - lips.line(a), away = Math.abs(above);
   // The corners are sharp, and the skin above and below them gives way more and more gently.
-  const wide = half + 0.9 * away, open = a < wide ? (1 - (a / wide) ** 2) ** (0.55 + 0.65 * smoothstep(away, 0, thick[low ? 1 : 0])) : 0;
+  const wide = half + 0.9 * away, lip = thick[low ? 1 : 0];
+  const open = a < wide ? (1 - (a / wide) ** 2) ** (0.55 + 0.65 * smoothstep(away, 0, lip) + lips.soft * smoothstep(away, low ? 0 : lip, low ? lip : 2.5 * lip)) : 0;
   const hang = -lips.corner * drop * (1 - open) * (1 - smootherstep(a, half, half + reach[2]));
   if (!low) return (lift * open + hang) * (1 - smootherstep(above, thick[0], thick[0] + reach[0]));
   return lerp(hang - drop * open, -drop, smootherstep(-above, thick[1], thick[1] + reach[1]));
@@ -62,11 +65,11 @@ export function cut(head: THREE.BufferGeometry, { unit, middle }: Scale, { line,
   /** Where edges of the skin cross the line, and which of these places lie next to each other. */
   const places: { a: number; b: number; t: number; x: number; beside: number[] }[] = [], known = new Map<number, number | undefined>();
   const crossing = (a: number, b: number): number | undefined => {
+    if (above[a]! > 0 === above[b]! > 0) return undefined;
     if (a > b) [a, b] = [b, a];
     const key = a * count + b;
     if (known.has(key)) return known.get(key);
     known.set(key, undefined);
-    if (above[a]! > 0 === above[b]! > 0) return undefined;
     const place = (t: number) => ({ x: lerp(at.getX(a), at.getX(b), t) / unit, y: (lerp(at.getY(a), at.getY(b), t) - middle) / unit, z: -lerp(at.getZ(a), at.getZ(b), t) / unit });
     let from = 0, to = 1;
     for (let i = 0; i < 20; i++) {
@@ -137,6 +140,7 @@ export function cut(head: THREE.BufferGeometry, { unit, middle }: Scale, { line,
 /** A row of teeth. They stand in an arch, whose ends lie further back. */
 interface Row {
   low: boolean;
+  /** How many teeth there are, or 0 for one smooth band, as in a drawing. */
   count: number;
   /** Half the width of the arch, how far its ends lie back, and how far forward its middle is. */
   half: number;
@@ -145,6 +149,8 @@ interface Row {
   /** How high the teeth begin and end, how thick they are, and how pointed. */
   root: number;
   edge: number;
+  /** How much further up the edge is at the ends of the arch. */
+  curve: number;
   thick: number;
   point: number;
   /** How much shorter some are than others. */
@@ -214,19 +220,28 @@ function inside(head: THREE.BufferGeometry, { unit, middle }: Scale, { line }: L
   );
 
   const TURN = 1.25;
-  const teeth = rows.map(({ low, count, half, arch, front, root, edge, thick, point, uneven }) => {
+  const teeth = rows.map(({ low, count, half, arch, front, root, edge, curve, thick, point, uneven }) => {
     /** 0 in the middle of a tooth and 1 where it meets the next. */
-    const gap = (u: number) => Math.abs(((u * count) % 1) * 2 - 1);
+    const gap = (u: number) => (count ? Math.abs(((u * count) % 1) * 2 - 1) : 0);
     const short = (u: number) => (Math.min(count - 1, Math.floor(u * count)) * 0.618 + 0.3) % 1;
+    // From the root down the front and around the edge. The back of a band can be seen from the side, so it goes up again.
+    const downs = [0, 0.5, 0.88, 1, 0.9], backs = [0, 0, 0.12, 0.6, 1];
+    if (!count) downs.push(0), backs.push(1);
+    const steps = downs.length - 1;
     return add(
-      grid(count * 6, 4, (u, v, out) => {
-        const turn = (low ? 1 - u * 2 : u * 2 - 1) * TURN, down = [0, 0.5, 0.88, 1, 0.9][Math.round(v * 4)]!, back = [0, 0, 0.12, 0.6, 1][Math.round(v * 4)]!;
+      grid(count * 6 || 32, steps, (u, v, out) => {
+        const turn = (low ? 1 - u * 2 : u * 2 - 1) * TURN, down = downs[Math.round(v * steps)]!, back = backs[Math.round(v * steps)]!;
         const inwards = back * thick + 0.3 * thick * gap(u) ** 4;
-        out.set((half - inwards) * (Math.sin(turn) / Math.sin(TURN)), lerp(root, edge, down * (1 - point * gap(u) ** 3 - uneven * short(u))), front - inwards - arch * ((1 - Math.cos(turn)) / (1 - Math.cos(TURN))));
+        // Teeth stand in a round arch, and a band lies flat behind the lips, so that it fills the mouth from the side too.
+        const [aside, behind] = count ? [Math.sin(turn) / Math.sin(TURN), (1 - Math.cos(turn)) / (1 - Math.cos(TURN))] : [turn / TURN, (turn / TURN) ** 2];
+        out.set((half - inwards) * aside, lerp(root, edge + curve * (u * 2 - 1) ** 2, down * (1 - point * gap(u) ** 3 - uneven * short(u))), front - inwards - arch * behind);
         metres(out);
       }),
       (u, v) => {
-        color.set(colors.tooth).multiplyScalar(lerp(1, 0.45, (u * 2 - 1) ** 2) * lerp(0.6, 1, smoothstep(v, 0, 0.5)) * (1 - 0.45 * gap(u) ** 6));
+        // A band stays bright and even, and only darkens where it goes back into the mouth.
+        color.set(colors.tooth);
+        if (count) color.multiplyScalar(lerp(1, 0.45, (u * 2 - 1) ** 2) * lerp(0.6, 1, smoothstep(v, 0, 0.5)) * (1 - 0.45 * gap(u) ** 6));
+        else color.multiplyScalar(lerp(1.2, 0.75, (u * 2 - 1) ** 4) * lerp(1, 0.6, smoothstep(v, 0.7, 1)));
         return low ? 'jaw' : 'skull';
       },
     );

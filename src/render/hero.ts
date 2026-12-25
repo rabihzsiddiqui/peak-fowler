@@ -258,7 +258,7 @@ export class Hero implements Figure {
       set('head', pitch * 0.3 + glide * 0.55);
     }
 
-    this.expression.update(p, dt);
+    this.expression.update(p, dt, motion.straining);
     this.holdHand(p, dt);
     this.arms.forEach((arm, i) => {
       const { pose, base } = arms[i]!;

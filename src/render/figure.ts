@@ -21,6 +21,8 @@ export interface Motion {
   space: Space;
   /** Whether loose cloth is worth moving this frame. It rests while out of view, and moves every other frame far away. */
   billow: boolean;
+  /** Whether they can be heard straining to charge a spell. */
+  straining?: boolean;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */

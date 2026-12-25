@@ -63,6 +63,8 @@ const SMIRK = 0.55, WINCE = [0.16, 0.4] as const;
  * charge from which they shout, and how far the mouth opens then. A full charge opens it `most`, and the strongest all the way.
  */
 const SHOUT = { short: 0.3, long: 0.68, from: 0.5, least: 0.5, most: 0.85 };
+/** How far the mouth opens, and how quickly, while they can be heard straining to charge a spell. */
+const STRAIN = { wide: 0.3, pace: 16 };
 /** Seconds between blinks, how often one is followed by another at once, and how long the eyes take to shut and to open. */
 const BLINK = { least: 2, most: 5.5, twice: 0.15, shut: 0.06, open: 0.11 };
 
@@ -107,7 +109,8 @@ export class Expression {
     this.wide = strongest ? 1 : lerp(SHOUT.least, SHOUT.most, smoothstep(charge, SHOUT.from, 1));
   }
 
-  update({ charge, over, health, grounded, vel }: Mood, dt: number): void {
+  /** `straining` is while their voice strains to charge a spell. */
+  update({ charge, over, health, grounded, vel }: Mood, dt: number, straining = false): void {
     const lost = (this.health ?? health) - health;
     this.health = health;
     if (lost > 0) {
@@ -115,8 +118,8 @@ export class Expression {
       this.wincing = lerp(...WINCE, this.pain);
     }
     const { coming, now } = this;
-    const go = (look: keyof typeof PACE, to: number) => {
-      coming[look] += (to - coming[look]) * (1 - Math.exp(-dt * PACE[look][to > coming[look] ? 0 : 1]));
+    const go = (look: keyof typeof PACE, to: number, pace: number = PACE[look][to > coming[look] ? 0 : 1]) => {
+      coming[look] += (to - coming[look]) * (1 - Math.exp(-dt * pace));
       if (coming[look] < 0.002) coming[look] = 0;
     };
     // Whoever is beaten doesn't recover from it.
@@ -124,7 +127,9 @@ export class Expression {
     go('stare', smoothstep(charge, 0.12, 0.9) * 0.62 + Math.min(1, over) * 0.38);
     go('smirk', this.smirking > 0 ? 1 : 0);
     // The mouth closes a little as the breath runs out.
-    go('shout', this.shouting > 0 && health > 0 ? this.wide * lerp(0.7, 1, this.shouting / this.breath) : 0);
+    if (this.shouting > 0 && health > 0) go('shout', this.wide * lerp(0.7, 1, this.shouting / this.breath));
+    else if (straining && health > 0) go('shout', STRAIN.wide, STRAIN.pace);
+    else go('shout', 0);
     this.wincing -= dt;
     this.smirking -= dt;
     this.shouting -= dt;

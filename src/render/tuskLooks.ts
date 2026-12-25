@@ -60,13 +60,13 @@ const along = (points: [number, number][], away: number) => {
 };
 const LIPS: Lips = {
   line: (away) => along(LINE, away),
-  half: 92, cut: 100, front: 200, thick: [9, 13], reach: [30, 34, 60], corner: 0.35,
+  half: 92, cut: 100, front: 200, thick: [9, 13], reach: [30, 34, 60], corner: 0.35, soft: 0,
 };
 const MOUTH: Inside = {
   deep: 150, roof: 12, floor: 17,
   rows: [
-    { low: false, count: 14, half: 72, arch: 62, front: 287, root: -100, edge: -122, thick: 10, point: 0.55, uneven: 0.35 },
-    { low: true, count: 12, half: 66, arch: 58, front: 279, root: -136, edge: -110, thick: 10, point: 0.5, uneven: 0.35 },
+    { low: false, count: 14, half: 72, arch: 62, front: 287, root: -100, edge: -122, curve: 0, thick: 10, point: 0.55, uneven: 0.35 },
+    { low: true, count: 12, half: 66, arch: 58, front: 279, root: -136, edge: -110, curve: 0, thick: 10, point: 0.5, uneven: 0.35 },
   ],
   tongue: { at: [0, -131, 215], size: [40, 18, 60] },
   colors: { lip: 0x7a3a34, flesh: 0x6a221c, throat: 0x1c0806, tooth: 0xcbb684, tongue: 0xa84a48 },

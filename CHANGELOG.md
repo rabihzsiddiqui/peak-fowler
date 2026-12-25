@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 11
 
+- **11.92** (2026-12-25) Kestrel opens her mouth with her whole jaw, and her teeth are two smooth white bands. Her lips part while her voice strains to charge a spell
 - **11.91** (2026-12-25) Kestrel and Tusk open their mouths and shout as they let a full charge go. The boar's charge gets ready again while Tusk is himself too, and jump pads carry you to the ledge even if you hold nothing
 - **11.90** (2026-12-25) Tusk's boar moves like an animal: his back bends as he gallops, he turns the way he runs, throws his head after a charge, lands with his weight, and paws and sniffs at the ground while he stands
 - **11.80** (2026-12-25) The hand in first person has weight: it swings with your steps, trails behind your turns and drops as you land. Ray's thumb lies naturally beside the finger
