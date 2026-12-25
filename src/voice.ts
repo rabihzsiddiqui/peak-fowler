@@ -1,3 +1,4 @@
+import type { HunterId } from './sim/arsenal';
 import type { GameEvent, Player } from './sim/game';
 
 /*
@@ -9,6 +10,9 @@ import type { GameEvent, Player } from './sim/game';
 /** `jump` is a breath, `leap` a jump in the air, `change` turning into the animal, `return` turning back, `strain` holding a charge,
  * `cast` a charged shot and `overcast` one at its strongest, which is gold for Kestrel. */
 export type Line = 'jump' | 'leap' | 'change' | 'return' | 'strain' | 'cast' | 'overcast' | 'light' | 'heavy' | 'death';
+
+/** What a hunter's takes of a line are called. */
+export const voiceName = (hunter: HunterId, line: Line) => (hunter === 'tusk' ? `voice-tusk-${line}` : `voice-${line}`);
 
 /** A hit that takes this much health hurts badly: a charged Bolt, Ray, a direct Ember, the bird's seed or a boar. */
 const HEAVY_HIT = 30;

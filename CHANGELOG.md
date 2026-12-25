@@ -2,6 +2,10 @@
 
 Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10.91 were numbered afterwards from the project's history, counting from the first playable version.
 
+## 11
+
+- **11.00** (2026-12-24) A volume slider for voices
+
 ## 10
 
 - **10.99** (2026-12-24) Tusk has a voice: grunts, growls and roars

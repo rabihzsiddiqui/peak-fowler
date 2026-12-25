@@ -39,6 +39,7 @@ export interface Settings {
   /** Volumes, from 0 to 1. */
   music: number;
   effects: number;
+  voices: number;
   hunter: HunterId;
   /** How many bots to fight. "none" is practice with still targets. */
   opponents: string;
@@ -48,7 +49,7 @@ export interface Settings {
   graphics: Graphics;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, music: 0.5, effects: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, music: 0.5, effects: 1, voices: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
 
 /** `phone` starts with slightly lighter graphics. */
 export function loadSettings(phone: boolean): Settings {
@@ -61,7 +62,14 @@ export function loadSettings(phone: boolean): Settings {
     for (const key of ['aimHelp', 'autoCast', 'optimize'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
     // Older saves only had sound on or off.
     if (saved.sound === false) settings.music = settings.effects = 0;
-    for (const key of ['music', 'effects'] as const) if (typeof saved[key] === 'number' && saved[key] >= 0 && saved[key] <= 1) settings[key] = saved[key];
+    const read = (key: 'music' | 'effects' | 'voices') => {
+      if (typeof saved[key] === 'number' && saved[key] >= 0 && saved[key] <= 1) settings[key] = saved[key];
+    };
+    read('music');
+    read('effects');
+    // In older saves the voices were among the effects.
+    settings.voices = settings.effects;
+    read('voices');
     if (CHOICES.hunter.includes(saved.hunter)) settings.hunter = saved.hunter;
     if (CHOICES.opponents.includes(saved.opponents)) settings.opponents = saved.opponents;
     if (CHOICES.arena.includes(saved.arena)) settings.arena = saved.arena;
