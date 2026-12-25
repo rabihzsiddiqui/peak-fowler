@@ -160,15 +160,25 @@ function chipPath({ length, width, bend }: Line): string {
 const READY: Keyframe[] = [{ transform: 'scale(1.9)', strokeWidth: 4 }, { transform: 'scale(1)', strokeWidth: 2 }];
 /** A seed, or the boar's charge, is ready again. */
 const BACK: Keyframe[] = [{ transform: 'scale(1.7)' }, { transform: 'scale(1)' }];
-const FADE: Keyframe[] = [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }];
-const SPRING: Keyframe[] = [
-  { opacity: 0, transform: 'translateY(8px) scale(0.6)' },
-  { opacity: 1, transform: 'translateY(30px) scale(1.25)', offset: 0.14 },
-  { opacity: 1, transform: 'translateY(26px)', offset: 0.6 },
-  { opacity: 0, transform: 'translateY(34px) scale(0.8)' },
+/** A blade springs this far out from the middle, in pixels, and is drawn this much larger. */
+const springTo = (out: number, size: number): Keyframe[] => [
+  { opacity: 1, transform: `translateY(${out * 0.45}px) scale(${size * 0.7})` },
+  { opacity: 1, transform: `translateY(${out * 1.15}px) scale(${size * 1.25})`, offset: 0.16 },
+  { opacity: 1, transform: `translateY(${out}px) scale(${size})`, offset: 0.55 },
+  { opacity: 0, transform: `translateY(${out * 1.25}px) scale(${size * 0.8})` },
 ];
-/** Four blades that spring out from around the ring when you defeat someone. Tusk's are blunt, like his lines. */
-const TAKEDOWN = [45, 135, 225, 315];
+/** The same mark for those who prefer less movement: it stays in place and fades. */
+const fadeAt = (out: number, size: number): Keyframe[] => {
+  const transform = `translateY(${out}px) scale(${size})`;
+  return [{ opacity: 1, transform }, { opacity: 1, transform, offset: 0.5 }, { opacity: 0, transform }];
+};
+/** Four blades spring out from around the ring: small and quick for a hit, large and red for a kill. Tusk's are blunt, like his lines. */
+const BLADES = [45, 135, 225, 315];
+const MARKS = {
+  hit: { out: 28, size: 1, duration: 320 },
+  kill: { out: 42, size: 2.1, duration: 850 },
+};
+export type Mark = keyof typeof MARKS;
 /** The bird's seeds leave from left to right. These are the lines that they are made from. */
 const SEEDS = [2, 0, 1] as const;
 
@@ -191,7 +201,7 @@ export class Reticle {
   private rings: SVGPathElement[];
   private gems: SVGPathElement;
   private dot: SVGCircleElement;
-  private blades: SVGPathElement[];
+  private marks: Record<Mark, SVGPathElement[]>;
   private still = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private root: HTMLElement) {
@@ -202,20 +212,24 @@ export class Reticle {
     this.charge = svg('path', 'charge', this.image);
     this.gems = svg('path', 'gems', this.image);
     this.dot = svg('circle', 'dot', this.image);
-    this.blades = TAKEDOWN.map((angle) => svg('path', '', svg('g', 'takedown', this.image, { transform: `rotate(${angle})` })));
+    const blades = (kind: Mark) => BLADES.map((angle) => svg('path', '', svg('g', `mark ${kind}`, this.image, { transform: `rotate(${angle})` })));
+    this.marks = { hit: blades('hit'), kill: blades('kill') };
   }
 
-  /** Marks that you have just defeated someone. */
-  takedown(hunter: HunterId): void {
-    for (const blade of this.blades) {
+  /** Marks that you have just hit or defeated someone. */
+  mark(kind: Mark, hunter: HunterId): void {
+    const { out, size, duration } = MARKS[kind];
+    // A kill takes the place of the hits that led to it.
+    if (kind === 'kill') for (const blade of this.marks.hit) for (const animation of blade.getAnimations()) animation.cancel();
+    for (const blade of this.marks[kind]) {
       blade.setAttribute('d', hunter === 'tusk' ? 'M-4 0L4 0 3 13-3 13Z' : 'M0 -3Q4.5 7 0 20Q-4.5 7 0 -3Z');
       for (const animation of blade.getAnimations()) animation.cancel();
-      blade.animate(this.still.matches ? FADE : SPRING, { duration: 700, easing: 'ease-out' });
+      blade.animate((this.still.matches ? fadeAt : springTo)(out, size), { duration, easing: 'ease-out' });
     }
   }
 
   /** `beast` is how far you have turned into your animal, from 0 to 1, and `onEnemy` whether auto fire has someone in its sight. */
-  update(p: Player, mines: Mine[], hit: boolean, focal: number, beast: number, onEnemy: boolean, dt: number): void {
+  update(p: Player, mines: Mine[], focal: number, beast: number, onEnemy: boolean, dt: number): void {
     this.time += dt;
     const heavy = p.hunter === 'tusk';
     const size = sizeOf(focal);
@@ -227,7 +241,6 @@ export class Reticle {
     const shape = (this.shape ??= goal);
     approach(shape, goal, 1 - Math.exp(-dt * 13));
 
-    this.root.classList.toggle('hit', hit);
     this.root.classList.toggle('on-enemy', onEnemy);
     this.root.classList.toggle('over', atPeak(p) && beast < 0.5);
     this.root.classList.toggle('beast', beast > 0.5);
