@@ -1226,10 +1226,24 @@ p {
 }
 
 .flourish {
-  display: block;
-  width: min(100%, 320px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
   margin: 14px 0 12px;
+}
+
+.flourish svg {
+  flex: 0 1 320px;
+  min-width: 0;
   fill: var(--gold);
+}
+
+#version {
+  flex: none;
+  font-size: 16px;
+  line-height: 1;
+  color: #cbb284;
 }
 
 .actions {

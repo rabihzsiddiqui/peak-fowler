@@ -3,6 +3,7 @@ import { glyphIcon } from './glyphs';
 import { HUNTERS, SPELLS, type HunterId } from './sim/arsenal';
 import { KILLS_TO_WIN, MATCH_SECONDS, ranking, type Game } from './sim/game';
 import { CHOICES, GRAPHICS, PRESETS, type Graphics, type Settings } from './settings';
+import { VERSION } from './version';
 
 const LABELS: Record<string, string> = {
   '1': '1 bot', '2': '2 bots', '3': '3 bots', none: 'Practice', castle: 'The Castle', mews: 'The Mews', easy: 'Easy', medium: 'Medium', hard: 'Hard',
@@ -78,7 +79,7 @@ export function setupGraphics(graphics: Graphics, changed: () => void): void {
   for (const show of rows) show();
 }
 
-/** The tabs that switch between the menu's pages. The arrow keys move between them. */
+/** The tabs that switch between the menu's pages, which the arrow keys move between, and the version by the title. */
 export function setupPages(): void {
   const open = (page: string) => {
     for (const id of PAGES) {
@@ -99,6 +100,7 @@ export function setupPages(): void {
     });
   });
   open('match');
+  $('version').textContent = `Version ${VERSION}`;
 }
 
 /** Whether a game is under way, so that leaving it would lose something. */
