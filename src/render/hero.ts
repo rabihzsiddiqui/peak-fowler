@@ -10,6 +10,7 @@ import { Fighter, type Style } from './fighter';
 import { openHand, type Figure, type Motion } from './figure';
 import type { Force } from './flick';
 import { buildHair } from './hair';
+import { kestrelLooks } from './kestrelLooks';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
 import { dyes, glowSprite, HERO, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS, surface } from './palette';
@@ -143,7 +144,7 @@ export class Hero implements Figure {
   constructor(cloth?: number) {
     this.group.add(this.figure);
     shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));
-    this.expression = new Expression(wearFace(this.body, cloth), this.body.size.head.eyes);
+    this.expression = new Expression(kestrelLooks(wearFace(this.body, cloth), this.body.size.head.eyes));
     this.outfit = dress(this.body, dyes(cloth));
     this.plumage = new Plumage(this.body, dyes(cloth));
     this.figure.add(this.plumage.mesh);
