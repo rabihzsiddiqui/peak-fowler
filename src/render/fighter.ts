@@ -5,6 +5,7 @@ import type { Body } from './body';
 import { openHand, type Motion } from './figure';
 import { Flick, type Force, releaseOf, throwBody, throwEnd } from './flick';
 import { type Footing, type Gait, Steps } from './gait';
+import { bodyIdle, type BodyIdle, Idle } from './idle';
 import { FINGERS, type HandPose, turn, type ArmPose } from './limbs';
 import { follow, type Keys, kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
 
@@ -79,6 +80,8 @@ const AIR_JUMP: Keys = [
   [0.58, 0, 0, 0, 0, 0],
 ];
 const AIR_JUMP_ENDS = AIR_JUMP.at(-1)![0]!;
+/** Seconds of standing still before they play with the spell in hand, and between one time and the next. */
+const REST = { first: 6, every: 9 };
 /** How far the casting arm points where they look while they only stand there. It does so fully while casting. */
 const WATCH = 0.7;
 /** How far ahead the hand goes for a quick Bolt in first person, in metres, which stretches the arm of a body right out. */
@@ -139,9 +142,15 @@ export class Fighter {
   private jumps = 0;
   private squash = 0;
   private landed = true;
+  private idle: Idle;
+  private wave = 0;
+  private carried?: SpellId;
+  /** How they breathe, drift and play while they stand there. */
+  private resting?: BodyIdle;
 
-  constructor(private body: Body, private style: Style, hunter: HunterId) {
+  constructor(private body: Body, private style: Style, private hunter: HunterId) {
     this.bolt = new Flick(hunter);
+    this.idle = new Idle(hunter, REST.first, REST.every);
     const start = (name: string) => body.rest.get(name)!.start;
     const hip = start('thigh_r'), knee = start('calf_r'), ankle = start('foot_r');
     const leg = { hip: hip.y - ankle.y - runningSink(style), thigh: hip.distanceTo(knee), shin: knee.distanceTo(ankle) };
@@ -168,7 +177,17 @@ export class Fighter {
   get throwing(): boolean {
     return this.force !== 'quick' && this.sinceCast < throwEnd(this.force);
   }
-  /** The casting hand, moved on from how it is held by what it throws. */
+  /** The free hand, with some life in its fingers. */
+  loosen(free: HandPose): HandPose {
+    if (!this.resting) return free;
+    const hand = { ...free }, { hand: [roll, wrist, grip], left } = this.resting;
+    hand.roll += roll * 0.3;
+    hand.wrist += wrist * 0.4 + left[3] * 0.5;
+    // One finger after another, from the little one on.
+    FINGERS.forEach((name, i) => (hand[name] += (Math.sin(this.wave - i * 0.6) * 0.1 - 0.02 * i) * this.idle.calm + grip * 0.25));
+    return hand;
+  }
+  /** The casting hand, moved on from how it is held by what it throws, or by what it does at rest. */
   gesture(held: HandPose): HandPose {
     if (this.throws) {
       const { bolt, raised } = this, hand = { ...held };
@@ -180,7 +199,14 @@ export class Fighter {
       });
       return hand;
     }
-    return this.thrown < LOB.back ? { ...held, wrist: held.wrist + lobArm(this.thrown).wrist * this.raised } : held;
+    if (this.thrown < LOB.back) return { ...held, wrist: held.wrist + lobArm(this.thrown).wrist * this.raised };
+    if (!this.resting) return held;
+    const hand = { ...held }, { hand: [roll, wrist, grip] } = this.resting;
+    hand.roll += roll;
+    hand.wrist += wrist;
+    // Fingers that are closed open the furthest, and one that points goes on pointing.
+    FINGERS.forEach((name, i) => (hand[name] += grip * Math.min(1, held[name]) + Math.sin(this.wave - i * 0.6) * 0.05 * this.idle.calm));
+    return hand;
   }
 
   /** How far the right knee is ahead of the left one at some point in their steps, from -1 to 1. */
@@ -271,6 +297,13 @@ export class Fighter {
     const free = ahead + aside * 0.35 + back * 0.15, sprint = moving * free, ready = 1 - sprint;
     this.sprinting = sprint;
 
+    // Standing with nothing to do, they breathe deeper, shift their weight and now and then play with their spell.
+    const calm = p.charge > 0 || change.amount > 0 ? 0 : still * (1 - raised) * (1 - air);
+    this.idle.update(p.spell, calm < 0.97 || p.spell !== this.carried, calm, dt);
+    this.carried = p.spell;
+    this.wave = time * style.restless.pace * 0.55;
+    const idle = (this.resting = bodyIdle(this.idle, this.hunter, time, style.restless.pace));
+
     // ---- The pose from the hips up ----
     const spell = style.casts[p.spell];
     this.guard = this.guard ? mix(this.guard, spell.idle, near(10)) : spell.idle;
@@ -302,19 +335,20 @@ export class Fighter {
     // In a leap they stay as far apart as they get, and come together again on the way down.
     const { falling } = this;
     const step = lerp(this.stepAt(this.phase), this.lead * lerp(1.2, 0.5, falling), air) * moving * forwards;
-    const breath = Math.sin(time * style.restless.pace), shift = Math.sin(time * style.restless.pace * 0.45);
+    // Weight goes over to one leg, rests there a while and comes back.
+    const breath = Math.sin(time * style.restless.pace), wander = Math.sin(time * style.restless.pace * 0.45), shift = lerp(wander, Math.tanh(wander * 1.9), this.idle.calm);
 
-    const lean = body[2] * (1 - moving * 0.25) - arch * 0.3, into = style.run.lean * moving * (1 - air * lerp(0.2, 0.7, falling)) * lerp(0.35, 1, forwards / 2 + 0.5);
+    const lean = (body[2] + idle.body[2]) * (1 - moving * 0.25) - arch * 0.3, into = style.run.lean * moving * (1 - air * lerp(0.2, 0.7, falling)) * lerp(0.35, 1, forwards / 2 + 0.5);
     // Backing away they still lean towards the opponent, not away from them.
     const onward = Math.max(0, -way.y) * into;
-    const hips = lerp(body[0], face * lerp(0.6, 0.36, aside), moving) + step * 0.2;
-    const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * (1 - raised * 0.6);
-    const pelvis = turn(-lean * 0.35 - onward * 0.5, hips, -way.x * into * 0.35 + Math.cos(beat - middleOfStep) * style.run.roll * running + shift * 0.03 * still);
-    const upper = turn(-lean - onward + breath * 0.012, chest, -way.x * into * 0.5 - Math.cos(beat - middleOfStep) * style.run.roll * 0.6 * running);
-    const sink = lerp(body[3], runningSink(style) + blend((s) => s.gait.low ?? 0), moving) + this.squash + breath * style.restless.bob * still;
+    const hips = lerp(body[0], face * lerp(0.6, 0.36, aside), moving) + step * 0.2 + idle.body[0];
+    const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * (1 - raised * 0.6) + idle.body[1];
+    const pelvis = turn(-lean * 0.35 - onward * 0.5, hips, -way.x * into * 0.35 + Math.cos(beat - middleOfStep) * style.run.roll * running + shift * (0.03 + this.idle.calm * 0.035) * still);
+    const upper = turn(-lean - onward + breath * 0.012, chest, -way.x * into * 0.5 - Math.cos(beat - middleOfStep) * style.run.roll * 0.6 * running - shift * 0.04 * this.idle.calm);
+    const sink = lerp(body[3], runningSink(style) + blend((s) => s.gait.low ?? 0), moving) + this.squash + breath * style.restless.bob * still + idle.body[3];
     // The body is lowest over a foot on the ground, and highest in the air between steps.
     const bounce = -Math.cos((beat - middleOfStep) * 2) * style.run.bounce * running;
-    const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * still, -sink * (1 - air * 0.6) + bounce, (lean * 0.12 - lunge * 0.1) * still));
+    const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * (1 + this.idle.calm * 0.6) * still, -sink * (1 - air * 0.6) + bounce, (lean * 0.12 - lunge * 0.1) * still));
     bone('pelvis').position.copy(middle);
     bone('pelvis').quaternion.copy(pelvis);
     const third = new THREE.Quaternion().slerp(pelvis.clone().invert().multiply(upper), 1 / 3);
@@ -322,7 +356,7 @@ export class Fighter {
 
     // Their eyes never leave the opponent, whatever the body does.
     const level = upper.clone().invert();
-    const look = level.clone().multiply(turn(pitch * 0.7 - 0.05, Math.sin(time * 0.7) * 0.05 * still, shift * 0.02 * still));
+    const look = level.clone().multiply(turn(pitch * 0.7 - 0.05 + idle.look[0], Math.sin(time * 0.7) * 0.05 * still + idle.look[1], shift * 0.02 * still));
     const neck = new THREE.Quaternion().slerp(look, 0.45);
     bone('neck_01').quaternion.copy(neck);
     bone('head').quaternion.copy(neck.invert().multiply(look));
@@ -365,12 +399,12 @@ export class Fighter {
     const pump = step * run.pump * free, leaping = air * sprint;
     for (const [i, [swing, splay, twist, elbow]] of [left, right].entries()) {
       const loose = i ? 1 - raised * 0.9 : 1;
-      const arm = this.arms[i]!;
-      arm.pose.swing = swing + (i ? -pump : pump) * loose + breath * 0.02;
+      const arm = this.arms[i]!, rest = i ? idle.right : idle.left;
+      arm.pose.swing = swing + rest[0] + (i ? -pump : pump) * loose + breath * 0.02;
       // In a leap the arms open, and spread out for balance on the way down.
-      arm.pose.splay = splay + breath * 0.015 + lerp(0.12, 0.5, falling) * leaping * loose;
-      arm.pose.twist = twist;
-      arm.pose.elbow = elbow + ((i ? -pump : pump) * 0.55 - lerp(0.25, 0.55, falling) * leaping) * loose;
+      arm.pose.splay = splay + rest[1] + breath * 0.015 + lerp(0.12, 0.5, falling) * leaping * loose;
+      arm.pose.twist = twist + rest[2];
+      arm.pose.elbow = elbow + rest[3] + ((i ? -pump : pump) * 0.55 - lerp(0.25, 0.55, falling) * leaping) * loose;
       if (jumping) {
         const { beat: beats } = style;
         (['swing', 'splay', 'twist', 'elbow'] as const).forEach((part, k) => {

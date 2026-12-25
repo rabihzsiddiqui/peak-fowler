@@ -140,7 +140,8 @@ export class Hand {
     for (const { bone, geometry } of nails) {
       this.bones[bone]!.add(shaded(new THREE.Mesh(brute ? claw(bones[bone]!.length!, bone === 3) : geometry, polish)));
     }
-    this.tip.position.z = -bones[6]!.length! - 0.003;
+    // A claw reaches further than a nail.
+    this.tip.position.z = -bones[6]!.length! - (brute ? 0.013 : 0.003);
     this.bones[6]!.add(this.tip);
   }
 
