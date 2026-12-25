@@ -108,6 +108,8 @@ export interface Player extends Body {
   coyote: number;
   /** Jumps made in the air since last touching the ground. */
   airJumps: number;
+  /** How a jump pad threw them, until they land. */
+  thrown: Vec3 | null;
 }
 
 export interface Shot {
@@ -203,7 +205,7 @@ function createPlayer(id: number, { name, hunter, alternate = false }: Entrant):
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
     yaw: 0, pitch: 0, charge: 0, over: 0, burn: null, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], fireHeld: false, fireQueued: false,
-    jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0,
+    jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0, thrown: null,
   };
 }
 
@@ -267,6 +269,7 @@ export function stepGame(game: Game, commands: Command[]): void {
     }
     const cmd = commands[p.id] ?? IDLE;
     p.shield = Math.max(0, p.shield - TICK);
+    p.ramCooldown = Math.max(0, p.ramCooldown - TICK);
     switchForm(game, p, cmd);
     switchSpell(game, p, cmd);
     movePlayer(game, p, cmd);
@@ -343,8 +346,10 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
     const right = (cmd.moveX / length) * top;
     const forward = (cmd.moveY / length) * top;
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
-    const dx = right * cos - forward * sin - p.vel.x;
-    const dz = -right * sin - forward * cos - p.vel.z;
+    // A jump pad carries whoever it threw all the way, unless they steer.
+    const carried = cmd.moveX || cmd.moveY ? null : p.thrown;
+    const dx = (carried?.x ?? right * cos - forward * sin) - p.vel.x;
+    const dz = (carried?.z ?? -right * sin - forward * cos) - p.vel.z;
     const maxChange = (p.grounded ? (p.inForm ? form.accel : GROUND_ACCEL) : AIR_ACCEL) * TICK;
     const scale = Math.min(1, maxChange / (Math.hypot(dx, dz) || 1));
     p.vel.x += dx * scale;
@@ -377,12 +382,14 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
     if (!p.grounded || distance(pad.pos, p.pos) > PAD_REACH) continue;
     p.vel = { ...pad.vel };
     p.grounded = false;
+    p.thrown = pad.vel;
     p.coyote = 0;
     game.events.push({ type: 'pad', by: p.id });
   }
 
   p.vel.y -= GRAVITY * TICK;
   moveBody(p, game.room.solids, TICK);
+  if (p.grounded) p.thrown = null;
   if (p.grounded && !wasGrounded) game.events.push({ type: 'land', by: p.id });
 }
 
@@ -522,7 +529,6 @@ function fireRay(game: Game, p: Player, from: Vec3, dir: Vec3, damage: number): 
 
 function formAttack(game: Game, p: Player, cmd: Command): void {
   p.cooldown = Math.max(0, p.cooldown - TICK);
-  p.ramCooldown = Math.max(0, p.ramCooldown - TICK);
 
   if (HUNTERS[p.hunter].form.attack === 'mine') {
     if (!cmd.fire || p.cooldown > 1e-6 || game.mines.filter((m) => m.owner === p.id).length >= MINE.max) return;
@@ -538,6 +544,7 @@ function formAttack(game: Game, p: Player, cmd: Command): void {
     p.ramTime = RAM.time;
     p.ramCooldown = RAM.cooldown;
     p.ramHits = [];
+    p.thrown = null;
     p.vel.x = -Math.sin(p.yaw) * RAM.speed;
     p.vel.z = -Math.cos(p.yaw) * RAM.speed;
     game.events.push({ type: 'ram', by: p.id });

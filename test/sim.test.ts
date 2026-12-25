@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
-import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, SPELLS, type HunterId } from '../src/sim/arsenal';
+import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, RAM, SPELLS, type HunterId } from '../src/sim/arsenal';
 import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, lineUp, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
 import { arena, mews, testRoom, type Room, type Solid } from '../src/sim/room';
 
@@ -127,6 +127,34 @@ describe('movement', () => {
     // Two jumps as the hunter leave the bird one more, and three as the bird leave the hunter none.
     expect(climb('kestrel', false, [2, 22, 42, 62], [30])).toBeCloseTo(three);
     expect(climb('kestrel', true, [2, 22, 42, 62], [50])).toBeCloseTo(three);
+  });
+
+  for (const [name, room] of Object.entries({ castle: arena, mews })) {
+    it(`flies from the jump pads of the ${name} to the ledge above without a hand on the controls`, () => {
+      for (const { pos, vel } of room.pads) for (const hunter of ['kestrel', 'tusk'] as const) for (const inForm of [false, true]) {
+        for (const [right, ahead] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]] as const) {
+          const game = createGame(room, hunter), p = game.players[0]!, fast = Math.hypot(vel.x, vel.z);
+          if (inForm) run(game, TICK, { form: true });
+          p.pos = { x: pos.x + (vel.x * ahead - vel.z * right) / fast, y: pos.y, z: pos.z + (vel.z * ahead + vel.x * right) / fast };
+          run(game, TICK);
+          expect(p.grounded).toBe(false);
+          run(game, 2.5);
+          expect(p.grounded).toBe(true);
+          expect(p.pos.y, `${hunter} ${inForm} ${right} ${ahead}`).toBeGreaterThan(3);
+          // Once there, they stand still.
+          expect(Math.hypot(p.vel.x, p.vel.z)).toBeLessThan(0.01);
+        }
+      }
+    });
+  }
+
+  it('can still be steered after a jump pad', () => {
+    const [{ pos, vel }] = arena.pads as [(typeof arena.pads)[number]], game = createGame(arena), p = game.players[0]!;
+    p.pos = { ...pos };
+    run(game, TICK);
+    // Straight back against the throw.
+    run(game, 0.8, { moveY: 1, yaw: Math.atan2(vel.x, vel.z) });
+    expect(p.vel.x * vel.x + p.vel.z * vel.z).toBeLessThan(0);
   });
 
   it('cannot get over the outer walls', () => {
@@ -370,6 +398,18 @@ describe('movement forms', () => {
     });
     expect(most).toBe(3);
     expect(top).toBeGreaterThan(1);
+  });
+
+  it('readies the ram again whether he stays a boar or not', () => {
+    const game = at(0, 0, 10, 'tusk'), p = game.players[0]!;
+    run(game, TICK, { form: true });
+    run(game, TICK, { fire: true });
+    expect(p.ramCooldown).toBeCloseTo(RAM.cooldown);
+    run(game, TICK * 2);
+    run(game, TICK, { form: true });
+    expect(p.inForm).toBe(false);
+    run(game, RAM.cooldown);
+    expect(p.ramCooldown).toBe(0);
   });
 
   it('rams a target once per charge', () => {
