@@ -14,7 +14,8 @@ import { dress, type Outfit } from './outfit';
 import { dyes, glowSprite, HERO, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS, surface } from './palette';
 import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
-import { grid, type Limb } from './shape';
+import type { Rod } from './fabric';
+import { grid } from './shape';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.6, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
@@ -74,6 +75,9 @@ const STYLE: Style = {
 
 const { lerp } = THREE.MathUtils;
 const STILL = new THREE.Quaternion();
+const AT = new THREE.Vector3();
+/** The bones that her clothes hang from and lie on, each after the one it hangs from. */
+const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].flatMap((s) => ['clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf', 'foot'].map((name) => `${name}_${s}`))];
 const GILDED = new THREE.Color(OVERCHARGED);
 const HEAD = 1.2;
 /** Jewellery is too thin to cast a shadow that shows. */
@@ -113,6 +117,25 @@ export class Hero implements Figure {
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
   private wings = { open: 0, beat: 0 };
+  /** For her clothes: where bones have moved since they were at rest, in her own upright space, and the limbs under the cloth. */
+  private moved = new Map(CARRIED.map((name) => {
+    const parent = this.body.bones.get(name)!.parent!, start = this.body.rest.get(name)!.start;
+    return [name, { start, parent: CARRIED.find((other) => this.body.bones.get(other) === parent), matrix: new THREE.Matrix4() }] as const;
+  }));
+  private under = [-1, 1].flatMap((side) => {
+    const s = side > 0 ? 'r' : 'l', rest = (name: string) => this.body.rest.get(`${name}_${s}`)!;
+    const limb = (name: string, radius: [number, number], from = rest(name).start, to = rest(name).end) => ({ bone: `${name}_${s}`, from, to, rod: { from: new THREE.Vector3(), to: new THREE.Vector3(), radius } satisfies Rod });
+    // Her forearm goes on as far as the hand. Of the foot only the heel comes near her skirt.
+    const reach = rest('lowerarm').end.clone().addScaledVector(rest('lowerarm').end.clone().sub(rest('lowerarm').start).normalize(), 0.15);
+    return [
+      limb('thigh', [0.094, 0.064]), limb('calf', [0.064, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
+      limb('upperarm', [0.052, 0.042]), limb('lowerarm', [0.042, 0.03], rest('lowerarm').start, reach),
+    ];
+  });
+  private legs = this.under.filter(({ bone }) => !bone.includes('arm')).map(({ rod }) => rod);
+  private sleeves = this.under.filter(({ bone }) => bone.includes('arm')).map(({ rod }) => rod);
+  /** Seconds since her clothes last moved. */
+  private still = 0;
 
   /** `cloth` is the colour of her alternate look, for her hair and clothes. */
   constructor(cloth?: number) {
@@ -240,7 +263,6 @@ export class Hero implements Figure {
     });
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
 
-    if (billow) this.outfit.drape.follow(this.arms.map((arm) => arm.swing));
     const path = pathOf('kestrel', change);
     carryHunter(this.figure, 'kestrel', path);
     this.shine.set(path.shine, hunterGone(change));
@@ -254,27 +276,35 @@ export class Hero implements Figure {
     const starts = lerp(lerp(0.05, 0.02, leap), 0.3, dive), ends = lerp(lerp(0.46, 0.42, leap), 0.56, dive);
     const open = THREE.MathUtils.clamp((amount - starts) / (ends - starts), 0, 1);
     this.wings = { open, beat: beat * spread };
-    const limbs = this.legs();
-    for (const cloth of this.outfit.cape) {
-      cloth.gathered = ease(open, 0.04, 0.6);
-      if (billow) cloth.update(time, drift);
+    this.outfit.cape.gathered = ease(open, 0.04, 0.6);
+    // Cloth that has been out of view for a while doesn't have to catch up.
+    this.still = Math.min(0.05, this.still + dt);
+    if (billow) this.sway(drift);
+  }
+
+  /** Moves her skirt, cape and drape on over the pose she is in now. */
+  private sway(drift: THREE.Vector3): void {
+    const { skirt, cape, drape } = this.outfit, { under } = this;
+    const moved = this.moved;
+    for (const name of CARRIED) {
+      const { parent, start } = moved.get(name)!, bone = this.body.bones.get(name)!, now = moved.get(name)!.matrix;
+      // Every bone turns about its start, and only the hips change places.
+      now.makeRotationFromQuaternion(bone.quaternion).setPosition(AT.copy(start).applyQuaternion(bone.quaternion).negate().add(parent ? start : bone.position));
+      if (parent) now.premultiply(moved.get(parent)!.matrix);
     }
-    if (billow) for (const cloth of this.outfit.skirt) cloth.update(time, drift, limbs);
+    for (const { rod, bone, from, to } of under) {
+      rod.from.copy(from).applyMatrix4(moved.get(bone)!.matrix);
+      rod.to.copy(to).applyMatrix4(moved.get(bone)!.matrix);
+    }
+    const flow = { dt: this.still, drift };
+    skirt.move({ ...flow, anchor: moved.get('pelvis')!.matrix, limbs: this.legs });
+    drape.follow(this.arms.map((arm) => arm.swing));
+    cape.move({ ...flow, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves }, skirt);
+    this.still = 0;
   }
 
   settle(change: Change): void {
     this.plumage.update(this.wings.open, this.wings.beat, blendOf(change));
-  }
-
-  /** Where her thighs and calves are, measured from her hips, so that the skirt can lie over them. */
-  private legs(): Limb[] {
-    return ['l', 'r'].flatMap((s) => {
-      const hip = this.body.rest.get(`thigh_${s}`)!, shin = this.body.rest.get(`calf_${s}`)!;
-      const thigh = this.body.bones.get(`thigh_${s}`)!.quaternion, calf = this.body.bones.get(`calf_${s}`)!.quaternion;
-      const knee = hip.end.clone().sub(hip.start).applyQuaternion(thigh).add(hip.start);
-      const ankle = shin.end.clone().sub(shin.start).applyQuaternion(calf).applyQuaternion(thigh).add(knee);
-      return [{ from: hip.start, to: knee, radius: [0.094, 0.064], swing: { turn: thigh, rest: hip.end } }, { from: knee, to: ankle, radius: [0.064, 0.045] }];
-    });
   }
 
   /** Each spell has its own gesture, the same ones as in first person. */

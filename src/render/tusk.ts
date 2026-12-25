@@ -11,7 +11,7 @@ import type { Force } from './flick';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { atPeak, BRUTE, css, glowSprite, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
-import { Cloth, type Limb } from './shape';
+import { type Limb, Strip } from './shape';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
@@ -209,7 +209,7 @@ export class Tusk implements Figure {
   private figure = new THREE.Group();
   private body = new Body(this.figure, tuskData);
   private arms = [-1, 1].map((side) => new Arm(this.body, side));
-  private skirt: Cloth[] = [];
+  private skirt: Strip[] = [];
   private ember: Ember;
   /** The casting hand, and the one that isn't casting. */
   private pose = { ...HAND_POSES.ember };
@@ -250,13 +250,12 @@ export class Tusk implements Figure {
       const across = beside.sub(middle).setLength(1), out = new THREE.Vector3(-across.z, 0, across.x);
       if (out.dot(middle) < 0) out.negate();
       const point = wide ? 0.13 : 0.1;
-      const piece = new Cloth(wide ? broad! : narrow!, (u, v, p) => {
+      const piece = new Strip(wide ? broad! : narrow!, (u, v, p) => {
         const end = Math.max(0, (v - 1 + point) / point);
         const half = (width / 2) * (0.86 + 0.14 * v) * (1 - end * 0.98);
         p.copy(middle).addScaledVector(across, (u * 2 - 1) * half).addScaledVector(out, lift + 0.022 + length * v * (wide ? 0.1 : 0.17));
         p.y = 1.01 - length * v;
       }, length * 0.8, angle, lift + 0.012);
-      piece.stiff = true;
       this.skirt.push(piece);
       anchor.add(piece.mesh);
     };
