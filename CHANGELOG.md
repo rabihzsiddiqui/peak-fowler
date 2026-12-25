@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 11
 
+- **11.20** (2026-12-24) A held gold Bolt shines aloud, and a fuller voice for Tusk that no longer flutters
 - **11.10** (2026-12-24) A gold mark on the crosshair for every hit, and a larger red one for a kill
 - **11.00** (2026-12-24) A volume slider for voices
 
