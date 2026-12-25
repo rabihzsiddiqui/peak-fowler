@@ -7,12 +7,12 @@ import { css, HERO, painted, rehue, surface } from './palette';
 /** Half the width of the picture, in metres. */
 const HALF = 0.09;
 /** The unit the face is designed in. */
-const UNIT = 0.000972;
+export const UNIT = 0.000972;
 
 type Points = [number, number][];
 /** The edges of the lids and the fold over the upper one, from the inner corner outwards. The first two match tools/sculpt-face.mjs. */
-const UPPER: Points = [[18.5, 7.4], [22, 4.3], [26, 1], [30, -1.7], [34.5, -3.6], [40, -4.6], [46, -4.9], [51, -4.8], [55.5, -4.3]];
-const LOWER: Points = [[18.5, 7.4], [22.5, 6.7], [28, 7.5], [35, 8.3], [41, 7.8], [46, 6.2], [50.5, 3], [53.5, -0.7], [55.5, -4.3]];
+export const UPPER: Points = [[18.5, 7.4], [22, 4.3], [26, 1], [30, -1.7], [34.5, -3.6], [40, -4.6], [46, -4.9], [51, -4.8], [55.5, -4.3]];
+export const LOWER: Points = [[18.5, 7.4], [22.5, 6.7], [28, 7.5], [35, 8.3], [41, 7.8], [46, 6.2], [50.5, 3], [53.5, -0.7], [55.5, -4.3]];
 const FOLD: Points = [[21.5, -1.5], [24.5, -5.4], [29.5, -8.6], [35, -9.8], [42, -10.3], [51, -10.5], [62, -10.2]];
 /** How far each iris is from the middle of her face. */
 const IRIS = 36.5;
@@ -183,7 +183,8 @@ function eyeTexture(): THREE.Texture {
   });
 }
 
-export function wearFace(body: Body, cloth?: number): void {
+/** Puts on her face, and returns the parts of it that move with her expressions. */
+export function wearFace(body: Body, cloth?: number): { face: THREE.Mesh; lashes: THREE.Mesh } {
   const { head, eyes } = body.size;
   const shape = body.geometry('head');
   // The back of her head takes its colour from the plain lower edge, so the face does not show there too.
@@ -193,7 +194,7 @@ export function wearFace(body: Body, cloth?: number): void {
   skin.emissive.set(0xffffff);
   skin.emissiveMap = skin.map;
   skin.emissiveIntensity = 0.12;
-  body.wear(shape, skin);
+  const face = body.wear(shape, skin);
 
   const balls = body.geometry('eyes');
   project(balls, (x, y) => {
@@ -205,5 +206,6 @@ export function wearFace(body: Body, cloth?: number): void {
   look.emissiveMap = look.map;
   look.emissiveIntensity = 0.3;
   body.wear(balls, look);
-  body.wear(body.geometry('lashes'), surface(0x0c0c1e, { doubleSided: true, rim: 0 }));
+  const lashes = body.wear(body.geometry('lashes'), surface(0x0c0c1e, { doubleSided: true, rim: 0 }));
+  return { face, lashes };
 }
