@@ -76,6 +76,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness. Name some, as in `node tools/bake-sounds.mjs bolt`, to build only those.
 - `tools/cut-voice.mjs` cuts Kestrel's voice out of longer recordings, which are not in the repository, and evens out how loud the takes are. It also turns them into Tusk's voice, which needs an ffmpeg with `rubberband`.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
+- `tools/export-kestrel` saves her as `kestrel_export.glb`, with her bones, face shapes and moves, for Blender or Unreal. Run `npm run dev`, open `/tools/export-kestrel/` at the address it prints and press the button. It is not part of the game.
 - `tools/bake-bird.mjs` builds her bird, feather by feather. It needs no source files.
 - `tools/bake-tusk.mjs` builds Tusk from the same source files. `clay.mjs` is the sculpting kit, `sculpt-boar.mjs` the boar, `tusk-parts.mjs` their fur, horn and metal, and `mesh.mjs` what all the body tools share.
 
