@@ -21,7 +21,7 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'paw',
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
-  ray: { roll: 0.6, wrist: 0, thumb: 0.45, index: 0, middle: 1, ring: 1.1, pinky: 1.15, palm: 0 },
+  ray: { roll: 0.75, wrist: 0.12, thumb: 0.5, index: 0.06, middle: 1.15, ring: 1.22, pinky: 1.26, palm: 0 },
   // The free hand between casts: claws half closed, ready to grab.
   guard: { roll: 0.15, wrist: 0, thumb: 0.4, index: 0.6, middle: 0.66, ring: 0.7, pinky: 0.74, palm: 1 },
   // Running: palms to his sides, claws half closed.
@@ -314,7 +314,7 @@ export class Tusk implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: up * 2.75 + down * 1.62, splay: lerp(0.3, 0.1, busy), twist: 0, elbow: lerp(0.4, 0.25, busy) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? this.fighter.gesture(this.pose) : this.free, 0, base.slerp(STILL, taken));
+      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? this.fighter.gesture(this.pose) : this.fighter.loosen(this.free), 0, base.slerp(STILL, taken));
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);

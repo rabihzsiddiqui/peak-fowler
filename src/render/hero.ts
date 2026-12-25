@@ -23,7 +23,7 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPos
   bolt: { roll: 1.4, wrist: 0.6, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
   charged: { roll: 1.5, wrist: 1.15, thumb: -0.1, index: -0.05, middle: -0.05, ring: -0.02, pinky: 0, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 },
-  ray: { roll: 0.6, wrist: 0, thumb: 0.45, index: 0, middle: 1.1, ring: 1.2, pinky: 1.25, palm: 0 },
+  ray: { roll: 0.75, wrist: 0.14, thumb: 0.5, index: 0.08, middle: 1.32, ring: 1.42, pinky: 1.45, palm: 0 },
   // Fingers long and together, like the tip of a wing.
   wing: { roll: 1.5, wrist: 0, thumb: 0.1, index: 0.02, middle: 0.04, ring: 0.06, pinky: 0.08, palm: 0.5 },
   // The free hand between casts: fingers hooked and ready.
@@ -264,7 +264,7 @@ export class Hero implements Figure {
       const { pose, base } = arms[i]!;
       const changing = { swing: lerp(-0.04 + dip * 0.5 + tuck * 0.9, 0, spread), splay: lerp(0.16 - dip * 0.12, 1.62 + soar * 0.3, spread), twist: 0, elbow: lerp(0.2 + dip * 0.8 + tuck * 1.1, 0.06, spread) };
       for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? this.fighter.gesture(this.pose) : this.free, beat * spread, base.slerp(STILL, taken));
+      arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? this.fighter.gesture(this.pose) : this.fighter.loosen(this.free), beat * spread, base.slerp(STILL, taken));
     });
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
 

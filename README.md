@@ -56,12 +56,14 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. Ivory, his alternate look, has a pale hide and green straps.
     - `change.ts` has the move between hunter and animal, which tumbles the way they are going, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears, fitted to the skin with `surfaceRay.ts`.
+    - `idle.ts` has what hands and bodies do at rest: breathing, shifting weight, and playing with the spell in hand after a few quiet seconds.
     - `flame.ts` is the fire in Tusk's hand, which grows as he charges Ember.
     - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.
     - `props.ts` has the pickups and the jump pads.
     - `lob.ts` is the timing of Ember's throw, shared by the hand, the body and the fireball.
     - `flick.ts` is the cast of a quick Bolt in first person: the arm, the wrist and each finger, and how one shot flows into the next.
     - `downfall.ts` is what is seen when someone is defeated.
+    - `splash.ts` is a charged Bolt landing: a flash, splinters of light, and threads of it that fork over the surface it struck.
     - `eruption.ts` is Ember's blast: fire that turns to smoke, a wave as wide as the damage, a flash of light and a scorch mark.
     - `bloom.ts` draws the bird's seeds and the burst they open into, and `beam.ts` draws Ray.
     - `morph.ts` makes a hunter and their animal grow into each other: head to head, arm to wing or front leg, each part moves, turns and resizes until the two match.

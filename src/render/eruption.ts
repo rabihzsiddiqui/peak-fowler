@@ -15,7 +15,7 @@ const POOL = 6;
 const FIRE = { plain: 0.88, charged: 1.25 }, WAVE = 0.5, SCORCH = 5;
 const BILLOWS = 18, SHARDS = 30;
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 float grain(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float cloud(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -33,7 +33,7 @@ vec3 hot(float t) {
 }`;
 
 /** Sends anything that would go into the surface back out of it. */
-const AWAY = 'vec3 away(vec3 way) { return normalize(way - 2.0 * min(0.0, dot(way, normal2)) * normal2 + normal2 * 0.3); }';
+export const AWAY = 'vec3 away(vec3 way) { return normalize(way - 2.0 * min(0.0, dot(way, normal2)) * normal2 + normal2 * 0.3); }';
 
 const BILLOW_VERTEX = `
   uniform float age, radius;
@@ -157,7 +157,7 @@ const cover = (uniforms: Uniforms, vertexShader: string, fragmentShader: string)
   new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide, transparent: true, depthWrite: false, premultipliedAlpha: true });
 
 /** Copies of one square, each with its own direction, evenly spread, and three random numbers from 0 to 1. */
-function scattered(count: number): THREE.InstancedBufferGeometry {
+export function scattered(count: number): THREE.InstancedBufferGeometry {
   const square = new THREE.PlaneGeometry(1, 1), geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', square.getAttribute('position'));
   geometry.setIndex(square.getIndex());
@@ -218,7 +218,7 @@ export function faceNear(pos: Vec3, solids: Solid[]): Face | undefined {
 }
 
 /** How far a mark can spread on a surface, up to `most`, before it would hang over an edge. */
-function roomOn({ at, normal }: Face, turn: THREE.Quaternion, most: number, solids: Solid[]): number {
+export function roomOn({ at, normal }: Face, turn: THREE.Quaternion, most: number, solids: Solid[]): number {
   const from = new THREE.Vector3(), to = new THREE.Vector3();
   for (const share of [1, 0.75, 0.5, 0.3]) {
     let whole = true;

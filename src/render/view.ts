@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EMBER, HUNTERS, MINE, type HunterId } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
-import { bodySpheres, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player, type Shot } from '../sim/game';
+import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import type { Theme } from '../sim/room';
 import type { Graphics } from '../settings';
@@ -28,6 +28,7 @@ import { buildScenery, type Scenery } from './scenery';
 import { buildStands, type Stands } from './stands';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
+import { Splashes } from './splash';
 import { Tusk } from './tusk';
 import { WARD_LIGHT, wardOf } from './ward';
 
@@ -58,6 +59,9 @@ const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.
 const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
 const TAIL: Spray = { ...FLAME, spread: 0.2 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
+/** Where a charged Bolt lands: the least charge that shows, how far its light flies in metres from no charge to a full one and for a gold one, and the motes it leaves. */
+const SPLASH = { from: 0.12, least: 0.35, full: 1.15, gold: 1.6 };
+const SPRINKLE: Spray = { color: SPELL_COLOURS.bolt, spread: 0.1, speed: 6, life: 0.75, size: 0.13, weight: 3 };
 /** Light thrown back from where Ray strikes. */
 const GLINT: Spray = { color: SPELL_COLOURS.ray, spread: 0.05, speed: 4.5, life: 0.4, size: 0.12, weight: 2 };
 /** Motes that hang in the air after one of the bird's seeds bursts. */
@@ -130,6 +134,7 @@ export class View {
   private scenery!: Scenery;
   private blooms!: Blooms;
   private eruptions!: Eruptions;
+  private splashes!: Splashes;
   private downfalls!: Downfalls;
   private rays: Beam[] = [];
   private puffs: { mesh: Glow; age: number }[] = [];
@@ -311,6 +316,8 @@ export class View {
     add(this.blooms.group);
     this.eruptions = new Eruptions(game.room.solids);
     add(this.eruptions.group);
+    this.splashes = new Splashes(game.room.solids);
+    add(this.splashes.group);
     this.downfalls = new Downfalls();
     add(this.downfalls.group);
     this.rays = Array.from({ length: RAY_POOL }, () => new Beam());
@@ -448,6 +455,11 @@ export class View {
         this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
         this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
       }
+      if (e.type === 'burst' && e.charge > SPLASH.from) {
+        const color = e.over ? OVERCHARGED : SPELL_COLOURS.bolt, size = e.over ? SPLASH.gold : THREE.MathUtils.lerp(SPLASH.least, SPLASH.full, e.charge);
+        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), size, color, e.body);
+        if (!e.over) this.sparks.spray(Math.round(6 + 16 * e.charge), e.pos, { ...SPRINKLE, speed: 3 + 3 * e.charge });
+      }
       if (e.type === 'burst' && e.over) {
         this.puff(e.pos, 5, OVERCHARGED);
         this.sparks.spray(45, e.pos, BURST);
@@ -565,6 +577,7 @@ export class View {
     this.stands.update(this.time);
     this.blooms.update(step, game.mines, MINE.fuse);
     this.eruptions.update(step);
+    this.splashes.update(step);
     this.downfalls.update(step);
     for (const avatar of this.avatars) {
       avatar.lobbed += step;
