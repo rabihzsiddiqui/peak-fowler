@@ -4,6 +4,7 @@ import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
 import { carryHunter, type Change, ease, hunterGone, pathOf, Shine, swell } from './change';
+import { Expression } from './expression';
 import { wearFace } from './face';
 import { Fighter, type Style } from './fighter';
 import { openHand, type Figure, type Motion } from './figure';
@@ -113,6 +114,7 @@ export class Hero implements Figure {
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private fighter = new Fighter(this.body, STYLE, 'kestrel');
+  private expression: Expression;
   readonly shine: Shine;
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
@@ -141,7 +143,7 @@ export class Hero implements Figure {
   constructor(cloth?: number) {
     this.group.add(this.figure);
     shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));
-    wearFace(this.body, cloth);
+    this.expression = new Expression(wearFace(this.body, cloth), this.body.size.head.eyes);
     this.outfit = dress(this.body, dyes(cloth));
     this.plumage = new Plumage(this.body, dyes(cloth));
     this.figure.add(this.plumage.mesh);
@@ -212,6 +214,7 @@ export class Hero implements Figure {
 
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
+    this.expression.fire(charge < 0.5);
   }
 
   update(p: Player, motion: Motion): void {
@@ -254,6 +257,7 @@ export class Hero implements Figure {
       set('head', pitch * 0.3 + glide * 0.55);
     }
 
+    this.expression.update(p, dt);
     this.holdHand(p, dt);
     this.arms.forEach((arm, i) => {
       const { pose, base } = arms[i]!;
