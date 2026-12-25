@@ -40,6 +40,15 @@ describe('her voice', () => {
     expect(voice.wants('leap', 11)).toBe(true);
   });
 
+  it('lets a shout or pain end the strain of charging, and nothing less', () => {
+    const voice = new Voice();
+    voice.speak('strain', 5, 0.8);
+    expect(voice.straining(5.5)).toBe(true);
+    expect((['jump', 'leap', 'change', 'cast', 'overcast', 'light'] as const).map((line) => voice.wants(line, 5.5))).toEqual([false, false, false, true, true, true]);
+    voice.stop();
+    expect(voice.wants('change', 5.5)).toBe(true);
+  });
+
   it('does not groan at every hit of a rapid burst', () => {
     const voice = new Voice();
     let groans = 0;

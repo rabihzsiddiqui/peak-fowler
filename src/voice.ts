@@ -5,13 +5,20 @@ import type { GameEvent, Player } from './sim/game';
  * Quick shots and burning stay silent: a voice on everything that happens many times a second soon grates.
  */
 
-/** `jump` is a breath, `leap` a jump in the air, `change` turning into the bird, `return` turning back, `cast` a charged shot and `overcast` a gold one. */
-export type Line = 'jump' | 'leap' | 'change' | 'return' | 'cast' | 'overcast' | 'light' | 'heavy' | 'death';
+/** `jump` is a breath, `leap` a jump in the air, `change` turning into the bird, `return` turning back, `strain` holding a charge,
+ * `cast` a charged shot and `overcast` a gold one. */
+export type Line = 'jump' | 'leap' | 'change' | 'return' | 'strain' | 'cast' | 'overcast' | 'light' | 'heavy' | 'death';
 
 /** A hit that takes this much health hurts badly: a charged Bolt, Ray, a direct Ember, the bird's seed or a boar. */
 const HEAVY_HIT = 30;
 /** Shots with at least this much charge get a shout. Those below sound like ordinary ones. */
 const HEAVY_CHARGE = 0.5;
+
+/**
+ * Now and then she can be heard straining as she charges: from this much charge, in this share of charges. It ends about when
+ * the shot turns gold.
+ */
+export const STRAIN = { from: 0.45, chance: 0.4 };
 
 /** What matters more cuts short what matters less. `gap` is how many seconds must pass before the same is said again. */
 const LINES: Record<Line, { rank: number; gap: number }> = {
@@ -19,6 +26,7 @@ const LINES: Record<Line, { rank: number; gap: number }> = {
   leap: { rank: 1, gap: 1 },
   change: { rank: 2, gap: 1.5 },
   return: { rank: 2, gap: 1.5 },
+  strain: { rank: 2, gap: 4 },
   cast: { rank: 3, gap: 2 },
   overcast: { rank: 4, gap: 0 },
   light: { rank: 5, gap: 1.2 },
@@ -54,6 +62,16 @@ export class Voice {
   wants(line: Line, now: number): boolean {
     const { rank, gap } = LINES[line];
     return now - (this.last.get(line) ?? -Infinity) >= gap && (now >= this.until || rank > LINES[this.line].rank);
+  }
+
+  /** Whether she is straining at the moment. */
+  straining(now: number): boolean {
+    return this.line === 'strain' && now < this.until;
+  }
+
+  /** Breaks off what is being said. */
+  stop(): void {
+    this.until = 0;
   }
 
   speak(line: Line, now: number, seconds: number): void {

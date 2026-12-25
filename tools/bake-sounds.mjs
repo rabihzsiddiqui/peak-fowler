@@ -271,6 +271,11 @@ function save(name, sound, target) {
     sound = sound.map((v) => Math.tanh(v * gain * 0.9));
   }
   const fade = 0.03 * RATE;
+  if (!repeats) {
+    // An echo goes on long after it can be heard, and that would only take up space.
+    const faint = sound.reduce((most, v) => Math.max(most, Math.abs(v)), 0) * 0.002;
+    sound = sound.slice(0, sound.findLastIndex((v) => Math.abs(v) > faint) + Math.round(fade));
+  }
   let peak = 0;
   const bytes = Buffer.alloc(44 + sound.length * 2);
   sound.forEach((v, i) => {
