@@ -4,6 +4,7 @@ import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
 import { carryHunter, ease, hunterGone, pathOf, Shine, swell } from './change';
+import { Expression } from './expression';
 import { Fighter, type Style } from './fighter';
 import { Flame } from './flame';
 import { openHand, type Figure, type Motion } from './figure';
@@ -12,6 +13,7 @@ import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { atPeak, BRUTE, css, glowSprite, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
 import { type Limb, Strip } from './shape';
+import { Lids, tuskLooks } from './tuskLooks';
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
@@ -100,9 +102,10 @@ function bleach(color: THREE.Color, fur: boolean): void {
 const shade = { h: 0, s: 0, l: 0 };
 
 /**
- * Puts on every part of a model made by tools/bake-tusk.mjs. `coat` is the grain of the hide.
+ * Puts on every part of a model made by tools/bake-tusk.mjs, and returns them by name. `coat` is the grain of the hide.
  */
-export function wearHide(body: Body, { dye, pale }: Skin, coat: [number, number, number] = [150, 150, 150]): void {
+export function wearHide(body: Body, { dye, pale }: Skin, coat: [number, number, number] = [150, 150, 150]): Map<string, THREE.Mesh> {
+  const worn = new Map<string, THREE.Mesh>();
   const looks = {
     flesh: surface(0xffffff, { coloured: true, roughness: 0.62, rim: 0.45, grain: { strength: 0.26, scale: coat } }),
     fur: surface(0xffffff, { coloured: true, roughness: 1, rim: 0.05 }),
@@ -118,8 +121,11 @@ export function wearHide(body: Body, { dye, pale }: Skin, coat: [number, number,
     if (!geometry) continue;
     if (pale && (name === 'flesh' || name === 'fur')) geometry = recoloured(geometry, (color) => bleach(color, name === 'fur'));
     // Fur has many small tips that would cost a lot in shadows and hardly change them.
-    shaded(body.wear(geometry, material)).castShadow = name !== 'fur';
+    const mesh = shaded(body.wear(geometry, material));
+    mesh.castShadow = name !== 'fur';
+    worn.set(name, mesh);
   }
+  return worn;
 }
 
 /** The live ember that sits in the gold setting on his strap. It faces -z. */
@@ -220,18 +226,22 @@ export class Tusk implements Figure {
   private blaze = 0;
   private flash = 0;
   private fighter = new Fighter(this.body, STYLE, 'tusk');
+  private expression: Expression;
+  private lids: Lids;
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, hunterPart);
 
   constructor(skin: Skin) {
     this.group.add(this.figure);
-    wearHide(this.body, skin);
+    const worn = wearHide(this.body, skin);
+    this.expression = new Expression(tuskLooks(worn));
+    this.lids = new Lids(worn.get('flesh')!);
     const { hips, jewel } = this.body.facts as Facts;
     this.ember = new Ember(jewel);
     this.body.anchor('spine_03').add(this.ember.group);
     this.addSkirt(skin.dye!, hips);
     this.eyes.position.set(0, 1.7, -0.22);
-    this.body.anchor('head').add(this.eyes);
+    this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic, this.flame.mesh);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember);
@@ -267,6 +277,7 @@ export class Tusk implements Figure {
 
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
+    this.expression.fire(charge < 0.5);
   }
 
   update(p: Player, motion: Motion): void {
@@ -326,6 +337,9 @@ export class Tusk implements Figure {
     const { blaze, flash } = this;
     this.flame.update(time, fed ? 0.2 + fed * 0.3 + blaze * 0.15 + flash * 0.3 : 0, fed ? 0.3 + fed * 0.6 + blaze * 0.3 + flash * 0.4 : 0, Math.max(fed * 0.6, blaze));
     this.ember.update(time, fed * 0.6 + blaze * 0.4 + flash);
+    // Holding a full charge, he snarls the hardest.
+    this.expression.update(peak && !p.over ? { ...p, over: 1 } : p, dt);
+    this.lids.show(this.expression.now);
     magicColour(p, this.magic.material.color);
     // A little magic smoulders in his hand between casts.
     const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);

@@ -1,21 +1,33 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import bodyData from '../src/assets/body/body.bin?inline';
+import tuskData from '../src/assets/tusk/tusk.bin?inline';
 import { Body } from '../src/render/body';
-import { Expression, LOOK_IDS, type LookId } from '../src/render/expression';
+import { Expression, type LookId, type Mood } from '../src/render/expression';
 import { UNIT } from '../src/render/face';
+import { kestrelLooks } from '../src/render/kestrelLooks';
+import { Lids, tuskLooks } from '../src/render/tuskLooks';
 
 const body = new Body(new THREE.Group(), bodyData), level = body.size.head.eyes;
 
+const LOOK_IDS: LookId[] = ['smirk', 'stare', 'wince', 'blink'];
+
 function start() {
   const face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
-  const expression = new Expression({ face, lashes }, level);
-  const seconds = (time: number, now: { charge?: number; over?: number; health?: number } = {}) => {
-    for (let t = 0; t < time; t += 1 / 60) expression.update({ charge: 0, over: 0, health: 100, ...now }, 1 / 60);
+  const expression = new Expression(kestrelLooks({ face, lashes }, level));
+  /** Lets time pass, and returns how strongly each look was shown at most. They run about unless told otherwise, so they don't blink. */
+  const seconds = (time: number, mood: Partial<Mood> = {}) => {
+    const most = { smirk: 0, stare: 0, wince: 0, blink: 0 };
+    for (let t = 0; t < time; t += 1 / 60) {
+      expression.update({ charge: 0, over: 0, health: 100, grounded: true, vel: { x: 0, z: 8 }, ...mood }, 1 / 60);
+      for (const id of LOOK_IDS) most[id] = Math.max(most[id], shown(id));
+    }
+    return most;
   };
-  const shown = (id: LookId) => face.morphTargetInfluences![LOOK_IDS.indexOf(id)]!;
+  const shown = (id: LookId) => face.morphTargetInfluences![face.morphTargetDictionary![id]!]!;
   return { expression, face, lashes, seconds, shown };
 }
+const STILL = { vel: { x: 0, z: 0 } };
 
 /** Where a point is while a look is shown this strongly: her right, up and forwards. */
 function place(geometry: THREE.BufferGeometry, i: number, look = 0, share = 0): [number, number, number] {
@@ -27,12 +39,12 @@ describe('what her face shows', () => {
   it('is nothing until something happens, and nothing again afterwards', () => {
     const { expression, seconds, shown } = start();
     seconds(1);
-    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0]);
+    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0]);
     expression.fire(true);
     seconds(0.3, { health: 60 });
     seconds(0.5, { charge: 1, health: 60 });
     seconds(4, { health: 60 });
-    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0]);
+    expect(LOOK_IDS.map(shown)).toEqual([0, 0, 0, 0]);
   });
 
   it('smirks after quick shots, and not after charged ones', () => {
@@ -77,6 +89,73 @@ describe('what her face shows', () => {
     light.seconds(0.12, { health: 97 });
     hard.seconds(0.12, { health: 50 });
     expect(hard.shown('wince')).toBeGreaterThan(light.shown('wince') + 0.2);
+  });
+});
+
+describe('blinking', () => {
+  it('happens every few seconds while standing still, and is over quickly', () => {
+    const { seconds, shown } = start();
+    let blinks = 0, shut = 0, before = 0;
+    for (let i = 0; i < 60 * 60; i++) {
+      seconds(1 / 120, STILL);
+      if (shown('blink') > 0.5 && before <= 0.5) blinks++;
+      if (shown('blink') > 0.5) shut++;
+      before = shown('blink');
+    }
+    expect(blinks).toBeGreaterThan(8);
+    expect(blinks).toBeLessThan(40);
+    expect(shut / blinks).toBeLessThan(10);
+  });
+
+  it('does not happen on the move, in the air, while charging or while hurt', () => {
+    for (const mood of [{}, { ...STILL, grounded: false }, { ...STILL, charge: 0.5 }, { ...STILL, health: 0 }]) expect(start().seconds(20, mood).blink).toBe(0);
+  });
+
+  it('shuts the eyes all the way', () => {
+    const { face: { geometry } } = start(), blink = LOOK_IDS.indexOf('blink');
+    // The middle of the upper and of the lower edge of her right eye.
+    const [upper, lower] = [4.6, -8].map((height) => {
+      let best = Infinity, found = 0;
+      for (let i = 0; i < geometry.getAttribute('position').count; i++) {
+        const [x, y, z] = place(geometry, i), d = Math.hypot(x - 40, y - height);
+        if (z > 118 && d < best) [best, found] = [d, i];
+      }
+      return place(geometry, found, blink, 1)[1];
+    });
+    expect(Math.abs(upper! - lower!)).toBeLessThan(1);
+  });
+});
+
+describe("Tusk's face", () => {
+  const tusk = new Body(new THREE.Group(), tuskData);
+  const worn = new Map(['flesh', 'fur', 'horn'].map((name) => [name, new THREE.Mesh(tusk.geometry(name))]));
+  const parts = tuskLooks(worn), flesh = parts[0]!;
+
+  it('moves nothing below his neck', () => {
+    for (const { geometry } of parts) for (const by of geometry.morphAttributes.position!) for (let i = 0; i < by.count; i++) {
+      if (geometry.getAttribute('position').getY(i) < 1.42) expect(Math.hypot(by.getX(i), by.getY(i), by.getZ(i))).toBe(0);
+    }
+  });
+
+  it('lays his ears back when he is hurt, and leaves his earring where it hangs', () => {
+    const at = flesh.geometry.getAttribute('position'), by = flesh.geometry.morphAttributes.position![flesh.morphTargetDictionary!.wince!]!;
+    let tip = 0;
+    for (let i = 0; i < at.count; i++) if (at.getY(i) > at.getY(tip)) tip = i;
+    expect(by.getZ(tip)).toBeGreaterThan(0.03);
+    expect(by.getY(tip)).toBeLessThan(-0.05);
+    for (let i = 0; i < at.count; i++) if (Math.hypot(at.getX(i) + 0.13, at.getY(i) - 1.73, at.getZ(i) + 0.1) < 0.012) expect(Math.hypot(by.getX(i), by.getY(i), by.getZ(i))).toBeLessThan(0.012);
+  });
+
+  it('turns his lids down over his eyes', () => {
+    const lids = new Lids(flesh), look = { smirk: 0, stare: 0, wince: 0, blink: 0 };
+    const edge = () => lids.mesh.rotation.x;
+    const open = edge();
+    lids.show({ ...look, stare: 1 });
+    const stare = edge();
+    lids.show({ ...look, blink: 1 });
+    expect(open).toBeGreaterThan(stare);
+    expect(stare).toBeGreaterThan(0);
+    expect(edge()).toBeLessThan(-0.4);
   });
 });
 
