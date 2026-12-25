@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 11
 
+- **11.60** (2026-12-25) Ray points a finger again, and hurts to cast: the shot throws the hand back and bursts it open
 - **11.50** (2026-12-25) Ray is cast with a flat hand that chops forward, and its beam swings along with the hand
 - **11.40** (2026-12-24) A new pointing hand for Ray, hunters who play with their spells while they rest, and a charged Bolt that bursts where it lands
 - **11.30** (2026-12-24) A held gold Bolt hums on from the sound of its build-up, and Tusk's change is a thud and his voice

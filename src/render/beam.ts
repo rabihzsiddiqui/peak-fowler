@@ -65,7 +65,7 @@ export class Beam {
     this.mesh.material.uniforms.to!.value.copy(to);
   }
 
-  /** It stays with the hand that cast it, and swings along as that chops down. */
+  /** It stays with the hand that cast it, and moves along as that is thrown back. */
   update(dt: number, hand: (by: number) => THREE.Vector3): void {
     this.age += dt;
     this.mesh.visible = this.age < LIFE;

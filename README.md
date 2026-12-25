@@ -56,6 +56,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. Ivory, his alternate look, has a pale hide and green straps.
     - `change.ts` has the move between hunter and animal, which tumbles the way they are going, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, and `jewellery.ts` the gold chains it wears, fitted to the skin with `surfaceRay.ts`.
+    - `recoil.ts` is what Ray's shot does to the hand that casts it, in first person and from outside.
     - `idle.ts` has what hands and bodies do at rest: breathing, shifting weight, and playing with the spell in hand after a few quiet seconds.
     - `flame.ts` is the fire in Tusk's hand, which grows as he charges Ember.
     - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.

@@ -8,8 +8,9 @@ import { Flick, type Force, releaseOf } from './flick';
 import { Hand } from './hand';
 import { handIdle, Idle } from './idle';
 import { HandChain } from './jewellery';
-import { follow, type Keys, kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
+import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
 import { atPeak, BRUTE, flareSprite, glowSprite, LEATHER, magicColour, OVERCHARGED, shaded, SKIN, surface } from './palette';
+import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { grid } from './shape';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
@@ -69,16 +70,16 @@ const GESTURES: Record<SpellId, Gesture> = {
     behind: -0.1,
     cast: { back: 0, lift: 0, flick: 0 },
   },
-  // A flat hand held up like a blade, fingers together and the thumb laid along them, with the light behind them.
+  // One finger points at the target. The wrist is raised, so that the finger dips from its knuckle to lie along the aim
+  // and leads the eye to the crosshair. The others are tucked in under the palm, with the thumb resting beside them.
   ray: {
-    arm: [0.4, 0.19],
-    wrist: [0.55, 0.12],
-    roll: -0.2,
+    arm: [0.34, 0.19],
+    wrist: [0.37, 0.13],
+    roll: -0.17,
     offset: [0, 0, 0],
-    digits: [finger(0.12, 0.3, 0.3, -0.5, 0.5), finger(0.03, 0.1, 0.06, -0.07), finger(0.05, 0.12, 0.07, -0.02), finger(0.09, 0.15, 0.09, 0.04), finger(0.15, 0.2, 0.1, 0.13)],
-    focus: [-0.002, -0.034, -0.135],
-    glow: 0.05,
-    behind: 0.1,
+    digits: [finger(0.26, 0.4, 0.55, -0.06, 0.45), finger(0.35, 0.13, 0.06, 0.07), finger(1.08, 1.5, 0.75, 0.02), finger(1.2, 1.6, 0.8), finger(1.25, 1.6, 0.8, -0.05)],
+    glow: 0.034,
+    behind: 0,
     cast: { back: 0, lift: 0, flick: 0 },
   },
 };
@@ -133,12 +134,13 @@ const HEAVY_CUP: Gesture = {
   digits: [finger(0.1, 0.4, 0.7, -0.1), ...GESTURES.ember.digits.slice(1)] as Gesture['digits'],
 };
 
-/** Tusk's Ray: the same blade from a thicker hand, which can't close or flatten as far. */
-const HEAVY_BLADE: Gesture = {
+/** Tusk's Ray: a fist with one claw out, and the thick thumb held low so that the pointing finger stands clear. */
+const HEAVY_POINT: Gesture = {
   ...GESTURES.ray,
-  arm: [0.4, 0.26],
-  wrist: [0.5, 0.05],
-  digits: [finger(0.25, 0.35, 0.4, -0.45, 0.3), finger(0.06, 0.16, 0.1, -0.08), finger(0.09, 0.18, 0.1, -0.02), finger(0.13, 0.2, 0.12, 0.05), finger(0.18, 0.24, 0.14, 0.14)],
+  arm: [0.34, 0.26],
+  wrist: [0.3, 0.08],
+  roll: -0.1,
+  digits: [finger(0.35, 0.45, 0.7, -0.15, 0.2), finger(0.22, 0.12, 0.08, 0.06), finger(1.05, 1.3, 0.65, 0.02), finger(1.15, 1.35, 0.65, -0.04), finger(1.2, 1.35, 0.65, -0.1)],
 };
 
 /**
@@ -148,7 +150,7 @@ const HEAVY_BLADE: Gesture = {
  */
 const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place: Record<SpellId, [number, number, number]>; gestures: Record<SpellId, Gesture>; charged: Gesture }> = {
   kestrel: { size: 0.9, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0.015, -0.025, -0.035], ember: [0.015, -0.03, -0.035], ray: [0.015, -0.02, -0.035] }, gestures: GESTURES, charged: CHARGED },
-  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.075, -0.055, -0.115], ember: [0.15, -0.12, -0.155], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_BLADE }, charged: HEAVY_CHARGED },
+  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.075, -0.055, -0.115], ember: [0.15, -0.12, -0.155], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
 /** How a charge draws the hand back, ready to throw: its place, and how far the forearm and the wrist tip up. */
@@ -166,27 +168,15 @@ const OPENED = { bend: 0.62, grip: [[0.25, 0.6, 0.5], [0.45, 1, 0.7]], knuckle: 
 /** How big a star of light each kind of Bolt leaves in the palm. */
 const STAR: Record<Force, number> = { quick: 0.42, full: 0.7, gold: 0.85 };
 
-/**
- * Ray's shot is a chop: the raised hand turns its edge down and cuts towards the target, follows through, then swings
- * round to the side and up again. It is home a moment before the light is. The fingers keep still, so that all of it
- * comes from the arm and the wrist. Seconds since the shot, then how far the hand is to the right, up and back in metres,
- * how far the forearm tips up and swings to the right, how far the hand rolls over, and how far the wrist bends up and to
- * the right.
- */
-const CHOP: Keys = [
-  [0, 0, 0, 0, 0, 0, 0, 0, 0],
-  [0.06, -0.02, -0.005, -0.02, -0.1, -0.06, -0.3, -0.4, -0.08],
-  [0.12, -0.045, -0.03, -0.035, -0.16, -0.12, -0.5, -0.7, -0.16],
-  [0.22, -0.04, -0.05, -0.03, -0.18, -0.08, -0.5, -0.78, -0.12],
-  [0.4, 0.025, -0.055, 0.01, -0.12, 0.14, -0.1, -0.62, 0.2],
-  [0.6, 0.055, -0.02, 0.025, 0, 0.2, 0.3, -0.22, 0.28],
-  [0.8, 0.025, 0.008, 0.012, 0.04, 0.08, 0.16, 0.06, 0.1],
-  [1, 0, 0, 0, 0, 0, 0, 0, 0],
-];
-const CHOPPED = CHOP.at(-1)![0]!;
-
+/** How each hunter's hand is held when Ray has burst it open: fingers apart, hooked at the ends with the strain. */
+const BURST: Record<HunterId, Gesture['digits']> = {
+  kestrel: [finger(0.02, 0.12, 0.35, 0.2, 0.3), finger(-0.04, 0.3, 0.3, 0.17), finger(0.02, 0.4, 0.36, 0.04), finger(0.1, 0.46, 0.38, -0.1), finger(0.16, 0.5, 0.4, -0.27)],
+  tusk: [finger(0.1, 0.25, 0.5, 0.05, 0.2), finger(0, 0.32, 0.3, 0.2), finger(0.04, 0.4, 0.34, 0.04), finger(0.1, 0.44, 0.36, -0.13), finger(0.16, 0.48, 0.38, -0.3)],
+};
 /** Seconds of rest before the hand plays with its spell, and between one time and the next. */
 const REST = { first: 3.5, every: 8 };
+/** Points of light along the line that Ray draws in the air, and how long they last in seconds. */
+const TRAIL = 24, LASTS = 0.8;
 
 /** Sparks that circle the magic. They double when it is at its peak. */
 const MOTES = 5;
@@ -205,10 +195,12 @@ export class CastingArm {
   private motes = Array.from({ length: MOTES * 2 }, () => glowSprite(0xffffff, 0.012));
   private flame = new Flame();
   private idle: Idle;
+  /** The line of light that an idle finger draws: where each point is and how old, the newest first. */
+  private trail = Array.from({ length: TRAIL }, () => ({ sprite: glowSprite(0xffffff, 0.02), age: Infinity, bright: 0 }));
   private walked = 0;
   private aim = { yaw: 0, pitch: 0 };
   /** Seconds since Ray was cast. */
-  private chopped = Infinity;
+  private struck = Infinity;
   private light = new THREE.PointLight(0xffffff, 0, 1.2, 1.6);
   private pose = { ...structuredClone(GESTURES.bolt), focus: [0, 0, -0.185] };
   private opened = 0;
@@ -241,7 +233,7 @@ export class CastingArm {
   /** How far Kestrel's fingertips have curled in to hold a full charge. An overcharge forces them straight. */
   private clench = 0;
   private pop = 0;
-  /** How bright the light in the hand is. It goes out as Ray is cast, and flares when Ray is ready again. */
+  /** How bright the light on the fingertip is. It goes out as Ray is cast, and flares when Ray is ready again. */
   private lit = 1;
   private wasFull = false;
   private time = 0;
@@ -251,7 +243,7 @@ export class CastingArm {
     this.flick = new Flick(hunter);
     this.hand = new Hand(tint, nail, hunter === 'tusk');
     this.idle = new Idle(hunter, REST.first, REST.every);
-    this.group.add(this.hand.root);
+    this.group.add(this.hand.root, ...this.trail.map(({ sprite }) => sprite));
     this.group.scale.setScalar(size);
     // Each hunter starts with their own spell in hand.
     this.held = HUNTERS[hunter].spell;
@@ -314,7 +306,7 @@ export class CastingArm {
       return;
     }
     if (spell === 'ray') {
-      this.chopped = 0;
+      this.struck = 0;
       return;
     }
     const { speed, damping } = SPRING, loose = Math.sqrt(1 - damping ** 2);
@@ -343,7 +335,7 @@ export class CastingArm {
   /** Whether they stand there with nothing to do, looking the same way. */
   private rests(p: Player, stride: number, ready: boolean): boolean {
     const { aim } = this, turned = Math.abs(p.yaw - aim.yaw) + Math.abs(p.pitch - aim.pitch);
-    const rests = stride === this.walked && p.grounded && turned < 0.002 && p.spell === this.held && !p.charge && !p.inForm && ready && this.thrown > LOB.back && this.chopped > CHOPPED && !this.flick.moving && Math.abs(this.jolt) < 0.02;
+    const rests = stride === this.walked && p.grounded && turned < 0.002 && p.spell === this.held && !p.charge && !p.inForm && ready && this.thrown > LOB.back && this.struck > RECOILED && !this.flick.moving && Math.abs(this.jolt) < 0.02;
     this.walked = stride;
     aim.yaw = p.yaw;
     aim.pitch = p.pitch;
@@ -383,7 +375,7 @@ export class CastingArm {
     this.lit = ready === 1 ? 1 : 0.06 + 0.4 * ready ** 2;
     this.pop *= Math.exp(-dt * 7);
     // Another spell in hand hurries the hand back.
-    this.chopped += dt * (p.spell === 'ray' ? 1 : 3);
+    this.struck += dt * (p.spell === 'ray' ? 1 : 3);
     this.swell = peak ? this.swell + (1 - this.swell) * (1 - Math.exp(-dt * 14)) : 0;
     // The hand opens as Bolt charges, and closes again a moment after the charge is let go.
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.flick.pouring ? 0 : this.flick.strong ? 3.5 : 6)));
@@ -407,8 +399,8 @@ export class CastingArm {
       f.twist += (goal.digits[i]!.twist - f.twist) * ease;
     });
 
-    const { cast } = pose, { jolt } = this;
-    const [across, up, away, tipped, swung, turned, bent, aside] = follow(CHOP, this.chopped) as [number, number, number, number, number, number, number, number];
+    const { cast } = pose, { jolt, struck } = this;
+    const hit = recoilOf(struck), shiver = pain(struck, 0);
     const { arm, wrist, strong, tremor } = this.flick;
     this.thrust = strong ? 1 : this.thrust + (1 - this.opened - this.thrust) * (1 - Math.exp(-dt * 25));
     const { thrust } = this;
@@ -417,29 +409,31 @@ export class CastingArm {
     const back = jolt * cast.back * (1 - braced) + (this.hunter === 'kestrel' && p.spell === 'bolt' ? this.swell * STRAINED : p.charge * 0.03);
     const shake = p.charge * 0.002 + this.swell * 0.0045 + tremor * 0.006;
     this.group.position.set(
-      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08 + jolt * this.lean * 0.006 - arm.across * thrust + across + idle.place[0],
-      -0.115 + pose.offset[1] + this.place[1] + idle.place[1] - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up + jolt * cast.lift * 0.08 + arm.up * thrust + up,
-      -0.36 + pose.offset[2] + this.place[2] + back + drawn * DRAWN.place[2]! - lob.ahead - arm.ahead * thrust + away + idle.place[2],
+      0.165 * Math.min(1, aspect) + pose.offset[0] + this.place[0] * Math.min(1, aspect) + Math.sin(stride * 1.3) * 0.006 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[0]! - lob.ahead * 0.08 + jolt * this.lean * 0.006 - arm.across * thrust + hit.right + shiver * 0.0022 + idle.place[0],
+      -0.115 + pose.offset[1] + this.place[1] + idle.place[1] - Math.abs(Math.cos(stride * 1.3)) * 0.007 + (Math.random() - 0.5) * shake + drawn * DRAWN.place[1]! + lob.up + jolt * cast.lift * 0.08 + arm.up * thrust + hit.up + pain(struck, 1.4) * 0.0022,
+      -0.36 + pose.offset[2] + this.place[2] + back + drawn * DRAWN.place[2]! - lob.ahead - arm.ahead * thrust + hit.back + idle.place[2],
     );
     const strain = this.swell * 0.014 + tremor * 0.03;
-    this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + arm.tip * thrust + tipped + (Math.random() - 0.5) * strain + idle.arm[0], pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03 + arm.swing * thrust - swung + idle.arm[1], 0);
-    this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05 + arm.roll * thrust + turned + idle.roll;
-    this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist + wrist[0] * thrust + bent + idle.wrist[0], pose.wrist[1] + wrist[1] * thrust - aside + idle.wrist[1], 0);
+    this.group.rotation.set(pose.arm[0] + jolt * cast.lift + drawn * DRAWN.arm + lob.arm + arm.tip * thrust + hit.tip + (Math.random() - 0.5) * strain + idle.arm[0], pose.arm[1] + (Math.random() - 0.5) * strain + jolt * this.lean * 0.03 + arm.swing * thrust - hit.swing + idle.arm[1], 0);
+    this.hand.root.rotation.z = pose.roll + jolt * this.lean * 0.05 + arm.roll * thrust + hit.roll + shiver * 0.02 + idle.roll;
+    this.hand.palm.rotation.set(pose.wrist[0] + jolt * cast.flick + drawn * DRAWN.wrist + lob.wrist + wrist[0] * thrust + hit.wrist + pain(struck, 0.7) * 0.025 + idle.wrist[0], pose.wrist[1] + wrist[1] * thrust - hit.aside + idle.wrist[1], 0);
 
     pose.digits.forEach((f, i) => {
-      const [knuckle, middle, aside] = idle.fingers[i]!;
+      const [knuckle, middle, lean] = idle.fingers[i]!;
+      // Ray's shot bursts all of them open. The little finger is the first to close again, and the pointing one the last.
+      const { curl, spread, twist } = mixed(f, BURST[this.hunter][i]!, burst(struck, i)), hurt = pain(struck, i * 1.3) * 0.05;
       // Cupped fingers give way as Ember's flame grows between them.
       // They close in around the sparks of a new flame, and make room as it leaps up.
-      const open = (1 - Math.min(1, idle.loose[i]!) * 0.85) * (1 - Math.max(lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + Math.max(0, making.gather * (1 - making.flame)) * 0.35);
+      const open = (1 - idle.loose[i]! * (i === 1 ? 0 : 0.85)) * (1 - Math.max(lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + Math.max(0, making.gather * (1 - making.flame)) * 0.35);
       // The fingertips hook in around a charge. An overcharge pushes them out straight, trembling.
       const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! + this.swell * (Math.random() - 0.5) * 0.12;
       const cast = this.flick.finger(i), wide = cast.open * thrust, bent = open * (1 - wide * OPENED.bend);
       const hold = OPENED.grip[i ? 1 : 0]!.map((part) => part * (cast.grip * thrust + (Math.random() - 0.5) * tremor * 0.12));
       this.hand.bend(i, [
-        f.curl[0] * open + knuckle - wide * OPENED.knuckle + hold[0]!,
-        f.curl[1] * bent + middle + hook * 0.26 + hold[1]!,
-        f.curl[2] * bent + middle * 0.6 + hook * 0.48 + hold[2]!,
-      ], f.spread + aside + OPENED.fan[i]! * (cast.fan * thrust + idle.loose[i]!), f.twist);
+        curl[0] * open + knuckle - wide * OPENED.knuckle + hold[0]!,
+        curl[1] * bent + middle + hook * 0.26 + hold[1]! + hurt,
+        curl[2] * bent + middle * 0.6 + hook * 0.48 + hold[2]! + hurt,
+      ], spread + lean + OPENED.fan[i]! * (cast.fan * thrust + idle.loose[i]!), twist);
     });
 
     const tip = new THREE.Vector3();
@@ -474,6 +468,8 @@ export class CastingArm {
     this.core.position.copy(this.halo.position);
     this.halo.scale.setScalar(size * 2.4 * further);
     this.core.scale.setScalar(size * 0.9 * further);
+    // A shot blows the line away.
+    this.draw(idle.trail, color, pose.glow * flicker, dt * (1 + this.flash * 20));
     // Every Bolt leaves a short star of light in the palm. An overcharge holds one that turns.
     const star = p.spell === 'bolt' ? this.flash : 0;
     this.flare.visible = this.swell > 0 || star > 0.02;
@@ -490,7 +486,7 @@ export class CastingArm {
     this.light.position.set(0, goal.focus ? -0.06 : 0, goal.focus ? -0.03 : 0);
     this.light.intensity = (0.05 * this.lit + p.charge * 0.22 + this.swell * 0.25 + this.pop * 0.5 + this.flash * 0.3 + making.flare * 0.15) * Math.max(making.flame, making.flare, making.gather * 0.3) * (p.spell === 'bolt' ? 1 : 1.6);
     // Sparks gather for a new flame, and for Ray's next shot.
-    const gather = p.spell === 'ray' ? THREE.MathUtils.smoothstep(ready, 0.4, 1) : making.gather;
+    const gather = p.spell === 'ray' ? THREE.MathUtils.smoothstep(ready, 0.45, 1) : making.gather;
     this.motes.forEach((mote, i) => {
       // The second set waits for the overcharge, and circles the other way, further out.
       const extra = i >= MOTES, gathering = gather < 1;
@@ -504,7 +500,6 @@ export class CastingArm {
         const turn = (i / this.motes.length) * Math.PI * 2 + inwards * 4, far = 0.1 * (1 - inwards);
         mote.position.set(Math.cos(turn) * far, (0.35 - (i % 3) * 0.45) * far, Math.sin(turn) * far);
         mote.scale.setScalar(0.016 * Math.min(1, gather * 5) * (1 - inwards * 0.4));
-        if (pose.behind > 0) mote.position.add(this.halo.position);
         return;
       }
       mote.position.set(Math.cos(angle) * reach, Math.sin(angle * 1.3 + i) * reach * 0.8, Math.sin(angle) * reach);
@@ -514,6 +509,32 @@ export class CastingArm {
     });
   }
 
+  /** Leaves a fading line of light behind the fingertip. */
+  private draw(bright: number, color: THREE.Color, size: number, dt: number): void {
+    const { trail } = this;
+    const at = this.group.worldToLocal(this.focus(new THREE.Vector3()));
+    for (const point of trail) point.age += dt;
+    // The oldest point moves up to the fingertip whenever the newest one has been left behind.
+    if (bright > 0.01 && trail[0]!.age > LASTS / TRAIL) {
+      trail.unshift(trail.pop()!);
+      trail[0]!.age = 0;
+      trail[0]!.bright = bright;
+      trail[0]!.sprite.position.copy(at);
+    }
+    for (const { sprite, age, bright: from } of trail) {
+      const left = Math.max(0, 1 - age / LASTS);
+      sprite.visible = left > 0;
+      sprite.material.color.copy(color);
+      sprite.material.opacity = from * left ** 0.7 * 0.8;
+      sprite.scale.setScalar(size * (0.35 + 0.6 * left));
+    }
+  }
+}
+
+/** A finger part of the way from one pose to another. */
+function mixed(from: Finger, to: Finger, amount: number): Finger {
+  const between = (a: number, b: number) => a + (b - a) * amount;
+  return { curl: from.curl.map((v, i) => between(v, to.curl[i]!)) as Finger['curl'], spread: between(from.spread, to.spread), twist: between(from.twist, to.twist) };
 }
 
 /** The gesture part of the way from one to another. */

@@ -21,7 +21,7 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'paw',
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
-  ray: { roll: 0.35, wrist: 0.25, thumb: 0.2, index: 0.08, middle: 0.1, ring: 0.13, pinky: 0.17, palm: 0.6 },
+  ray: { roll: 0.75, wrist: 0.12, thumb: 0.5, index: 0.06, middle: 1.15, ring: 1.22, pinky: 1.26, palm: 0 },
   // The free hand between casts: claws half closed, ready to grab.
   guard: { roll: 0.15, wrist: 0, thumb: 0.4, index: 0.6, middle: 0.66, ring: 0.7, pinky: 0.74, palm: 1 },
   // Running: palms to his sides, claws half closed.
@@ -61,13 +61,11 @@ const STYLE: Style = {
       strike: { right: [2.1, 0.2, 0.1, 0.3], left: [-0.4, 0.75, 0.2, 0.8], body: [0.15, 0.5, 0.3, 0.06] },
       recover: 4.5,
     },
-    // The flat hand comes down like an axe.
     ray: {
-      idle: { right: [0.85, 0.3, 0.25, 1.35], left: [0.4, 0.85, 0.25, 1.35], body: [-0.05, 0.05, 0.28, 0.11] },
-      ready: { right: [1.1, 0.3, 0.1, 1.3], left: [0.6, 0.75, 0.4, 1.2], body: [-0.1, -0.15, 0.14, 0.09] },
-      charge: { right: [1.1, 0.3, 0.1, 1.3], left: [0.6, 0.75, 0.4, 1.2], body: [-0.1, -0.15, 0.14, 0.09] },
-      strike: { right: [1.25, 0.05, 0.1, 0.12], left: [-0.1, 0.9, 0.3, 1], body: [0.1, 0.42, 0.4, 0.15] },
-      recover: 4,
+      idle: { right: [0.95, 0.2, 0.2, 0.78], left: [0.4, 0.85, 0.25, 1.35], body: [-0.05, 0.15, 0.28, 0.11] },
+      ready: { right: [1.54, 0.05, 0, 0.08], left: [0.3, 0.75, 0.4, 1.3], body: [0.1, 0.45, 0.16, 0.1] },
+      charge: { right: [1.54, 0.05, 0, 0.08], left: [0.3, 0.75, 0.4, 1.3], body: [0.1, 0.45, 0.16, 0.1] },
+      strike: { right: [1.35, 0.4, 0.1, 1.05], left: [0.15, 0.95, 0.3, 1.2], body: [0, 0.05, 0, 0.14] },
     },
   },
 };

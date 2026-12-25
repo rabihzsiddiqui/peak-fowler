@@ -8,6 +8,7 @@ import { type Footing, type Gait, Steps } from './gait';
 import { bodyIdle, type BodyIdle, Idle } from './idle';
 import { FINGERS, type HandPose, turn, type ArmPose } from './limbs';
 import { follow, type Keys, kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
+import { burst, pain, RECOILED, recoilOf } from './recoil';
 
 // How both hunters stand, run, jump and cast. Feet are placed on the ground first and the legs bend to reach them, so
 // the body can crouch, lean and twist above them in any direction of travel.
@@ -82,6 +83,8 @@ const AIR_JUMP: Keys = [
 const AIR_JUMP_ENDS = AIR_JUMP.at(-1)![0]!;
 /** Seconds of standing still before they play with the spell in hand, and between one time and the next. */
 const REST = { first: 6, every: 9 };
+/** How far each finger bends, from the thumb on, when Ray has burst the hand open. */
+const STRAINED = [-0.1, 0.14, 0.24, 0.32, 0.38];
 /** How far the casting arm points where they look while they only stand there. It does so fully while casting. */
 const WATCH = 0.7;
 /** How far ahead the hand goes for a quick Bolt in first person, in metres, which stretches the arm of a body right out. */
@@ -200,6 +203,14 @@ export class Fighter {
       return hand;
     }
     if (this.thrown < LOB.back) return { ...held, wrist: held.wrist + lobArm(this.thrown).wrist * this.raised };
+    if (this.carried === 'ray' && this.sinceCast < RECOILED) {
+      const { sinceCast } = this, hand = { ...held };
+      hand.wrist += recoilOf(sinceCast).wrist * 1.4 + pain(sinceCast, 0.7) * 0.05;
+      // From outside, the fingers wait for the arm to come forward before they close.
+      const open = Math.max(burst(sinceCast, 0), burst(sinceCast - 0.12, 0));
+      FINGERS.forEach((name, i) => (hand[name] += (STRAINED[i]! - held[name]) * open + pain(sinceCast, i * 1.3) * 0.07));
+      return hand;
+    }
     if (!this.resting) return held;
     const hand = { ...held }, { hand: [roll, wrist, grip] } = this.resting;
     hand.roll += roll;
@@ -234,6 +245,7 @@ export class Fighter {
     // A quick Bolt takes the arm as far out as the hand goes in first person.
     if (thrown) this.strike += (thrown.strike - this.strike) * near(90);
     else if (p.spell === 'bolt') this.strike += (this.bolt.arm.ahead / REACH - this.strike) * near(90);
+    else if (p.spell === 'ray') this.strike += (burst(this.sinceCast, 0) - this.strike) * near(90);
     else this.strike += ((striking ? 1 : 0) - this.strike) * near(striking ? 32 : style.casts[p.spell].recover!);
     const gold = thrown && this.force === 'gold';
     this.pushing += ((gold ? 1 : 0) - this.pushing) * near(gold ? 60 : 14);

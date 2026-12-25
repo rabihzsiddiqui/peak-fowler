@@ -23,7 +23,7 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPos
   bolt: { roll: 1.4, wrist: 0.6, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
   charged: { roll: 1.5, wrist: 1.15, thumb: -0.1, index: -0.05, middle: -0.05, ring: -0.02, pinky: 0, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 },
-  ray: { roll: 0.35, wrist: 0.3, thumb: 0.15, index: 0.04, middle: 0.06, ring: 0.08, pinky: 0.12, palm: 0.6 },
+  ray: { roll: 0.75, wrist: 0.14, thumb: 0.5, index: 0.08, middle: 1.32, ring: 1.42, pinky: 1.45, palm: 0 },
   // Fingers long and together, like the tip of a wing.
   wing: { roll: 1.5, wrist: 0, thumb: 0.1, index: 0.02, middle: 0.04, ring: 0.06, pinky: 0.08, palm: 0.5 },
   // The free hand between casts: fingers hooked and ready.
@@ -64,13 +64,12 @@ const STYLE: Style = {
       strike: { right: [2, 0.12, 0.1, 0.25], left: [-0.45, 0.7, 0.1, 0.6], body: [0.1, 0.45, 0.12, 0.05] },
       recover: 5,
     },
-    // Side on, the flat hand raised like a blade. It chops forward and down with the turn of her body.
+    // Side on like a fencer, arm straight out and pointing. The shot throws the arm and the shoulder back.
     ray: {
-      idle: { right: [0.85, 0.1, 0.15, 1.35], left: [-0.15, 0.7, 0.1, 0.9], body: [-0.15, 0.1, 0.12, 0.09] },
-      ready: { right: [1.05, 0.14, 0.1, 1.4], left: [0.5, 0.75, 0.2, 0.9], body: [-0.1, -0.15, 0.06, 0.08] },
-      charge: { right: [1.05, 0.14, 0.1, 1.4], left: [0.5, 0.75, 0.2, 0.9], body: [-0.1, -0.15, 0.06, 0.08] },
-      strike: { right: [1.3, 0, 0.1, 0.1], left: [-0.45, 0.9, 0.1, 0.8], body: [0.12, 0.5, 0.28, 0.13] },
-      recover: 4.5,
+      idle: { right: [0.95, 0.06, 0.1, 0.65], left: [-0.15, 0.7, 0.1, 0.9], body: [-0.15, 0.2, 0.12, 0.09] },
+      ready: { right: [1.54, 0.02, 0, 0.06], left: [-0.35, 1, 0.1, 0.85], body: [0.15, 0.6, 0.06, 0.09] },
+      charge: { right: [1.54, 0.02, 0, 0.06], left: [-0.35, 1, 0.1, 0.85], body: [0.15, 0.6, 0.06, 0.09] },
+      strike: { right: [1.35, 0.3, 0.1, 1.15], left: [-0.1, 0.95, 0.1, 1.1], body: [0, 0.05, -0.12, 0.13] },
     },
   },
 };
