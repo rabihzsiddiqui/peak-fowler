@@ -12,13 +12,12 @@ const HEAVY = 0.5;
 /** A held spell is heard from this much charge, so that quick taps stay clean. */
 const GATHERING = 0.15;
 /**
- * The build-up of each spell that charges, and the light of a gold Bolt. It rises for `rise` seconds, which is how long the
+ * The build-up of each spell that charges, and the hum of a gold Bolt that is held. It rises for `rise` seconds, which is how long the
  * spell takes to fill, and its last `hold` seconds repeat while it is held. `ease` is how gradually it comes in.
  */
 const BUILDUPS = {
   bolt: { name: 'bolt-charge', rise: BOLT.chargeTime, hold: 1, ease: 0.04 },
-  // It comes up out of the ready signal, which lasts a second.
-  gold: { name: 'gold-charge', rise: 0, hold: 6, ease: 0.2 },
+  gold: { name: 'gold-charge', rise: 0, hold: 3, ease: 0.1 },
   ember: { name: 'ember-charge', rise: EMBER.chargeTime, hold: 2, ease: 0.04 },
 };
 /** Hawk and Ivory are as good as twins of Kestrel and Tusk, so a slightly deeper voice tells them apart. */
@@ -203,8 +202,8 @@ export class Sound {
   }
 
   /**
-   * Starts, follows and ends the build-up of one player's spell. Kestrel's ready signal takes over from hers, and then her
-   * hand shines for as long as she holds the gold Bolt. Tusk's fire goes on roaring under his signal.
+   * Starts, follows and ends the build-up of one player's spell. Kestrel's settles into a
+   * hum under her ready signal, for as long as she holds the gold Bolt. Tusk's fire goes on roaring under his.
    */
   private gather(p: Player, loudness: number): void {
     const held = chargeable(p) && p.charge > 0 && p.health > 0;
@@ -215,7 +214,8 @@ export class Sound {
     const { name, rise, hold, ease } = BUILDUPS[p.spell !== 'bolt' ? 'ember' : p.over >= 1 ? 'gold' : 'bolt'];
     const playing = this.charges.get(p.id);
     if (playing?.name === name) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, Math.max(ease, 0.05));
-    this.fade(this.charges, p.id, 0.015);
+    // One flows into the other.
+    this.fade(this.charges, p.id, 0.1);
     const sound = this.takes.get(name)?.[0];
     if (!sound) return;
     const source = this.context!.createBufferSource(), gain = this.context!.createGain();

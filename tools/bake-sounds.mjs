@@ -128,6 +128,23 @@ function gather(rise, hold) {
 }
 
 /**
+ * What `gather` has built up, held at its fullest. It is made of the same tones and the same air, so it goes on from there,
+ * but the throb calms down into a deep hum that heaves slowly, as Tusk's fire does. All of it repeats without a seam, so
+ * `hold` must fit whole beats.
+ */
+function sustain(hold) {
+  const blend = 0.4, total = hold + blend, beats = 2, even = () => 1;
+  const sheen = (t) => 0.75 + 0.25 * Math.sin((2 * Math.PI * t) / hold);
+  const sound = drive(mix(total,
+    [surge(total, () => 58, 9, even), 0.6],
+    [surge(total, () => 116, 9, even), 0.9],
+    [surge(total, () => 233, 7, even), 0.45],
+    [air(total, 'band', () => 1150, 2.2, even), 0.5],
+    [air(total, 'band', () => 2600, 1.4, sheen), 0.16]), 0.45);
+  return seamless(sound.map((v, i) => v * (0.86 + 0.14 * Math.sin((2 * Math.PI * beats * i) / RATE))), hold, blend);
+}
+
+/**
  * Tusk's fire feeding on itself: a growl that climbs from the ground up as the flame grows, then a furnace held in the
  * fist, heaving like a slow heart. The last `hold` seconds repeat without a seam, so `hold` must fit whole beats.
  */
@@ -232,77 +249,6 @@ function echo(sound, amount, seconds, brightness = 0.55) {
   });
 }
 
-/**
- * Light held in the hand, `seconds` long, left ear first and then the right, as one sound that repeats without a seam.
- * Its notes are A, E and B, because the gold Bolt's recordings ring on A and the match music is in A minor.
- *
- * Bare tones would sound like a cheap organ, and hollow. So every note is a crowd of voices with all of its overtones, each
- * overtone brightens and dims at its own slow pace, like rays that pass through it, and the two ears hear different
- * voices of the same crowd. Over that lies the recording of the gold charge itself, spread out until it stands still.
- */
-function radiance(seconds) {
-  const root = 220.4, size = Math.round(seconds * RATE), whole = (pitch) => Math.round(pitch * seconds) / seconds;
-  const crowd = [[0.5, 0.5], [0.75, 0.4], [1, 0.9], [1.5, 0.8], [2, 0.85], [2.25, 0.4], [3, 0.6], [4, 0.45], [4.5, 0.25], [6, 0.25]];
-  const rays = [];
-  for (const [step, volume] of crowd) {
-    for (let k = 1; root * step * k < 9000; k++) {
-      rays.push({ pitch: root * step * k, volume: volume / k ** 0.8, turns: 1 + Math.floor(random() * 3), from: random() });
-    }
-  }
-  const ears = [0, 1].map((ear) => {
-    const out = silence(seconds);
-    const add = (sound, volume, from) => { for (let i = 0; i < sound.length; i++) out[(from + i) % size] += sound[i] * volume; };
-    for (const { pitch, volume, turns, from } of rays) {
-      // Five voices, never further apart than 5 Hz, or they would flutter.
-      const wide = Math.min(2.5, pitch * 0.004);
-      for (let n = 0; n < 5; n++) {
-        const w = (2 * Math.PI * whole(pitch + between(-wide, wide))) / RATE, start = random() * 2 * Math.PI, c = Math.cos(w), d = Math.sin(w);
-        const lean = (from + ear * 0.3) * 2 * Math.PI, depth = Math.min(0.6, 0.15 + pitch / 5000);
-        let x = Math.cos(start) * volume * 0.27, y = Math.sin(start) * volume * 0.27, dim = 1;
-        for (let i = 0; i < size; i++) {
-          if (i % 64 === 0) dim = 1 - depth + depth * Math.sin((2 * Math.PI * turns * i) / size + lean);
-          out[i] += y * dim;
-          const next = x * c - y * d;
-          y = x * d + y * c;
-          x = next;
-        }
-      }
-    }
-    // The recording, in pieces that overlap many times over: as it is, a fourth lower and an octave lower, which are A and E again.
-    for (let n = 0; n < 72; n++) {
-      const last = between(0.45, 0.7), speed = [1, 1, 0.75, 0.5][n % 4];
-      const shape = (t) => Math.sin((Math.PI * t) / last) ** 2;
-      add(grain(between(0.1, 0.25), last, speed, shape, 'bolt-overcharge'), 1.1, Math.floor(((n + random()) / 72) * size));
-    }
-    return { out, add };
-  });
-  // Glimmers that bloom out of it. They come in softly, because anything struck would clink like ice.
-  const glimmer = (pitch, at, strength) => {
-    const last = between(0.9, 1.5), side = between(0.12, 0.88) * (Math.PI / 2), glow = swell(between(0.035, 0.07), last * 1.8);
-    const voices = [1, 1, 1, 2].map((times) => [2 * Math.PI * pitch * times * between(0.9985, 1.0015), random() * 6]);
-    const sound = make(last, (t) => voices.reduce((sum, [w, phase]) => sum + Math.sin(w * t + phase), 0) * glow(t) * Math.min(1, (last - t) / 0.4));
-    const volume = 0.7 * strength * (1500 / pitch) ** 0.2, from = Math.floor(at * RATE);
-    ears[0].add(sound, volume * Math.cos(side), from);
-    ears[1].add(sound, volume * Math.sin(side), from);
-  };
-  const notes = [6, 8, 9, 12, 16, 18, 24, 32].map((step) => step * root);
-  // Every two seconds or so the light catches: a few of them run upwards, each still sounding as the next one comes.
-  for (let at = 0.4; at < seconds; at += 2) {
-    const first = Math.floor(random() * 3), start = at + between(0, 0.5);
-    for (let n = 0; n < 6; n++) glimmer(notes[first + n], start + n * between(0.07, 0.1), 1.1 - 0.08 * n);
-  }
-  for (let n = 0; n < 12; n++) glimmer(notes[Math.floor(random() * 7)], ((n + random()) / 12) * seconds, between(0.4, 0.8));
-  // So many voices swell and sink together by chance. Most of that is evened out, second by second, and then it breathes.
-  const [left, right] = ears.map(({ out }) => out), near = RATE / 2;
-  let power = 0;
-  for (let i = -near; i < near; i++) power += left[(i + size) % size] ** 2 + right[(i + size) % size] ** 2;
-  const steady = left.map((_, i) => {
-    power += left[(i + near) % size] ** 2 + right[(i + near) % size] ** 2 - left[(i - near + size) % size] ** 2 - right[(i - near + size) % size] ** 2;
-    return (0.88 + 0.12 * Math.sin((2 * Math.PI * 2 * i) / size)) / power ** 0.4;
-  });
-  return Float64Array.from([...left, ...right], (v, i) => v * steady[i % size]);
-}
-
 /** Loudness as an ear hears it (A-weighted), over the whole sound. */
 function loudness(sound) {
   const size = 2 ** Math.ceil(Math.log2(sound.length)), re = new Float64Array(size), im = new Float64Array(size);
@@ -331,8 +277,7 @@ function loudness(sound) {
   return 10 * Math.log10(energy / size / RATE);
 }
 
-/** Writes a sound to its file. One with two `ears` has all of the left ear first, and then all of the right. */
-function save(name, sound, target, ears) {
+function save(name, sound, target) {
   const repeats = name.endsWith('-charge');
   // Round off the highest peaks rather than cutting them, then bring the loudness back.
   let gain = 0;
@@ -353,18 +298,17 @@ function save(name, sound, target, ears) {
   sound.forEach((v, i) => {
     const value = v * gain * (repeats ? 1 : Math.min(1, (sound.length - i) / fade));
     peak = Math.max(peak, Math.abs(value));
-    const each = sound.length / ears, at = (i % each) * ears + Math.floor(i / each);
-    bytes.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32767), 44 + at * 2);
+    bytes.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32767), 44 + i * 2);
   });
   bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVEfmt ', 8);
-  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(ears, 22); bytes.writeUInt32LE(RATE, 24);
-  bytes.writeUInt32LE(RATE * 2 * ears, 28); bytes.writeUInt16LE(2 * ears, 32); bytes.writeUInt16LE(16, 34);
+  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(RATE, 24);
+  bytes.writeUInt32LE(RATE * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34);
   bytes.write('data', 36); bytes.writeUInt32LE(sound.length * 2, 40);
   writeFileSync(new URL(`${name}.wav`, OUT), bytes);
-  console.log(name.padEnd(18), `${(sound.length / ears / RATE).toFixed(2)} s, peak ${peak.toFixed(2)}${peak > 1 ? '  TOO LOUD, clipped' : ''}`);
+  console.log(name.padEnd(18), `${(sound.length / RATE).toFixed(2)} s, peak ${peak.toFixed(2)}${peak > 1 ? '  TOO LOUD, clipped' : ''}`);
 }
 
-/** Name, how many takes, loudness to the ear, and the recipe. Sounds heard often get more takes. A 2 at the end marks one for both ears. */
+/** Name, how many takes, loudness to the ear, and the recipe. Sounds heard often get more takes. */
 const SOUNDS = [
   // Bolt: a blast of magic let out of the palm. A hot rush of air at full strength from the first instant, two rough tones
   // that fall away together as it flies off, a deep swell of pressure just behind it, and a long rumble in the open air.
@@ -395,8 +339,8 @@ const SOUNDS = [
     [flame(1.5, slide(2200, 220), swell(0.05, 1.7), 20), 1.1]), 1.5), 0.55, 1.5, 0.45)],
   // Bolt gathering in the palm: 0.9 s of rising, then a second that repeats while it is held.
   ['bolt-charge', 1, -35, () => gather(0.9, 1)],
-  // The gold light that shines in her palm once a held Bolt has filled all the way.
-  ['gold-charge', 1, -25.2, () => radiance(6), 2],
+  // The same Bolt once it has filled all the way to gold, held: three seconds that repeat.
+  ['gold-charge', 1, -33.6, () => sustain(3)],
   // Lightning: a crack, a tear through the air and a roll of thunder.
   ['ray', 2, -34, () => echo(mix(1.5,
     [air(0.03, 'high', () => 2500, 0.8, swell(0.0005, 0.03)), 1.6],
@@ -523,11 +467,16 @@ const SOUNDS = [
   ['bird', 2, -40, () => echo(mix(1,
     ...[0, 0.15, 0.275, 0.38, 0.47].map((at, i) => [air(0.17, 'band', slide(between(850, 1100), 380), 0.8, swell(0.035, 0.12)), 1.3 - i * 0.16, at]),
     [air(0.7, 'band', slide(900, 3400), 1.2, swell(0.3, 0.38)), 0.35]), 0.3, 0.6)],
-  // The boar: a snort from deep in the chest, and weight hitting the ground.
+  // The boar: his whole weight comes down on the ground, one dull blow. The rest is his voice. Pops or a snort here sound wet.
   ['boar', 2, -39, () => {
-    const rough = flicker(0.5, 75), snort = air(0.5, 'band', slide(520, 230), 2.2, (t) => swell(0.05, 0.42)(t) * (0.15 + rough(t)));
-    return echo(mix(1.1, [snort, 1.8], [flame(0.5, slide(1100, 260), swell(0.06, 0.42), 60), 0.8],
-      [thud(0.4, 100, 38, 0.05), 0.9, 0.33], [crackle(0.5, 26, 500, 2400, 0.008), 0.6, 0.34]), 0.35, 0.7);
+    const root = between(0.94, 1.06), down = 0.26;
+    const blow = press(clear(mix(0.75,
+      [air(0.05, 'low', slide(1500 * root, 420), 0.6, swell(0.002, 0.05)), 1.6],
+      [air(0.35, 'low', slide(620 * root, 130), 0.6, swell(0.003, 0.35)), 3],
+      [air(0.75, 'low', slide(130 * root, 55), 0.7, swell(0.003, 0.9)), 10],
+      [surge(0.4, tear(150 * root, 55, 0.5), 9, swell(0.003, 0.45)), 0.45])),
+      (t) => t < 0.05 ? 1 : 1.03 / (1 + ((t - 0.05) / 0.09) ** 2) - 0.02);
+    return mix(down + 0.75, [blow, 1, down]);
   }],
   ['ram', 2, -39, () => echo(mix(0.9,
     [air(0.6, 'band', slide(300, 1100), 0.9, swell(0.12, 0.42)), 1.3],
@@ -554,9 +503,9 @@ const SOUNDS = [
   }],
 ];
 
-for (const [name, takes, target, recipe, ears = 1] of SOUNDS) {
+for (const [name, takes, target, recipe] of SOUNDS) {
   if (process.argv.length > 2 && !process.argv.includes(name)) continue;
   // Each sound has its own seed, so changing one leaves the others alone.
   seed = [...name].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0), 7);
-  for (let take = 1; take <= takes; take++) save(takes > 1 ? `${name}-${take}` : name, recipe(), target, ears);
+  for (let take = 1; take <= takes; take++) save(takes > 1 ? `${name}-${take}` : name, recipe(), target);
 }
