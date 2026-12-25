@@ -34,7 +34,7 @@ const LINES = {
   'voice-cast': [-19.5, ['ChargeKestrel', 0.15, 0.6], ['ChargeKestrel', 2.62, 2.95], ['ChargeKestrel2', 2.97, 3.32]],
   // The first half of the long charges, for while she holds one. The second half is the shout of the same number below.
   'voice-strain': [-22.5, ['ChargeKestrel3Long', 0.4, 1.28], ['ChargeKestrel4Long', 0.34, 0.97]],
-  'voice-overcast': [-18, ['ChargeKestrel3Long', 1.59, 2.56], ['ChargeKestrel4Long', 1.38, 2.42],
+  'voice-overcast': [-18, ['ChargeKestrel3Long', 1.64, 2.56], ['ChargeKestrel4Long', 1.46, 2.42],
     ['ChargeKestrel', 1.2, 2.1], ['ChargeKestrel2', 0.19, 1.13], ['ChargeKestrel2', 1.6, 2.6]],
   'voice-death': [-15.5, ['DeathKestrel1', 0.2, 1], ['DeathKestrel2', 0.34, 1.13]],
 };
