@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 11
 
+- **11.98** (2026-12-25) Smaller talons in Kestrel's red mark for a kill
 - **11.97** (2026-12-25) Kestrel's red mark for a kill is four hooked talons, in place of the daggers
 - **11.96** (2026-12-25) Kestrel's mouth opens with her voice as she jumps: a little for the breath from the ground, wider for the shout of a double jump
 - **11.95** (2026-12-25) Joints and cracks in stone and wood have real depth, and corners and tunnels are softly shaded. Banks of drifting fog, far castles and flocks of birds lie beyond the walls. Hunters, towers and trees out of view or behind walls are no longer drawn. Kestrel's kill marker is made of sharp daggers

@@ -174,19 +174,16 @@ const fadeAt = (out: number, size: number): Keyframe[] => {
 };
 /** Four blades spring out from around the ring: small and quick for a hit, large, red and sharper for a kill. Tusk's are blunt, like his lines. Every other one is mirrored, so that the left side matches the right. */
 const BLADES = ['rotate(45)', 'rotate(135)', 'rotate(225)', 'rotate(315)'].map((turn, i) => (i % 2 ? `${turn} scale(-1 1)` : turn));
-const MARKS = {
-  hit: { out: 28, size: 1, duration: 320 },
-  kill: { out: 42, size: 2.1, duration: 850 },
-};
-export type Mark = keyof typeof MARKS;
+const LASTS = { hit: 320, kill: 850 };
+export type Mark = keyof typeof LASTS;
 const CHIP = 'M-4 0L4 0 3 13-3 13Z';
-/** The middle of the ring is up. Kestrel's kill is a talon: a scale of the toe, and the claw that hooks out of it. */
-const SHARDS: Record<HunterId, Record<Mark, string>> = {
+/** One blade of each mark, with the middle of the ring up, how far out it goes and how large it is. Kestrel's kill is a talon: a scale of the toe, and the claw that hooks out of it. */
+const SHARDS: Record<HunterId, Record<Mark, { blade: string; out: number; size: number }>> = {
   kestrel: {
-    hit: 'M0 -3Q4.5 7 0 20Q-4.5 7 0 -3Z',
-    kill: 'M-4.6 2.2C-7.6 12-6.6 25 11 31C4.4 25 2.4 14 4.4 3.4C1.4.9-1.8.6-4.6 2.2ZM-5-1.4C-1.8-3 2-2.8 5-.6C5.4-4.4 3.6-8.4 0-11C-3.2-8.8-5-5-5-1.4Z',
+    hit: { blade: 'M0 -3Q4.5 7 0 20Q-4.5 7 0 -3Z', out: 28, size: 1 },
+    kill: { blade: 'M-4.6 2.2C-7.6 12-6.6 25 11 31C4.4 25 2.4 14 4.4 3.4C1.4.9-1.8.6-4.6 2.2ZM-5-1.4C-1.8-3 2-2.8 5-.6C5.4-4.4 3.6-8.4 0-11C-3.2-8.8-5-5-5-1.4Z', out: 34, size: 1.3 },
   },
-  tusk: { hit: CHIP, kill: CHIP },
+  tusk: { hit: { blade: CHIP, out: 28, size: 1 }, kill: { blade: CHIP, out: 42, size: 2.1 } },
 };
 /** The bird's seeds leave from left to right. These are the lines that they are made from. */
 const SEEDS = [2, 0, 1] as const;
@@ -227,13 +224,13 @@ export class Reticle {
 
   /** Marks that you have just hit or defeated someone. */
   mark(kind: Mark, hunter: HunterId): void {
-    const { out, size, duration } = MARKS[kind];
+    const { blade: shape, out, size } = SHARDS[hunter][kind];
     // A kill takes the place of the hits that led to it.
     if (kind === 'kill') for (const blade of this.marks.hit) for (const animation of blade.getAnimations()) animation.cancel();
     for (const blade of this.marks[kind]) {
-      blade.setAttribute('d', SHARDS[hunter][kind]);
+      blade.setAttribute('d', shape);
       for (const animation of blade.getAnimations()) animation.cancel();
-      blade.animate((this.still.matches ? fadeAt : springTo)(out, size), { duration, easing: 'ease-out' });
+      blade.animate((this.still.matches ? fadeAt : springTo)(out, size), { duration: LASTS[kind], easing: 'ease-out' });
     }
   }
 
