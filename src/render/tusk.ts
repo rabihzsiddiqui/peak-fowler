@@ -3,7 +3,7 @@ import tuskData from '../assets/tusk/tusk.bin?inline';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
-import { carryHunter, ease, hunterGone, pathOf, Shine, swell } from './change';
+import { carryHunter, ease, hunterGone, pathOf, Shine } from './change';
 import { Expression } from './expression';
 import { Fighter, type Style } from './fighter';
 import { Flame } from './flame';
@@ -13,11 +13,12 @@ import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { atPeak, BRUTE, css, glowSprite, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
 import { type Limb, Strip } from './shape';
+import { armOf, chestOf, handOf, headingOf, legOf, running } from './tuskChange';
 import { Lids, tuskLooks, tuskMouth } from './tuskLooks';
 
-const { lerp, smoothstep } = THREE.MathUtils;
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'paw', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'claw' | 'paw', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
@@ -27,6 +28,8 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'paw',
   // Running: palms to his sides, claws half closed.
   run: { roll: 0, wrist: 0, thumb: 0.45, index: 0.7, middle: 0.78, ring: 0.82, pinky: 0.86, palm: 1 },
   fist: { roll: 0.4, wrist: 0, thumb: 0.6, index: 1.15, middle: 1.2, ring: 1.2, pinky: 1.2, palm: 0.5 },
+  // Torn open, with the claws spread.
+  claw: { roll: 0.8, wrist: 0.55, thumb: -0.15, index: 0.3, middle: 0.26, ring: 0.3, pinky: 0.36, palm: 0.8 },
   // Flat on the ground, with the claws dug in.
   paw: { roll: 1.5, wrist: 1.2, thumb: 0, index: 0.25, middle: 0.25, ring: 0.25, pinky: 0.25, palm: 0.5 },
 };
@@ -219,6 +222,8 @@ export class Tusk implements Figure {
   /** The casting hand, and the one that isn't casting. */
   private pose = { ...HAND_POSES.ember };
   private free = { ...HAND_POSES.guard };
+  /** The hand he has at the moment while he changes. */
+  private grip = { ...HAND_POSES.guard };
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.ember, 0.3);
   private flame = new Flame();
@@ -285,36 +290,40 @@ export class Tusk implements Figure {
     this.fighter.update(p, motion);
     const { raised, arms } = this.fighter;
 
-    // Turning into the boar: both fists go up, then he drops onto all fours and his head comes up to look ahead.
-    const { amount } = change;
-    const up = swell(amount, 0, 0.44), down = ease(amount, 0.24, 0.5), busy = Math.max(up, down);
+    // Jumping into the boar: see tuskChange.ts. His arms become its front legs.
+    const { amount } = change, path = pathOf('tusk', change), down = ease(amount, 0.24, 0.5), chest = chestOf(change);
     // How far the change has taken over from his fighting stance.
-    const taken = ease(amount, 0, 0.14);
+    const taken = ease(amount, 0, change.back ? 0.24 : 0.12);
     if (taken) {
-      const set = (name: string, x: number, y = 0, z = 0) => this.body.bones.get(name)!.quaternion.slerp(turn(x, y, z), taken);
+      const set = (name: string, x: number, y = 0, z = 0, share = taken) => this.body.bones.get(name)!.quaternion.slerp(turn(x, y, z), share);
+      // Running, his step goes on into the jump.
+      const stepping = change.back ? taken : lerp(taken, ease(amount, 0.06, 0.2), running(change));
       this.body.bones.get('pelvis')!.position.lerp(this.body.rest.get('pelvis')!.start, taken);
       for (const side of [-1, 1]) {
         const s = side > 0 ? 'r' : 'l';
-        const hip = lerp(0.06 + up * 0.25, 1.25, down), knee = lerp(-0.1 - up * 0.5, -1.15, down);
-        set(`thigh_${s}`, hip, 0, side * lerp(0.02, 0.12, down));
-        set(`calf_${s}`, knee);
-        set(`foot_${s}`, lerp(p.grounded ? -(hip + knee) : -0.4, 0.1, down));
+        const { hip, knee, foot, out } = legOf(change, side, path.pitch);
+        set(`thigh_${s}`, hip, 0, side * out, stepping);
+        set(`calf_${s}`, knee, 0, 0, stepping);
+        set(`foot_${s}`, foot, 0, 0, stepping);
       }
-      set('pelvis', 0);
-      set('spine_01', -0.03 + up * 0.12);
-      set('spine_02', -0.02 + up * 0.1);
-      set('spine_03', -0.02 + up * 0.08);
-      set('neck_01', pitch * 0.2 + down * 0.55);
-      set('head', 0.02 + pitch * 0.3 + up * 0.15 + down * 0.6);
+      const { arch, turn: twisted, lift } = chest, looking = clamp(-path.pitch * 0.74 - arch * 0.7 + lift, -0.7, 1.25);
+      set('pelvis', 0, twisted * -0.3);
+      set('spine_01', -0.03 + arch * 0.4, twisted * 0.3);
+      set('spine_02', -0.02 + arch * 0.35, twisted * 0.5);
+      set('spine_03', -0.02 + arch * 0.25, twisted * 0.5);
+      // His eyes stay on where he is going.
+      set('neck_01', pitch * 0.2 + looking * 0.48, twisted * -0.4);
+      set('head', 0.02 + pitch * 0.3 + looking * 0.52, twisted * -0.4);
     }
 
     this.holdHand(p, dt);
     this.arms.forEach((arm, i) => {
       const { side } = arm;
       const { pose, base } = arms[i]!;
-      const changing = { swing: up * 2.75 + down * 1.62, splay: lerp(0.3, 0.1, busy), twist: 0, elbow: lerp(0.4, 0.25, busy) };
-      for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, down > 0.4 ? HAND_POSES.paw : up > 0.15 ? HAND_POSES.fist : i ? this.fighter.gesture(this.pose) : this.fighter.loosen(this.free), 0, base.slerp(STILL, taken));
+      const own = i ? this.fighter.gesture(this.pose) : this.fighter.loosen(this.free);
+      const changing = amount ? armOf(change, side) : undefined;
+      if (changing) for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
+      arm.pose(pose, changing ? handOf([own, HAND_POSES.fist, HAND_POSES.claw, HAND_POSES.paw], changing.hand, this.grip) : own, 0, base.slerp(STILL, taken));
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
@@ -326,7 +335,7 @@ export class Tusk implements Figure {
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
     if (this.pose.palm > 0.5) this.focus.position.multiplyScalar(1.35);
 
-    const path = pathOf('tusk', change);
+    path.spin.multiply(turn(0, -headingOf(change)));
     carryHunter(this.figure, 'tusk', path);
     this.shine.set(path.shine, hunterGone(change));
     // His fire: it grows with the charge, flares up when it is ready and then blazes on.

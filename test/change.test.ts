@@ -6,9 +6,9 @@ import { advance, newChange, pathOf } from '../src/render/change';
 const open = { left: 1.6, right: 1.6, ahead: 1.6, behind: 1.6, above: 1.6, headroom: 3.2 };
 
 /** Which way the head points a quarter of the way through the tumble, and how far round it has gone at the end. */
-function tumble(drift: { x: number; z: number }, space = open, hunter: HunterId = 'tusk') {
+function tumble(drift: { x: number; z: number }, space = open, hunter: HunterId = 'tusk', grounded = false) {
   const change = newChange();
-  advance(change, hunter, true, true, drift, space, 0.01);
+  advance(change, hunter, true, grounded, drift, space, 0.01);
   change.amount = 0.33;
   const head = new THREE.Vector3(0, 1, 0).applyQuaternion(pathOf(hunter, change).spin);
   change.amount = 1;
@@ -16,7 +16,7 @@ function tumble(drift: { x: number; z: number }, space = open, hunter: HunterId 
 }
 
 describe('changing form on the move', () => {
-  it('tips over in the direction of travel and comes full circle', () => {
+  it('tips Tusk over in the direction of travel in the air, and comes full circle', () => {
     for (const [x, z] of [[0, -8], [0, 8], [-8, 0], [8, 0]] as const) {
       const { head, end } = tumble({ x, z });
       expect(head.x * x + head.z * z).toBeGreaterThan(5);
@@ -25,8 +25,13 @@ describe('changing form on the move', () => {
   });
 
   it('does not tumble when standing still or into a wall', () => {
-    expect(tumble({ x: 0, z: 0 }).head.y).toBeCloseTo(1);
-    expect(tumble({ x: 8, z: 0 }, { ...open, right: 0.4 }).head.y).toBeCloseTo(1);
+    expect(tumble({ x: 0, z: 0 }, open, 'kestrel').head.y).toBeCloseTo(1);
+    expect(tumble({ x: 8, z: 0 }, { ...open, right: 0.4 }, 'kestrel').head.y).toBeCloseTo(1);
+  });
+
+  it('has Tusk pounce from the ground, and only go head over heels backwards', () => {
+    for (const [x, z] of [[0, 0], [0, -8], [8, 0], [-6, -6]] as const) expect(tumble({ x, z }, open, 'tusk', true).head.y).toBeCloseTo(1);
+    expect(tumble({ x: 0, z: 8 }, open, 'tusk', true).head.z).toBeGreaterThan(0.5);
   });
 
   it('lets Kestrel leap forwards without a flip, and roll sideways on a diagonal', () => {

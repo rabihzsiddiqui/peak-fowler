@@ -3,11 +3,12 @@ import boarData from '../assets/tusk/boar.bin?inline';
 import type { Player } from '../sim/game';
 import { Body } from './body';
 import { BoarMoves, FEET, type Foot, type FootId } from './boarMoves';
-import { animalGone, carryAnimal, ease, pathOf, Shine, swell } from './change';
+import { animalGone, carryAnimal, ease, pathOf, Shine, swell, timeOf } from './change';
 import type { Figure, Motion } from './figure';
 import { type Anatomy, Morph, type PartName } from './morph';
 import { BRUTE, type Skin } from './palette';
 import { Ember, wearHide } from './tusk';
+import { AIRBORNE, flightOf, headingOf, stretchOf } from './tuskChange';
 
 /** Its parts, matched with Tusk's in tusk.ts. */
 const ANATOMY: Anatomy = {
@@ -92,13 +93,18 @@ export class Boar implements Figure {
   }
 
   update(p: Player, { time, drift, pitch, dt, change }: Motion): void {
-    const t = change.amount, whole = ease(t, 0.62, 1), path = pathOf('tusk', change);
+    const t = change.amount, whole = ease(t, 0.4, 0.64), path = pathOf('tusk', change);
+    // The jump he changes in is only drawn, so it is added to how he really moves. His legs and his weight then follow it.
+    const flight = t > 0 && t < 1 ? flightOf(change, timeOf(change, 'tusk')) : { aloft: false, up: 0 };
     const pose = this.moves.update({
-      right: drift.x, up: drift.y, ahead: -drift.z, yaw: this.group.rotation.y, pitch, grounded: p.grounded, cooldown: p.ramCooldown,
+      right: drift.x, up: drift.y + flight.up, ahead: -drift.z, yaw: this.group.rotation.y, pitch, grounded: p.grounded && !flight.aloft, cooldown: p.ramCooldown,
     }, whole, dt);
 
-    // As he takes shape he lands heavily: squashed by the slam, then springing back up past his full height.
-    const squash = 0.26 * swell(t, 0.46, 0.7) - 0.12 * swell(t, 0.68, 0.98), landing = swell(t, 0.48, 0.8);
+    // He lands heavily: squashed by it, then springing back up past his full height. Before he jumps back up, he crouches.
+    const { down } = AIRBORNE.into, { off } = AIRBORNE.back, low = change.back ? swell(1 - t, 0, off * 1.3) : swell(t, down - 0.03, down + 0.13);
+    const squash = change.back ? 0.14 * low - 0.1 * swell(1 - t, off, off + 0.24) : 0.17 * low - 0.08 * swell(t, down + 0.12, 1), landing = change.back ? 0 : low;
+    // Until he has turned towards the way he runs himself, the jump turns him.
+    path.spin.multiply(TURNED.setFromAxisAngle(UP, -headingOf(change) * (1 - whole)));
     this.animal.scale.set(1 + squash * 0.5, 1 - squash, 1 + squash * 0.35);
     carryAnimal(this.animal, path, MIDDLE.y, 0, -squash * 0.5);
 
@@ -110,8 +116,8 @@ export class Boar implements Figure {
     for (const name of ['chest', 'rump', 'head'] as const) this.bone(name).rotation.set(...pose[name], 'YXZ');
     this.shift('chest', 0, 0, -pose.long * 0.5);
     this.shift('rump', 0, 0, pose.long * 0.5);
-    // His head is thrown up as he takes shape.
-    this.bone('head').rotation.x += 0.45 * swell(t, 0.5, 0.95);
+    // His head is thrown up as he lands.
+    this.bone('head').rotation.x += change.back ? 0 : 0.4 * swell(t, down - 0.04, 1);
     pose.ears.forEach(([back, out], i) => this.bone(i ? 'ear_l' : 'ear_r').rotation.set(back, 0, i ? out : -out));
     this.bone('tail').rotation.set(-pose.tail[0], pose.tail[1], 0);
     this.bone('tail_tip').rotation.set(-pose.tip[0], pose.tip[1], 0);
@@ -121,6 +127,14 @@ export class Boar implements Figure {
 
     trunk.updateMatrix();
     this.bone('body').updateMatrix();
+    const stretch = stretchOf(change);
+    if (stretch) {
+      for (const { id, back } of this.legs) {
+        const { hang } = pose.feet[id];
+        hang.ahead += (back ? -0.22 : 0.3) * stretch;
+        hang.up += (back ? 0.06 : 0.16) * stretch;
+      }
+    }
     for (const leg of this.legs) this.stand(leg, pose.feet[leg.id], pose.heading, landing);
     this.shine.set(path.shine, animalGone(change));
     this.ember.update(time);
@@ -150,4 +164,4 @@ export class Boar implements Figure {
   }
 }
 
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), TURNED = new THREE.Quaternion();

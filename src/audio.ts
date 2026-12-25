@@ -1,5 +1,6 @@
 import { BOLT, EMBER } from './sim/arsenal';
 import { chargeable, type Game, type Player } from './sim/game';
+import { jumpTimes } from './render/change';
 import { lineFor, STRAIN, Voice, voiceName, type Line } from './voice';
 
 /** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and the voices from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
@@ -9,6 +10,8 @@ const FILES = import.meta.glob<string>('./assets/sounds/*.wav', { query: '?no-in
 const VOLUMES: Record<string, number> = { 'ember-charged': 0.72, 'bolt-overcharge': 0.98, 'bolt-release': 0.56, takedown: 0.56 };
 /** Ember and Bolt sound charged from here. Below it, a cast sounds like an ordinary one, only deeper. */
 const HEAVY = 0.5;
+/** Seconds into the recording of the boar at which his weight comes down. */
+const BLOW = 0.26;
 /** A held spell is heard from this much charge, so that quick taps stay clean. */
 const GATHERING = 0.15;
 /**
@@ -192,7 +195,10 @@ export class Sound {
         case 'pad': this.play('pad'); break;
         case 'jump': if (yours) this.play('jump', weight); break;
         case 'land': if (yours) this.play('land', weight); break;
-        case 'form': this.play(kestrel ? 'bird' : 'boar'); break;
+        case 'form':
+          if (kestrel) this.play('bird');
+          else this.pounce(game.players[e.by]!, yours);
+          break;
         case 'ram': this.play('ram'); break;
         case 'mine': this.play('mine'); break;
         case 'pickup': if (yours) this.play('pickup'); break;
@@ -276,8 +282,15 @@ export class Sound {
     for (const player of [...this.charges.keys()]) this.fade(this.charges, player, 0.015);
   }
 
-  /** Plays one take of a sound, any of them unless `wanted` says which. A lower `pitch` is deeper and slower. */
-  private play(name: string, pitch = 1, wanted?: AudioBuffer): Playing | undefined {
+  /** Tusk jumps into his boar and out of it, and the blow is heard as he lands. In the air there is nothing to wait for. */
+  private pounce(p: Player, yours: boolean): void {
+    const { off, down } = p.grounded ? jumpTimes(p.inForm) : { off: 0, down: 0 };
+    if (off && yours) this.play('jump', 0.8, undefined, off);
+    this.play('boar', 1, undefined, Math.max(0, down - BLOW));
+  }
+
+  /** Plays one take of a sound after `wait` seconds, any take unless `wanted` says which. A lower `pitch` is deeper and slower. */
+  private play(name: string, pitch = 1, wanted?: AudioBuffer, wait = 0): Playing | undefined {
     const takes = this.takes.get(name);
     if (!takes) return undefined;
     // The take just played goes to the back, and only the ones before it are in the running.
@@ -290,7 +303,7 @@ export class Sound {
     source.playbackRate.value = name in VOLUMES ? 1 : pitch * (0.96 + 0.08 * Math.random());
     gain.gain.value = (VOLUMES[name] ?? 1) * this.loudness;
     source.connect(gain).connect(name.startsWith('voice-') ? this.voiceOut! : this.out!);
-    source.start();
+    source.start(wait && this.context!.currentTime + wait);
     return { source, gain };
   }
 
