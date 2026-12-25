@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { Body } from './body';
 import { css, glowSprite, HERO, painted, shaded, surface, type Dyes } from './palette';
-import { Cloth, grid, reshade } from './shape';
+import { type Cut, type Hold, Pattern, type Piece, Sheet } from './fabric';
+import { grid } from './shape';
 
 // Her clothes, fitted around the body: the bodice's picture, the gem, the skirt, the cape and the shoes' heels.
-// Heights are in metres from the ground, and angles run from the front (0) towards her right.
+// Heights are in metres from the ground, and angles run from the front (0) towards her right. The skirt's panels are all sewn
+// onto one sheet and the cape's tails onto another, so no piece can pass through the next (see fabric.ts).
 
 const { smoothstep, lerp } = THREE.MathUtils;
 type Point = readonly [number, number];
@@ -139,8 +141,47 @@ export function pendant(): THREE.Group {
   return group;
 }
 
+/** A value between points in a list, in order of the first number. */
+function between(list: readonly Point[], x: number): number {
+  const i = Math.max(1, list.findIndex(([to]) => to >= x)), [a, from] = list[i - 1]!, [b, to] = list[i]!;
+  return lerp(from, to, smoothstep(x, a, b));
+}
+
+/** How far the surface of her body is from the line up her middle, towards `out`, seen at an angle around her. */
+function reachOf(body: Body, angle: number, height: number, out: THREE.Vector3): number {
+  return body.onTorso(angle, height, 0, new THREE.Vector3()).setY(0).dot(out);
+}
+
+// ---- Skirt ----
+
+/** The skirt hangs from here all the way round, longer behind than in front, and opens out towards the hem. */
+const WAIST = 1.04, SKIRT = { columns: 24, rows: 8 };
+/** Its length and how much it opens out, by the angle from the front. */
+const LENGTH: readonly Point[] = [[0, 0.38], [0.5, 0.4], [0.9, 0.46], [1.3, 0.58], [1.7, 0.7], [2.2, 0.74], [2.7, 0.84], [Math.PI, 0.84]];
+const FLARE: readonly Point[] = [[0, 0.13], [0.72, 0.19], [1.12, 0.25], [1.6, 0.27], [1.9, 0.32], [2.4, 0.34], [Math.PI, 0.36]];
+/** Below this height it no longer follows her body. */
+const WIDEST = 0.93;
+
+const fromFront = (angle: number) => Math.abs(THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI);
+const skirtLength = (angle: number) => between(LENGTH, fromFront(angle));
+
+function skirtCut(body: Body): Cut {
+  const angleOf = (column: number) => ((column / SKIRT.columns) * 2 - 1) * Math.PI;
+  const outwards = (column: number, out: THREE.Vector3) => out.set(Math.sin(angleOf(column)), 0, -Math.cos(angleOf(column)));
+  return {
+    ...SKIRT,
+    closed: true,
+    air: 0.7,
+    surface(column, row, out) {
+      const angle = angleOf(column), y = WAIST - (skirtLength(angle) * row) / (SKIRT.rows - 1);
+      body.onTorso(angle, Math.max(y, WIDEST), 0.004 + between(FLARE, fromFront(angle)) * Math.max(0, 1 - y) ** 1.15, out).setY(y);
+    },
+    outwards,
+    body: (column, height) => (height < 0.87 ? 0 : 0.004 + reachOf(body, angleOf(column), height, outwards(column, new THREE.Vector3()))),
+  };
+}
+
 interface Panel {
-  material: THREE.Material;
   /** Middle of the panel and half its width, as angles. */
   angle: number;
   half: number;
@@ -150,80 +191,134 @@ interface Panel {
   point: number;
   /** How much shorter the hem gets away from the point. */
   rise: number;
-  flare: number;
-  lift: number;
+  /** Which layer it is in. No two panels in one layer overlap. */
+  layer: number;
   /** Narrows the panel towards the hem. */
   narrow?: number;
 }
 
+/** Where the panels start: lower in front, under the point of the bodice. */
+const waistline = (angle: number) => 1.03 + 0.04 * smoothstep(fromFront(angle), 0.15, 1.4);
+
+/** A panel of the skirt. Layers lie closer together at the waist than at the hem. */
+const panel = ({ angle, half, top, length, point, rise, layer, narrow = 0 }: Panel): Piece => ({
+  around: 12,
+  along: 20,
+  place(u, v) {
+    const across = u * 2 - 1, long = length * (1 - rise * (Math.abs(across - point) / (1 + Math.abs(point))) ** 1.15);
+    const a = angle + across * half * (1 - narrow * v), y = lerp(waistline(a), top - long, v);
+    return [(a / Math.PI + 1) * 0.5 * SKIRT.columns, ((WAIST - y) / skirtLength(a)) * (SKIRT.rows - 1), 0.002 + layer * (0.0026 + 0.013 * Math.max(0, 1.06 - y))];
+  },
+});
+
+// ---- Cape ----
+
+/** The cape hangs from under the drape, across her back. It is cut into two tails, but moves as one. */
+const CAPE = { columns: 11, rows: 9 }, CAPE_LENGTH = 1.13;
+/** How far round it reaches to either side, from the middle of her back. */
+const CAPE_HALF = 1.35;
+/** Rows of it that the drape lies on. */
+const COVERED = 4;
+const capeTop = (body: Body) => body.rest.get('upperarm_r')!.start.y - 0.045;
+const capeColumn = (angle: number) => (angle / CAPE_HALF + 1) * 0.5 * (CAPE.columns - 1);
+
+function capeCut(body: Body): Cut {
+  const top = capeTop(body), angleOf = (column: number) => ((column / (CAPE.columns - 1)) * 2 - 1) * CAPE_HALF;
+  // Mostly straight back, so that it hangs behind her arms and not around them.
+  const outwards = (column: number, out: THREE.Vector3) => out.set(-0.35 * Math.sin(angleOf(column)), 0, 1).normalize();
+  return {
+    ...CAPE,
+    closed: false,
+    air: 0.95,
+    surface(column, row, out) {
+      const angle = angleOf(column), v = row / (CAPE.rows - 1), wide = 0.165 + 0.3 * Math.max(0, v) ** 1.1;
+      out.set(-Math.sin(angle) * wide, top - CAPE_LENGTH * v, Math.cos(angle) * (0.09 + (wide - 0.165) * 1.1 + 0.03 * Math.max(0, v)));
+    },
+    outwards,
+    body: (column, height) => (height < 0.9 ? 0 : 0.012 + reachOf(body, Math.PI + angleOf(column), height, outwards(column, new THREE.Vector3()))),
+  };
+}
+
+/** One of the two long tails, which curves outwards to a point. */
+const tail = (side: number): Piece => ({
+  around: 12,
+  along: 20,
+  place(u, v) {
+    const taper = v < 0.55 ? 1 : 1 - ((v - 0.55) / 0.45) ** 1.6, spread = 0.6 + v * 0.1;
+    const angle = side * (0.08 - spread - 0.35 * v ** 2) + (u - 0.5) * 2 * spread * taper * (1 - 0.15 * v);
+    // Where they meet at the top, one lies on the other.
+    return [capeColumn(angle), v * (CAPE.rows - 1), Math.sin(u * Math.PI * 3) * 0.018 * v + (side > 0 ? 0.004 : 0)];
+  },
+});
+
 /**
- * The top of the cape. It starts beside the neckline, falls off both shoulders, wraps the upper arms and
- * closes across the back. The parts lying on the arms move with them.
+ * The top of the cape. It starts beside the neckline, falls off both shoulders and wraps the upper arms, and closes across the
+ * back on top of the tails. The parts lying on the arms move with them, and the part at the back moves with the cape.
  */
-export class Drape {
+class Drape {
   readonly mesh: THREE.Mesh;
-  private rest: Float32Array;
-  /** How far each point follows the arm on its side. */
-  private grip: number[] = [];
   private shoulder: THREE.Vector3;
 
-  constructor(body: Body, color: number) {
+  constructor(body: Body, private cape: Sheet, color: number) {
     this.shoulder = body.rest.get('upperarm_r')!.start;
-    const level = this.shoulder.y;
-    const geometry = grid(112, 22, (u, v, out) => {
+    const level = this.shoulder.y, chest = cape.spare, point = new THREE.Vector3(), behind = new THREE.Vector3();
+    const pattern = new Pattern();
+    pattern.grid(112, 22, (u, v) => {
       // Measured from the front. The front edges run outwards as they fall, so the bodice stays in view.
       const open = lerp(0.62, 1.2, v ** 0.8);
       const angle = Math.PI + (u * 2 - 1) * (Math.PI - open);
       const from = Math.min(angle, Math.PI * 2 - angle);
       const top = level + 0.05 - 0.088 * smoothstep(from, 0.55, 1.35) + 0.03 * smoothstep(from, 1.9, Math.PI);
-      const fall = 0.09 + 0.1 * smoothstep(from, 0.6, 1.5) + 0.2 * smoothstep(from, 1.7, 2.7) + 0.012 * Math.sin(from * 9);
+      const fall = 0.09 + 0.1 * smoothstep(from, 0.6, 1.5) + 0.09 * smoothstep(from, 1.7, 2.7) + 0.012 * Math.sin(from * 9);
       const y = top - fall * v;
-      body.onTorso(angle, Math.min(y, level + 0.055), 0.012, out);
+      body.onTorso(angle, Math.min(y, level + 0.055), 0.015, point);
       // Wide enough at the sides to go around the arms.
       const armed = smoothstep(level + 0.045 - y, 0, 0.09);
       const oval = Math.hypot(Math.sin(angle) / (0.212 + 0.02 * v), Math.cos(angle) / (Math.cos(angle) > 0 ? 0.142 : 0.125));
-      const reach = lerp(Math.hypot(out.x, out.z), Math.max(1 / oval, Math.hypot(out.x, out.z)), armed);
+      const reach = lerp(Math.hypot(point.x, point.z), Math.max(1 / oval, Math.hypot(point.x, point.z)), armed);
       // A rolled upper edge, and folds that fan out from the neckline.
       const roll = 0.007 * Math.exp(-(((v - 0.08) / 0.1) ** 2));
       const folds = (Math.sin(from * 9 - v * 5) * 0.0055 + Math.sin(from * 17 + v * 3) * 0.0025) * (0.35 + v);
-      const far = reach + roll + folds;
-      out.set(Math.sin(angle) * far, y, -Math.cos(angle) * far);
-      this.grip.push(smoothstep(Math.abs(out.x), 0.11, 0.18) * smoothstep(level + 0.018 - y, 0.02, 0.1) * 0.9);
+      point.set(Math.sin(angle) * (reach + roll + folds), y, -Math.cos(angle) * (reach + roll + folds));
+      // At the back it lies on the tails instead.
+      const back = smoothstep(from, 1.75, 2.35) * smoothstep(v, 0.05, 0.3), column = capeColumn(angle - Math.PI), row = ((level - 0.045 - y) / CAPE_LENGTH) * (CAPE.rows - 1);
+      point.lerp(cape.lie(column, Math.max(0, row), 0.02 + folds, behind).setY(y), back);
+      const arm = smoothstep(Math.abs(point.x), 0.11, 0.18) * smoothstep(level + 0.018 - y, 0.02, 0.1) * 0.9 * (1 - back);
+      // Only the cloth near the shoulder turns with the arm. The rest hangs from it.
+      const holds: Hold[] = [[chest, 1 - arm - back], [chest + (point.x > 0 ? 3 : 1) + (y < level - HANGS ? 1 : 0), arm]];
+      for (const [bone, share] of cape.holdFirmly(column, row)) holds.push([bone, share * back]);
+      return { point, holds };
     });
-    this.rest = Float32Array.from(geometry.getAttribute('position').array);
-    this.mesh = mesh(geometry, surface(0xffffff, { map: clothTexture(color, color, 0), doubleSided: true, roughness: 0.62, rim: 0.8 }));
-    this.mesh.frustumCulled = false;
+    this.mesh = pattern.mesh(surface(0xffffff, { map: clothTexture(color, color, 0), doubleSided: true, roughness: 0.62, rim: 0.8 }), cape.threads);
   }
 
   /** Moves the cloth with the arms, given how far each has turned from hanging straight down, left then right. */
   follow(turns: THREE.Quaternion[]): void {
-    const position = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const still = new THREE.Vector3(), moved = new THREE.Vector3(), shoulder = new THREE.Vector3();
-    for (let i = 0; i < position.count; i++) {
-      still.fromArray(this.rest, i * 3);
-      const right = still.x > 0;
-      shoulder.copy(this.shoulder);
-      if (!right) shoulder.x *= -1;
-      moved.copy(still).sub(shoulder);
-      // Only the cloth near the shoulder turns with the arm. The rest hangs from it.
-      const hanging = Math.min(0, moved.y + 0.1);
-      moved.y -= hanging;
-      moved.applyQuaternion(turns[right ? 1 : 0]!).add(shoulder);
-      moved.y += hanging;
-      still.lerp(moved, this.grip[i]!);
-      position.setXYZ(i, still.x, still.y, still.z);
-    }
-    position.needsUpdate = true;
-    reshade(this.mesh.geometry);
+    const { shoulder, cape } = this;
+    turns.forEach((turn, i) => {
+      TURN.makeRotationFromQuaternion(turn);
+      PIVOT.set(shoulder.x * (i ? 1 : -1), shoulder.y, shoulder.z);
+      TURN.setPosition(MOVED.copy(PIVOT).applyQuaternion(turn).negate().add(PIVOT));
+      cape.threads.set(cape.spare + 1 + i * 2, TURN);
+      // Below the edge that the arm carries, it hangs more and turns less.
+      MOVED.copy(PIVOT.setY(PIVOT.y - HANGS)).applyMatrix4(TURN);
+      TURN.makeRotationFromQuaternion(HALF.identity().slerp(turn, 0.6));
+      TURN.setPosition(MOVED.sub(PIVOT.applyMatrix4(TURN)));
+      cape.threads.set(cape.spare + 2 + i * 2, TURN);
+    });
   }
 }
+
+/** How far below the shoulder the drape stops turning with the arm. */
+const HANGS = 0.1;
+const TURN = new THREE.Matrix4(), HALF = new THREE.Quaternion(), PIVOT = new THREE.Vector3(), MOVED = new THREE.Vector3();
 
 export interface Outfit {
   /** What the skirt hangs from. */
   hips: THREE.Group;
   drape: Drape;
-  skirt: Cloth[];
-  cape: Cloth[];
+  skirt: Sheet;
+  cape: Sheet;
 }
 
 export function dress(body: Body, dyes: Dyes): Outfit {
@@ -252,53 +347,28 @@ export function dress(body: Body, dyes: Dyes): Outfit {
   });
 
   // ---- Skirt ----
-  const hips = body.anchor('pelvis');
   const cloth = (base: number, tip: number, trim: number) => surface(0xffffff, { map: clothTexture(base, tip, trim), doubleSided: true, roughness: 0.6, rim: 0.7 });
-  const blue = cloth(dyes.blue, dyes.blue, 9), white = cloth(HERO.white, HERO.white, 9), broad = cloth(dyes.blue, dyes.blue, 16), train = cloth(dyes.blue, dyes.violet, 9);
-  const skirt: Cloth[] = [];
-  const WIDEST = 0.93;
-  const panel = ({ material, angle, half, top, length, point, rise, flare, lift, narrow = 0 }: Panel) => {
-    const piece = new Cloth(material, (u, v, out) => {
-      const across = u * 2 - 1;
-      const long = length * (1 - rise * (Math.abs(across - point) / (1 + Math.abs(point))) ** 1.15);
-      const y = top - long * v;
-      const a = angle + across * half * (1 - narrow * v);
-      const reach = body.girth(a, Math.max(y, WIDEST)) + lift + flare * Math.max(0, top - 0.06 - y) ** 1.15;
-      body.onTorso(a, Math.max(y, WIDEST), 0, out);
-      const middle = out.z + Math.cos(a) * body.girth(a, Math.max(y, WIDEST));
-      out.set(Math.sin(a) * reach, y, middle - Math.cos(a) * reach);
-    }, length, angle, lift);
-    skirt.push(piece);
-    hips.add(piece.mesh);
-  };
-  // In front: a white point under a blue one, short enough to leave her legs free.
-  panel({ material: white, angle: 0.08, half: 0.6, top: 1.03, length: 0.36, point: 0.25, rise: 0.5, flare: 0.1, lift: 0.013, narrow: 0.35 });
-  panel({ material: blue, angle: 0, half: 0.4, top: 1.05, length: 0.29, point: 0, rise: 0.45, flare: 0.1, lift: 0.019, narrow: 0.3 });
-  for (const s of [-1, 1]) {
-    panel({ material: blue, angle: s * 0.72, half: 0.42, top: 1.03, length: 0.4, point: s * 0.7, rise: 0.4, flare: 0.17, lift: 0.011 });
-    panel({ material: white, angle: s * 1.12, half: 0.4, top: 1.075, length: 0.55, point: s * 0.8, rise: 0.42, flare: 0.24, lift: 0.017 });
-    panel({ material: broad, angle: s * 1.6, half: 0.5, top: 1.1, length: 0.44, point: s * 0.9, rise: 0.55, flare: 0.25, lift: 0.023 });
-    panel({ material: blue, angle: s * 1.75, half: 0.45, top: 1.06, length: 0.72, point: s * 0.6, rise: 0.3, flare: 0.33, lift: 0.011 });
-    panel({ material: white, angle: s * 2.25, half: 0.36, top: 1.08, length: 0.68, point: s * 0.3, rise: 0.35, flare: 0.33, lift: 0.017 });
-    panel({ material: train, angle: s * 2.72, half: 0.5, top: 1.08, length: 0.88, point: -s * 0.3, rise: 0.25, flare: 0.36, lift: 0.013 });
-  }
+  const hips = body.anchor('pelvis'), skirt = new Sheet(skirtCut(body));
+  const sides = (make: (s: number) => Panel) => [-1, 1].map((s) => panel(make(s)));
+  const sewn: [THREE.Material, Piece[]][] = [
+    [cloth(HERO.white, HERO.white, 9), [
+      // In front: a white point under a blue one, short enough to leave her legs free.
+      panel({ angle: 0.08, half: 0.6, top: 1.03, length: 0.36, point: 0.25, rise: 0.5, layer: 2, narrow: 0.35 }),
+      ...sides((s) => ({ angle: s * 1.12, half: 0.4, top: 1.075, length: 0.55, point: s * 0.8, rise: 0.42, layer: 2 })),
+      ...sides((s) => ({ angle: s * 2.25, half: 0.36, top: 1.08, length: 0.68, point: s * 0.3, rise: 0.35, layer: 2 })),
+    ]],
+    [cloth(dyes.blue, dyes.blue, 9), [
+      panel({ angle: 0, half: 0.4, top: 1.05, length: 0.29, point: 0, rise: 0.45, layer: 3, narrow: 0.3 }),
+      ...sides((s) => ({ angle: s * 0.72, half: 0.42, top: 1.03, length: 0.4, point: s * 0.7, rise: 0.4, layer: 1 })),
+      ...sides((s) => ({ angle: s * 1.75, half: 0.45, top: 1.06, length: 0.72, point: s * 0.6, rise: 0.3, layer: 1 })),
+    ]],
+    [cloth(dyes.blue, dyes.blue, 16), sides((s) => ({ angle: s * 1.6, half: 0.5, top: 1.1, length: 0.44, point: s * 0.9, rise: 0.55, layer: 3 }))],
+    [cloth(dyes.blue, dyes.violet, 9), sides((s) => ({ angle: s * 2.72, half: 0.5, top: 1.08, length: 0.88, point: -s * 0.3, rise: 0.25, layer: s > 0 ? 1 : 0 }))],
+  ];
+  for (const [material, pieces] of sewn) hips.add(skirt.sew(pieces, material));
 
   // ---- Cape ----
-  const drape = new Drape(body, dyes.violet);
-  chest.add(drape.mesh);
-  const violet = cloth(dyes.violet, dyes.bright, 0);
-  const level = body.rest.get('upperarm_r')!.start.y;
-  const cape = [-1, 1].map((s) => {
-    // Two long tails from under the drape, parting down the back and curving to a point.
-    const tail = new Cloth(violet, (u, v, out) => {
-      const taper = v < 0.55 ? 1 : 1 - ((v - 0.55) / 0.45) ** 1.6;
-      const spread = 0.6 + v * 0.1;
-      const a = s * (Math.PI + 0.08 - spread) + (u - 0.5) * 2 * spread * taper * (1 - 0.15 * v) - s * 0.35 * v ** 2;
-      const r = 0.165 + 0.3 * v ** 1.1 + Math.sin(u * Math.PI * 3) * 0.018 * v;
-      out.set(Math.sin(a) * r, level - 0.045 - 1.13 * v, -Math.cos(a) * (0.09 + (r - 0.165) * 1.1 + 0.03 * v));
-    }, 1.25, s * 1.3 + 2);
-    chest.add(tail.mesh);
-    return tail;
-  });
+  const cape = new Sheet(capeCut(body), COVERED, 5), drape = new Drape(body, cape, dyes.violet);
+  chest.add(drape.mesh, cape.sew([-1, 1].map(tail), cloth(dyes.violet, dyes.bright, 0)));
   return { hips, drape, skirt, cape };
 }
