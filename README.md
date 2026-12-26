@@ -63,6 +63,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `recoil.ts` is what Ray's shot does to the hand that casts it, in first person and from outside.
     - `idle.ts` has what hands and bodies do at rest: breathing, shifting weight, and playing with the spell in hand after a few quiet seconds.
     - `flame.ts` is the fire in Tusk's hand, which grows as he charges Ember.
+    - `windup.ts` is how a body charges Bolt, and `gathering.ts` the light it gathers: threads that stream in and a ball that shines on whoever holds it.
     - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.
     - `props.ts` has the pickups and the jump pads.
     - `lob.ts` is the timing of Ember's throw, shared by the hand, the body and the fireball.

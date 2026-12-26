@@ -210,6 +210,8 @@ export class Shine {
   /** Where a final blow landed, as seen from the camera. The last number is 1 while there is one. */
   private wound = { value: new THREE.Vector4() };
   private ward = wardUniforms();
+  /** A light that shines on it from close by. The last number of its place is how bright it is. */
+  private near = { uLamp: { value: new THREE.Vector4() }, uLampColor: { value: new THREE.Color() } };
 
   constructor(private group: THREE.Object3D, color: number) {
     this.color = new THREE.Color(color);
@@ -227,7 +229,7 @@ export class Shine {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey();
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
-      Object.assign(shader.uniforms, this.ward);
+      Object.assign(shader.uniforms, this.ward, this.near);
       shader.uniforms.uMelt = this.melt;
       shader.uniforms.uWound = this.wound;
       shader.uniforms.uMeltColor = { value: this.color };
@@ -242,7 +244,7 @@ export class Shine {
             vMelt += float(gl_InstanceID) * vec3(0.37, 0.61, 0.23);
           #endif`,
         );
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}`).replace(
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}\nuniform vec4 uLamp;\nuniform vec3 uLampColor;`).replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (uMelt > 0.0) {
@@ -252,6 +254,11 @@ export class Shine {
           if (uWound.w > 0.0) left = patches * 0.3 + min(2.0, distance(vMeltSeen, uWound.xyz)) * 0.5 - uMelt * 1.31;
           if (left < 0.0) discard;
           totalEmissiveRadiance += uMeltColor * (1.6 + uWound.w) * (1.0 - smoothstep(0.0, 0.09 + uWound.w * 0.07, left));
+        }
+        if (uLamp.w > 0.0) {
+          vec3 beam = (viewMatrix * vec4(uLamp.xyz, 1.0)).xyz - vMeltSeen;
+          float far = dot(beam, beam);
+          totalEmissiveRadiance += diffuseColor.rgb * uLampColor * uLamp.w * max(0.0, dot(normal, beam) / sqrt(far) * 0.8 + 0.2) * 0.13 / (0.07 + far);
         }
         ${WARD}`,
       );
@@ -282,6 +289,16 @@ export class Shine {
     const way = new THREE.Vector3().subVectors(to, from);
     way.divideScalar(way.lengthSq());
     uWardWay.value.set(way.x, way.y, way.z, -way.dot(from));
+  }
+
+  /** Something it holds shines on it. */
+  lamp(from: THREE.Object3D, color: THREE.Color, strength: number): void {
+    const { uLamp, uLampColor } = this.near;
+    uLamp.value.w = strength;
+    if (!strength) return;
+    const { x, y, z } = from.getWorldPosition(new THREE.Vector3());
+    uLamp.value.set(x, y, z, strength);
+    uLampColor.value.copy(color);
   }
 
   /** `gone` is how much has crumbled away, all over or outwards from `wound`, which is a place as seen from the camera. */

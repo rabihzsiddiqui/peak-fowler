@@ -7,6 +7,7 @@ import { carryHunter, type Change, ease, hunterGone, pathOf, Shine, swell } from
 import { Expression } from './expression';
 import { wearFace } from './face';
 import { Fighter, type Style } from './fighter';
+import { Gathering } from './gathering';
 import { openHand, type Figure, type Motion } from './figure';
 import type { Force } from './flick';
 import { buildHair } from './hair';
@@ -20,6 +21,7 @@ import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import type { Rod } from './fabric';
 import { grid } from './shape';
+import { handAround, type Windup } from './windup';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.6, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
@@ -32,6 +34,21 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPos
   guard: { roll: 1, wrist: 0.35, thumb: 0.1, index: 0.16, middle: 0.34, ring: 0.44, pinky: 0.5, palm: 1 },
   // Running: palms to her sides, fingers loose.
   run: { roll: 0, wrist: 0, thumb: 0.2, index: 0.3, middle: 0.42, ring: 0.5, pinky: 0.56, palm: 1 },
+};
+
+/** Her hands are open to call the light in. */
+const CALL: HandPose = { roll: -0.7, wrist: -0.3, thumb: -0.1, index: 0.04, middle: 0.1, ring: 0.16, pinky: 0.2, palm: 1 };
+/** Charging Bolt, she sweeps the light together and holds it by her side, with one hand under it and the other over it. */
+const CHARGE: Windup = {
+  call: { right: [-0.05, 0.95, -0.45, 0.55], left: [0.75, 0.75, -0.5, 0.6], body: [-0.2, -0.15, -0.05, 0.03] },
+  hold: { right: [-0.31, 0.54, 0.25, 1.47], left: [0.72, -0.02, 1.38, 1.43], body: [-0.62, -0.95, 0.15, 0.14] },
+  full: { right: [-0.11, 0.49, 0.35, 0.99], left: [0.75, 0.04, 1.19, 1.55], body: [-0.7, -1.05, 0.1, 0.19] },
+  knead: { right: [-0.06, 0.02, -0.16, 0.08], left: [-0.02, 0.06, 0.12, -0.01] },
+  hands: {
+    right: { call: CALL, hold: { roll: -1.62, wrist: -0.42, thumb: -0.05, index: 0.3, middle: 0.26, ring: 0.28, pinky: 0.34, palm: 1 }, knead: [0.3, 0.1] },
+    left: { call: CALL, hold: { roll: 0.58, wrist: 0.25, thumb: -0.05, index: 0.26, middle: 0.24, ring: 0.28, pinky: 0.36, palm: 1 }, knead: [-0.25, 0.4] },
+  },
+  effort: { shake: 0.012, heave: 0.35, brace: 0.13 },
 };
 
 /** Light on her feet: side on, weight on her toes, one hand up and the other held out low. */
@@ -49,11 +66,11 @@ const STYLE: Style = {
   // Mostly her legs: her arms are drawn in over her knees and swing down past her hips, close to her body.
   beat: { up: [0.95, 0.16, 0.15, 1.25], down: [-0.4, 0.2, 0, 0.4] },
   casts: {
-    // A quick flick of the palm. Charging, both hands gather the light by her shoulder.
+    // A quick flick of the palm.
     bolt: {
       idle: { right: [0.8, 0.14, 0.25, 1.15], left: [0.2, 0.6, 0.1, 0.75], body: [-0.38, -0.2, 0.17, 0.1] },
       ready: { right: [1.2, 0.12, 0.1, 0.8], left: [0.35, 0.55, 0.3, 1.1], body: [-0.2, 0, 0.14, 0.08] },
-      charge: { right: [0.95, 0.3, 0.3, 1.5], left: [1.05, 0.05, 0.75, 1.25], body: [-0.5, -0.45, 0.12, 0.13] },
+      charge: CHARGE,
       strike: { right: [1.6, 0.02, 0, 0.04], left: [-0.5, 0.65, 0.1, 0.9], body: [0.05, 0.42, 0.28, 0.11] },
       // Both palms, held out against the light.
       push: { right: [1.52, 0.02, 0.1, 0.12], left: [1.72, 0.1, 0.1, 0.14], body: [-0.05, 0.02, 0.3, 0.13] },
@@ -119,6 +136,7 @@ export class Hero implements Figure {
   private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private fighter = new Fighter(this.body, STYLE, 'kestrel');
   private expression: Expression;
+  private gathering: Gathering;
   readonly shine: Shine;
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
@@ -169,6 +187,8 @@ export class Hero implements Figure {
     for (const arm of this.arms) this.addJewellery(arm);
     this.morph = new Morph(this.body, ANATOMY, hunterPart, [{ node: this.outfit.hips, part: 'tail' }]);
     this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
+    this.gathering = new Gathering('air', this.shine);
+    this.group.add(this.gathering.group);
   }
 
   /** What she wears on each hand: a bangle, with chains over the back of the hand to a gem and on to a ring. */
@@ -274,6 +294,9 @@ export class Hero implements Figure {
       arm.pose(pose, spread > 0.3 ? HAND_POSES.wing : i ? this.fighter.gesture(this.pose) : this.fighter.loosen(this.free), beat * spread, base.slerp(STILL, taken));
     });
     this.focus.position.lerpVectors(this.arms[1]!.tip, this.arms[1]!.palm, this.pose.palm);
+    // Light that she gathers floats between her hands.
+    const { hug, wind } = this.fighter;
+    this.focus.position.addScaledVector(this.arms[1]!.back, -hug * wind.closed * (0.05 + 0.06 * wind.grown));
 
     const path = pathOf('kestrel', change);
     carryHunter(this.figure, 'kestrel', path);
@@ -282,7 +305,8 @@ export class Hero implements Figure {
     magicColour(p, this.magic.material.color).lerp(GILDED, gilt);
     // A little magic stays in her hand between casts.
     const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
-    this.magic.material.opacity = lit;
+    this.magic.material.opacity = lit * (1 - 0.6 * hug);
+    this.gathering.update({ charge: p.spell === 'bolt' ? p.charge : 0, over: p.over, held: hug, from: this.focus, drift, dt });
     this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35 + (p.over >= 1 ? 0.3 + Math.sin(time * 34) * 0.05 : 0) + flash * 0.6);
     // Her cape is drawn up as feathers drop from under it, one after another out to her fingertips.
     const starts = lerp(lerp(0.05, 0.02, leap), 0.3, dive), ends = lerp(lerp(0.46, 0.42, leap), 0.56, dive);
@@ -291,11 +315,13 @@ export class Hero implements Figure {
     this.outfit.cape.gathered = ease(open, 0.04, 0.6);
     // Cloth that has been out of view for a while doesn't have to catch up.
     this.still = Math.min(0.05, this.still + dt);
-    if (billow) this.sway(drift);
+    // What rushes in to her hands lifts her cape.
+    const gale = hug * wind.strain;
+    if (billow) this.sway(drift, gale * (1 + 0.35 * Math.sin(time * 9) * Math.sin(time * 5.3)));
   }
 
   /** Moves her skirt, cape and drape on over the pose she is in now. */
-  private sway(drift: THREE.Vector3): void {
+  private sway(drift: THREE.Vector3, gale: number): void {
     const { skirt, cape, drape } = this.outfit, { under } = this;
     const moved = this.moved;
     for (const name of CARRIED) {
@@ -312,14 +338,14 @@ export class Hero implements Figure {
       const raised = THREE.MathUtils.smoothstep((rod.to.y - rod.from.y) / rod.from.distanceTo(rod.to), -0.95, -0.5);
       rod.radius[0] = lerp(...THIGH.hip, raised), rod.radius[1] = lerp(...THIGH.knee, raised);
     }
-    const flow = { dt: this.still, drift };
+    const flow = { dt: this.still, drift }, rush = new THREE.Vector3(0, -7, -2.6).multiplyScalar(gale).add(drift);
     // The top of the skirt goes along with the parts of her body that it lies on.
     const hips = moved.get('pelvis')!.matrix;
     HIPS.copy(hips).invert();
     this.holders.forEach((matrix, i) => skirt.threads.set(skirt.spare + i, HELD.multiplyMatrices(HIPS, matrix)));
     skirt.move({ ...flow, anchor: hips, limbs: this.legs, parts: this.holders });
     drape.follow(this.arms.map((arm) => arm.swing));
-    cape.move({ ...flow, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves }, skirt);
+    cape.move({ ...flow, drift: rush, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves }, skirt);
     this.still = 0;
   }
 
@@ -332,9 +358,9 @@ export class Hero implements Figure {
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.pushing > 0.5 ? 0 : this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
-      const casting = lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open);
-      const { sprinting, pushing } = this.fighter;
-      this.free[part] = lerp(lerp(HAND_POSES.guard[part], HAND_POSES.charged[part], pushing), HAND_POSES.run[part], sprinting);
+      const { sprinting, pushing, hug, wind, turned } = this.fighter;
+      const casting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open), handAround(CHARGE.hands.right, part, wind, turned), hug);
+      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.charged[part], pushing), HAND_POSES.run[part], sprinting);
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Body } from '../src/render/body';
 import { newChange } from '../src/render/change';
-import { Fighter, type Stance, type Style } from '../src/render/fighter';
+import { Fighter, type Style } from '../src/render/fighter';
 import type { Motion } from '../src/render/figure';
+import type { Stance } from '../src/render/stance';
 import type { Force } from '../src/render/flick';
 import type { SpellId } from '../src/sim/arsenal';
 import type { Player } from '../src/sim/game';
@@ -41,7 +42,7 @@ function start() {
   const step = (spell: SpellId, charge = 0, speed = 0, rising?: number, airJumps = 0) => {
     time += 1 / 60;
     if (rising === undefined) stride += speed / 60;
-    const p = { spell, charge, grounded: rising === undefined, airJumps } as Player;
+    const p = { spell, charge, over: 0, grounded: rising === undefined, airJumps } as Player;
     fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, rising ?? 0, -speed), pitch: 0, change: newChange() } as Motion);
     const chest = new THREE.Quaternion(), ahead = (q: THREE.Quaternion) => new THREE.Vector3(1, 0, 0).applyQuaternion(q).z;
     for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03']) chest.multiply(body.bones.get(name)!.quaternion);
