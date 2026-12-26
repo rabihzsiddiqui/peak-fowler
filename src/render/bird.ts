@@ -3,13 +3,14 @@ import birdData from '../assets/bird/bird.bin?inline';
 import type { Player } from '../sim/game';
 import { Body } from './body';
 import { animalGone, carryAnimal, ease, pathOf, Shine } from './change';
+import { birdEyeLook } from './face';
 import type { Figure, Motion } from './figure';
 import { type Anatomy, blendOf, Morph, type PartName } from './morph';
 import { pendant } from './outfit';
 import { BIRD_FEATHER } from './plumage';
 import { HERO, painted, recoloured, rehue, shaded, surface } from './palette';
 
-const { lerp, clamp, degToRad } = THREE.MathUtils;
+const { lerp, clamp, degToRad, smoothstep } = THREE.MathUtils;
 
 interface Facts {
   /** The long feathers: `turn` is each one's angle from straight back towards the wing tip when the wing is open. */
@@ -64,6 +65,10 @@ for (const [s, side] of [['l', -1], ['r', 1]] as const) {
 const PARTS: Record<string, PartName> = { body: 'torso', head: 'head', tail: 'tail' };
 for (const s of ['l', 'r'] as const) Object.assign(PARTS, { [`arm_${s}`]: `upper_${s}`, [`fore_${s}`]: `fore_${s}`, [`hand_${s}`]: `hand_${s}`, [`drum_${s}`]: `thigh_${s}`, [`shank_${s}`]: `shin_${s}`, [`foot_${s}`]: `foot_${s}` });
 const partOf = (bone: string) => PARTS[bone];
+
+const HUE = { h: 0, s: 0, l: 0 }, DYE = new THREE.Color();
+/** Changes the feathers' colour around the eyes, but not the grey violet of the lids, which every Kestrel wears. */
+const redye = (color: THREE.Color, cloth: number) => color.lerp(rehue(DYE.copy(color), cloth), smoothstep(color.getHSL(HUE, THREE.SRGBColorSpace).s, 0.17, 0.34));
 
 const TURN = new THREE.Quaternion(), ROLL = new THREE.Euler();
 
@@ -181,9 +186,14 @@ export class Bird implements Figure {
       dyed: surface(cloth ?? 0x6c38c8, { coloured: true, map, doubleSided: true, roughness: 0.52, rim: 0.3 }),
       horn: surface(0xffffff, { coloured: true, roughness: 0.4, rim: 0.4 }),
       gold: surface(HERO.gold, { metalness: 0.8, roughness: 0.32 }),
-      eyes: surface(0xffffff, { coloured: true, roughness: 0.12, rim: 0 }),
+      eyes: birdEyeLook(),
+      lids: surface(0xffffff, { coloured: true, doubleSided: true, roughness: 0.6, rim: 0 }),
     };
-    for (const [name, material] of Object.entries(looks)) shaded(this.body.wear(name === 'plumes' && cloth !== undefined ? recoloured(this.body.geometry(name), (color) => rehue(color, cloth)) : this.body.geometry(name), material));
+    for (const [name, material] of Object.entries(looks)) {
+      const shape = this.body.geometry(name);
+      const dyed = cloth !== undefined && (name === 'plumes' ? (color: THREE.Color) => rehue(color, cloth) : name === 'lids' && ((color: THREE.Color) => redye(color, cloth)));
+      shaded(this.body.wear(dyed ? recoloured(shape, dyed) : shape, material));
+    }
 
     const { fans, jewel } = this.body.facts as Facts;
     const bone = (name: string) => this.body.bones.get(name)!;

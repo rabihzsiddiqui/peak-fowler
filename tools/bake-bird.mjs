@@ -5,8 +5,9 @@
 // At rest the wings are wide open. Every long feather has its own bone, so the wings can fold like a real bird's.
 import * as THREE from 'three';
 import { ball, bar, blend, mesh as clay, pair, path } from './clay.mjs';
+import { birdEyes } from './bird-eyes.mjs';
 import { join, normals, writeModel } from './mesh.mjs';
-import { cone, eye, goldRing, hex, mix, noise, paint, random, ring, scatter, solid, V } from './tusk-parts.mjs';
+import { cone, goldRing, hex, mix, noise, paint, random, ring, scatter, solid, V } from './tusk-parts.mjs';
 
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 const HAIR = hex(0x2c5fd6), LIGHT = hex(0x6fa4fb), BLUE = hex(0x2032b4), NAVY = hex(0x10174f), WHITE = hex(0xe9e7f2), SILVER = hex(0x9fabd8);
@@ -78,9 +79,12 @@ function coat(p) {
   // A dark line runs from the eye down the cheek, as on a real kestrel, and her eye shadow above it.
   const streak = Math.max(Math.abs(a - 0.066 - (0.083 - p.y) * 0.05) * 0.6, Math.abs(p.z + 0.372 - (0.083 - p.y) * 0.45)) - 0.0125;
   if (p.z < -0.28 && p.y < 0.09 && p.y > 0.0) c = mix(NAVY, c, smoothstep(streak, -0.003, 0.004));
-  return mix(NAVY, c, smoothstep(toEye(p), 0.021, 0.031));
+  // Dusky behind the eye, like the outer corners of her own.
+  return mix(NAVY, c, smoothstep(Math.hypot(a - EYE.x, p.y - EYE.y - 0.004, p.z - EYE.z - 0.02), 0.012, 0.026));
 }
-paint(skin, (p) => mix(coat(p), NAVY, 0.25));
+const under = (p) => mix(coat(p), NAVY, 0.25);
+const { from: fromEye, around, ...sight } = birdEyes(shape, EYE, V(0.86, 0.04, -0.62), under);
+paint(skin, under);
 for (const v of skin.verts) v.uv = [0.3, 0.5];
 
 const plumes = [skin], dyed = [];
@@ -94,14 +98,16 @@ for (const { p, n } of places) {
   const along = flow.addScaledVector(n, -flow.dot(n)).normalize().addScaledVector(n, 0.13);
   const size = lerp(1, 0.4, head) * lerp(0.72, 1, smoothstep(p.z, -0.42, -0.36)), base = coat(p);
   const white = base[0] > 0.6;
-  plumes.push(feather({
+  const one = feather({
     at: p.clone().addScaledVector(n, 0.0005), along, up: n, length: 0.062 * size * (0.85 + random() * 0.3), width: 0.0185 * size, w: follow(p), point: 2.2, droop: 0.06, rows: 3,
     color: (t, s) => {
       const tip = smoothstep(t, 0.55, 0.95);
       const c = mix(mix(base, NAVY, 0.45 * (1 - smoothstep(t, 0, 0.6))), white ? SILVER : LIGHT, (white ? 0.55 : 0.32) * tip);
       return white && head < 0.5 && p.y < -0.02 ? mix(c, HAIR, 0.7 * smoothstep(t, 0.72, 0.9) * (1 - smoothstep(t, 0.95, 1)) * (Math.abs(s) < 0.9 ? 1 : 0.4)) : c;
     },
-  }));
+  });
+  // None lies over its eyes and lids.
+  if (one.verts.every((v) => fromEye(v.p) > 5)) plumes.push(one);
 }
 
 // The V of her fringe lies over its brow, and her swept spikes make the crest.
@@ -118,8 +124,6 @@ for (const s of [-1, 1]) {
   lock(V(s * 0.05, 0.122, -0.31), V(s * 0.72, 0.08, 1), V(s * 0.9, 0.7, 0), 0.165, 0.021, -0.04, BLUE, LIGHT);
   lock(V(s * 0.062, 0.095, -0.3), V(s * 0.55, -0.1, 1), V(s, 0.35, 0), 0.12, 0.018, 0.02, BLUE, HAIR);
 }
-// A brow over each eye gives it a falcon's stern look.
-for (const s of [-1, 1]) lock(V(s * 0.034, 0.093, -0.412), V(s * 0.36, 0.17, 1), V(s * 0.75, 0.8, -0.1), 0.092, 0.0125, 0.06, NAVY, HAIR, { full: 0.45 });
 lock(V(0, 0.15, -0.32), V(0, 0.18, 1), V(0, 1, 0), 0.17, 0.026, 0.02, BLUE, HAIR);
 
 // ---- Wings ----
@@ -240,7 +244,6 @@ horn.push(headed(paint(clay((x, y, z) => Math.min(beak(x * 1.15, y, z), jaw(x, y
   const c = mix(BEAK, DARK, 0.85 * smoothstep(-p.z - 0.6 * (p.y - 0.06), 0.448, 0.474));
   return mix(DARK, c, smoothstep(Math.min(Math.abs(Math.hypot(Math.abs(p.x) - 0.0125, p.y - 0.07, (p.z + 0.428) * 0.8)), 1), 0.002, 0.004));
 })));
-const eyes = headed(join(...[1, -1].map((s) => eye(V(s * (EYE.x - 0.0068), EYE.y - 0.0005, EYE.z + 0.0035), 0.02, V(s * 0.86, 0.04, -0.62), hex(0x2f78d0), hex(0xa8ecff), hex(0x14204e)))));
 const gold = [];
 
 // ---- Legs: they hang straight down at rest, with the toes flat. The game folds them back to fly and runs on them ----
@@ -293,6 +296,15 @@ while (shape(breast.x, breast.y, breast.z) < 0) breast.addScaledVector(facing, 0
 breast.addScaledVector(facing, 0.013);
 const jewel = { at: breast.toArray(), lean: Math.atan2(hook.z - breast.z, hook.y - breast.y) };
 
+// Small feathers around the lids.
+for (const s of [-1, 1]) for (const { p, along, up } of around) {
+  const base = coat(p);
+  plumes.push(feather({
+    at: V(s * p.x, p.y, p.z), along: V(s * along.x, along.y, along.z), up: V(s * up.x, up.y, up.z), length: 0.017 * (0.85 + random() * 0.3), width: 0.005, w: headOnly, point: 2.2, droop: 0.06, rows: 3,
+    color: (t) => mix(mix(base, NAVY, 0.4 * (1 - smoothstep(t, 0, 0.6))), base[0] > 0.6 ? SILVER : LIGHT, 0.32 * smoothstep(t, 0.55, 0.95)),
+  }));
+}
+
 writeModel(new URL('../src/assets/bird/bird.bin', import.meta.url), { bones: bones.map((b) => ({ ...b, position: b.position.map((x) => +x.toFixed(5)), end: b.end.map((x) => +x.toFixed(5)) })), fans, jewel }, {
-  plumes: join(...plumes), dyed: join(...dyed), horn: join(...horn), gold: join(...gold), eyes,
+  plumes: join(...plumes), dyed: join(...dyed), horn: join(...horn), gold: join(...gold), eyes: headed(sight.eyes), lids: headed(sight.lids),
 });
