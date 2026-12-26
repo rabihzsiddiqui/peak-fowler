@@ -112,7 +112,9 @@ const PANELS: Panel[] = [
   { layer: 0, dye: 'blue', tip: 'violet', paired: true, seams: [[[1.95, 0.9], [2.0, 0.6], [2.06, 0.36]], [[1.6, 0.9], [1.68, 0.66], [1.78, 0.5]]], edges: [
     { through: [[1.15, 0.95], [2.35, 0.95]] },
     { through: [[2.33, 0.6], [2.26, 0.36], [2.12, 0.15]], trim: 'gold', width: 0.005 },
-    { through: [[1.96, 0.25], [1.76, 0.4], [1.45, 0.52], [1.15, 0.62]], trim: 'gold', width: 0.0065 },
+    { through: [[1.96, 0.25], [1.76, 0.4]], trim: 'gold', width: 0.0065 },
+    // From here on it is under the next panel, where gold would come through.
+    { through: [[1.45, 0.54], [1.15, 0.64]] },
     { through: [[1.15, 0.95]] },
   ] },
   // Beside her legs: blue under ivory.

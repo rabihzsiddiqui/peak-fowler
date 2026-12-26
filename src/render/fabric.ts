@@ -465,10 +465,11 @@ export class Sheet {
       let wide = 1;
       if (i < columns && !this.sewn) N.set(frames.subarray(f, f + 9));
       else wide = Math.min(1.25, Math.max(0.4, this.frame(seen, i, N, 0) / widths[i]!));
-      // Each way at rest is turned to where it points now. Across, it also closes up with the columns.
-      const x = rest[n]!, y = rest[n + 1]!, z = rest[n + 2]!, top = (i % columns) * 3;
+      // Each way at rest is turned to where it points now. Across, it also closes up with the columns. In a sharp fold the
+      // layers lie closer together too, or the outer ones would come through on the inside.
+      const thick = Math.min(1, wide * wide), x = rest[n]!, y = rest[n + 1]!, z = rest[n + 2]!, top = (i % columns) * 3;
       for (let e = 0; e < 3; e++) {
-        const ax = N[e]! * wide, dx = N[3 + e]!, nx = N[6 + e]!;
+        const ax = N[e]! * wide, dx = N[3 + e]!, nx = N[6 + e]! * thick;
         const p = ax * frames[f]! + dx * frames[f + 3]! + nx * frames[f + 6]!, q = ax * frames[f + 1]! + dx * frames[f + 4]! + nx * frames[f + 7]!, s = ax * frames[f + 2]! + dx * frames[f + 5]! + nx * frames[f + 8]!;
         if (i < firm) bones[again + k + e] = p, bones[again + k + 4 + e] = q, bones[again + k + 8 + e] = s, bones[again + k + 12 + e] = seen[n + e]! - p * x - q * y - s * z;
         bones[k + e] = p * left, bones[k + 4 + e] = q * left, bones[k + 8 + e] = s * left;
