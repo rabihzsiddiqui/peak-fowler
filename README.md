@@ -27,7 +27,7 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | Animal form | Shift or F | The button with your animal on it |
 | Switch spell | 1, 2, 3 or the wheel | The button with two arrows around it, or tap the triangle on the left |
 | Jump, twice to go higher, or three times as the bird | Space | The button with the arrows |
-| See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | Turn on Third person views in Settings. Tap the camera button for the same views, drag from it to swing the camera, and pinch on the right half to zoom |
+| See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | Turn on Third person views in Settings. Tap the camera button for the same views, hold it to turn it into a stick that swings the camera, and pinch on the right half to zoom |
 
 On a touchscreen, Auto fire is on until you turn it off in Settings. Your spell casts itself whenever your crosshair is on someone, and the crosshair turns red to show it. Hold the large button to charge instead: the charge casts once it is full and on someone, or when you let go. You can keep aiming with the thumb that holds it.
 

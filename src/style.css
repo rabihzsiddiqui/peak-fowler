@@ -1051,14 +1051,14 @@ body {
   #jump { --tint: #3f8fe0; --deep-tint: 80%; }
   #form { --tint: #7a3bd0; --deep-tint: 80%; }
   &.in-form #fire { --tint: #7a2cff; --deep-tint: 65%; }
-  #knob { --tint: #2447d8; --deep-tint: 90%; }
+  :is(#knob, #camera) { --tint: #2447d8; --deep-tint: 90%; }
 }
 
 [data-hunter='tusk'] #touch {
   #jump { --tint: #2f3f86; --deep-tint: 80%; }
   #form { --tint: #7c3417; --deep-tint: 80%; }
   &.in-form #fire { --tint: #b8431a; --deep-tint: 85%; --spell: #ff8422; }
-  #knob { --tint: #f0691c; --deep-tint: 90%; }
+  :is(#knob, #camera) { --tint: #f0691c; --deep-tint: 90%; }
 
   .rim { stroke: #7d8794; stroke-width: 5; }
 }
@@ -1095,30 +1095,33 @@ body {
   border-radius: 0;
 }
 
-/* The camera button of the debug views, next to the pause sign. */
-#touch #debug-view {
-  top: calc(8px + var(--top));
-  right: calc(68px + var(--right));
-  bottom: auto;
-  width: 44px;
-  height: 44px;
-  translate: none;
-  border: 1px solid var(--bronze);
-  border-radius: 0;
-  background: rgb(8 9 22 / 0.7);
+/* The camera button of the debug views: a small knob, which grows the ring of a stick around it while it is held. */
+#camera {
+  opacity: 0.8;
+}
 
-  svg {
-    inset: 9px;
-    width: 24px;
-    height: 24px;
-    filter: none;
-  }
+#camera.held {
+  z-index: 1;
+  opacity: 1;
+}
 
-  path {
-    fill: #f3dcae;
-    fill-rule: evenodd;
-    stroke: none;
-  }
+#camera > div {
+  position: absolute;
+  inset: 0;
+}
+
+/* Wide enough to show around a thumb. */
+#touch #camera-base {
+  inset: calc(50% - 54px);
+  scale: 0.4;
+  opacity: 0;
+  transition: scale 0.14s ease-out, opacity 0.14s;
+  pointer-events: none;
+}
+
+#touch #camera.held #camera-base {
+  scale: 1;
+  opacity: 1;
 }
 
 /* Moving and resizing the controls */

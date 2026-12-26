@@ -14,6 +14,8 @@ type Art = [name: string, d: string][];
 /** Mirrors a path that is given for the right side, so that both sides are drawn. */
 const BOTH = ['', 'scale(-1 1)'];
 
+const CAMERA = 'M-24-13H-13L-8-21H8L13-13H24V19H-24ZM0-8A10 10 0 1 0 0 12 10 10 0 1 0 0-8Z';
+
 const circle = (r: number) => `M0${-r}A${r} ${r} 0 1 1 0 ${r}A${r} ${r} 0 1 1 0${-r}Z`;
 const polygon = (corners: number, r: number, from = 0) =>
   `M${Array.from({ length: corners }, (_, i) => {
@@ -165,6 +167,9 @@ export class TouchButtons {
 
     this.art('#stick', stick);
     this.art('#knob', knob);
+    // The camera button is a small knob, and gets the rest of its stick while it is held.
+    this.art('#camera-base', stick);
+    svg('path', 'sign', this.art('#camera-grip', knob), { d: CAMERA, 'fill-rule': 'evenodd' });
   }
 
   /** Draws a button's shape in place of the one it had. */

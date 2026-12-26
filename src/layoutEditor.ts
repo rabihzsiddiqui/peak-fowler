@@ -1,7 +1,7 @@
 import { $ } from './dom';
 import { CLUSTER, moveCluster, movePiece, PIECES, placeControls, plainLayout, resize, type Area, type Layout, type Piece, type Spot, type Way } from './input/layout';
 
-const NAMES: Record<Piece, string> = { fire: 'Cast', jump: 'Jump', form: 'Animal form', next: 'Switch spell', stick: 'Movement stick' };
+const NAMES: Record<Piece, string> = { fire: 'Cast', jump: 'Jump', form: 'Animal form', next: 'Switch spell', camera: 'Camera', stick: 'Movement stick' };
 const EASY = 14; // pixels around a control that still pick it up
 
 /** Puts the touch controls where the player wants them, and lets the player change that: all together, or one by one. */
@@ -129,6 +129,7 @@ export class LayoutEditor {
   private at(x: number, y: number): Piece | undefined {
     let best: Piece | undefined, nearest = EASY;
     for (const piece of PIECES) {
+      if ($(piece).hidden) continue;
       const box = $(piece).getBoundingClientRect();
       const gap = Math.hypot(x - box.x - box.width / 2, y - box.y - box.height / 2) - box.width / 2;
       if (gap < nearest) [best, nearest] = [piece, gap];

@@ -200,7 +200,7 @@ function applySettings(): void {
   $('auto-note').hidden = !settings.autoCast;
   settings.optimize = optimizeAlways.checked;
   settings.debugViews = debugViews.checked;
-  $('debug-view').hidden = $('debug-note').hidden = !settings.debugViews;
+  $('camera').hidden = $('debug-note').hidden = !settings.debugViews;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
   settings.voices = Number(voicesVolume.value);
@@ -261,6 +261,7 @@ function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   if (playing) {
+    touch.turnCamera(dt);
     behind += dt;
     while (behind >= TICK) {
       behind -= TICK;

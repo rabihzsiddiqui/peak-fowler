@@ -5,7 +5,8 @@ import { clamp } from '../sim/vec';
 
 /** The buttons for the right thumb, which can move together. */
 export const CLUSTER = ['fire', 'jump', 'form', 'next'] as const;
-export const PIECES = [...CLUSTER, 'stick'] as const;
+/** The camera button of the debug views is only there when they are on. It goes along with the cluster. */
+export const PIECES = [...CLUSTER, 'camera', 'stick'] as const;
 export type Piece = (typeof PIECES)[number];
 
 /** The middle of a control, counted from the lower right corner, or from the lower left for the stick. */
@@ -39,12 +40,13 @@ const LANDSCAPE: Record<Piece, Spot> = {
   jump: { x: 194, y: 66, size: 68 },
   form: { x: 78, y: 204, size: 64 },
   next: { x: 180, y: 150, size: 58 },
+  camera: { x: 136, y: 210, size: 40 },
   stick: { x: 104, y: 92, size: 112 },
 };
 /** Upright, the buttons are closer together, as the left thumb's stick is next to them. */
 const HOME: Record<Way, Record<Piece, Spot>> = {
   landscape: LANDSCAPE,
-  portrait: { ...LANDSCAPE, jump: { x: 178, y: 152, size: 68 }, next: { x: 160, y: 234, size: 58 } },
+  portrait: { ...LANDSCAPE, jump: { x: 178, y: 152, size: 68 }, next: { x: 160, y: 234, size: 58 }, camera: { x: 108, y: 264, size: 40 } },
 };
 
 export function plainLayout(): Layout {
