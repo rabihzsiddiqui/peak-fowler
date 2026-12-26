@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Point } from './needlework';
 
 /*
  * Cloth that hangs from a body. One sheet of a few hundred points moves as cloth does: it has weight, catches the air and
@@ -60,6 +61,8 @@ export interface Piece {
   around: number;
   along: number;
   place(u: number, v: number): readonly [column: number, row: number, lift: number];
+  /** Where that is on its picture, if not at u and v themselves. */
+  picture?(u: number, v: number): Point;
 }
 
 /** How strongly cloth is drawn to the way it hangs at rest, in metres per second squared, much like gravity. */
@@ -224,10 +227,10 @@ export class Sheet {
   /** Makes a mesh of pieces that share a material. */
   sew(pieces: Piece[], material: THREE.Material): THREE.SkinnedMesh {
     const pattern = new Pattern(), point = new THREE.Vector3();
-    for (const { around, along, place } of pieces) {
+    for (const { around, along, place, picture } of pieces) {
       pattern.grid(around, along, (u, v) => {
         const [column, row, lift] = place(u, v);
-        return { point: this.lie(column, row, lift, point), holds: this.hold(column, row) };
+        return { point: this.lie(column, row, lift, point), holds: this.hold(column, row), at: picture?.(u, v) };
       });
     }
     return pattern.mesh(material, this.threads);
@@ -497,12 +500,12 @@ export class Pattern {
   private shares: number[] = [];
 
   /** The front faces outwards when u runs left to right seen from outside. */
-  grid(around: number, along: number, place: (u: number, v: number) => { point: THREE.Vector3; holds: Hold[] }): void {
+  grid(around: number, along: number, place: (u: number, v: number) => { point: THREE.Vector3; holds: Hold[]; at?: Point }): void {
     const first = this.positions.length / 3;
     for (let r = 0; r <= along; r++) {
       for (let c = 0; c <= around; c++) {
-        const u = c / around, v = r / along, { point, holds } = place(u, v);
-        this.add(point, holds, u, v);
+        const u = c / around, v = r / along, { point, holds, at = [u, v] } = place(u, v);
+        this.add(point, holds, ...at);
         if (r === along || c === around) continue;
         const a = first + r * (around + 1) + c, b = a + around + 1;
         this.join(a, b, a + 1, b, b + 1, a + 1);

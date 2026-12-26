@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 12
 
+- **12.30** (2026-12-25) The gem of Kestrel's bird is set into its breast, with gold trim along its wings, tail and collar in the style of her dress. The bird has the large, dark pupils of a real kestrel. Kestrel's cape is satin with gathered pleats, sewn hems and folds that catch the light
 - **12.20** (2026-12-25) Kestrel's bird has her eyes: the same almond shape and blue iris, the dark winged line, violet lids, a slim brow and eyelashes
 - **12.11** (2026-12-25) Gold and ivory from the layers beneath no longer come through Kestrel's blue skirt as it folds in a leap
 - **12.10** (2026-12-25) The gem and its gold trim are set into the bodice of Kestrel's dress: they follow her chest and move with it. Her skirt lies over her raised leg and hip in a leap without sinking in, and billows without turning over in a long fall

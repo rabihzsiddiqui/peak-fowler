@@ -6,16 +6,17 @@ import { animalGone, carryAnimal, ease, pathOf, Shine } from './change';
 import { birdEyeLook } from './face';
 import type { Figure, Motion } from './figure';
 import { type Anatomy, blendOf, Morph, type PartName } from './morph';
-import { pendant } from './outfit';
+import { inlaid, worn } from './outfit';
 import { BIRD_FEATHER } from './plumage';
-import { HERO, painted, recoloured, rehue, shaded, surface } from './palette';
+import { painted, recoloured, rehue, shaded, surface } from './palette';
 
 const { lerp, clamp, degToRad, smoothstep } = THREE.MathUtils;
 
 interface Facts {
   /** The long feathers: `turn` is each one's angle from straight back towards the wing tip when the wing is open. */
   fans: { bone: string; side: number; turn: number }[];
-  jewel: { at: [number, number, number]; lean: number };
+  /** Where its gem is, how far that place leans, and how the breast falls away around it (see tools/bake-bird.mjs). */
+  jewel: { at: [number, number, number]; lean: number; falls: [number, number, number, number, number] };
 }
 
 /** How far each part of a wing turns to fold it, measured from its open position. */
@@ -185,7 +186,7 @@ export class Bird implements Figure {
       plumes: surface(0xffffff, { coloured: true, map, doubleSided: true, roughness: 0.6, rim: 0.22 }),
       dyed: surface(cloth ?? 0x6c38c8, { coloured: true, map, doubleSided: true, roughness: 0.52, rim: 0.3 }),
       horn: surface(0xffffff, { coloured: true, roughness: 0.4, rim: 0.4 }),
-      gold: surface(HERO.gold, { metalness: 0.8, roughness: 0.32 }),
+      gold: worn(0.32, 0.16),
       eyes: birdEyeLook(),
       lids: surface(0xffffff, { coloured: true, doubleSided: true, roughness: 0.6, rim: 0 }),
     };
@@ -215,8 +216,7 @@ export class Bird implements Figure {
     });
     this.tail = fans.filter((f) => !f.side).map(({ bone: id, turn }) => ({ bone: bone(id), turn }));
 
-    const gem = pendant();
-    gem.scale.setScalar(0.55);
+    const [a, b, c, d, e] = jewel.falls, gem = inlaid(0.55, (x, y) => a * x * x + b * y + c * y * y + d * x * x * y + e * y ** 3 + 0.0025);
     gem.position.set(...jewel.at);
     gem.rotation.x = jewel.lean;
     this.body.anchor('body').add(gem);

@@ -126,8 +126,8 @@ const EYE = 43;
 /** The upper lid of her bird form, which opens its eyes wider. It matches tools/bird-eyes.mjs. */
 const BIRD_UPPER: Points = [[18.5, 7.4], [22, 2.5], [26, -1.8], [30, -5], [34.5, -7], [40, -7.8], [46, -7.4], [51, -6.2], [55.5, -4.3]];
 
-/** Both eyes, side by side, as seen from the front. The picture of each is centred on its iris, which can be larger than hers. */
-function eyeTexture(upper: Points, large = 1, width = 1024): THREE.Texture {
+/** Both eyes, side by side, as seen from the front. The picture of each is centred on its iris, which can be larger than hers, and so can its pupil. */
+function eyeTexture(upper: Points, large = 1, pupil = 2.2, width = 1024): THREE.Texture {
   return painted(width, width / 2, (c) => {
     c.scale(width / 1024, width / 1024);
     c.fillStyle = '#e6dad5';
@@ -166,12 +166,12 @@ function eyeTexture(upper: Points, large = 1, width = 1024): THREE.Texture {
       for (let i = 0; i < 44; i++) {
         const a = (i / 44) * Math.PI * 2;
         c.beginPath();
-        c.moveTo(Math.cos(a) * 3.2, Math.sin(a) * 3.2);
+        c.moveTo(Math.cos(a) * (pupil + 1), Math.sin(a) * (pupil + 1));
         c.lineTo(Math.cos(a) * (6 + (i % 3) * 0.5), Math.sin(a) * (6 + (i % 3) * 0.5));
         c.stroke();
       }
-      glow(0, 0, 4, '14 34 74 / 0.9');
-      disc(2.2, '#05070f');
+      glow(0, 0, pupil * 1.2 + 1.36, '14 34 74 / 0.9');
+      disc(pupil, '#05070f');
       c.restore();
       // The upper lid and its lashes shade the eye.
       c.save();
@@ -200,8 +200,8 @@ function eyeLook(map: THREE.Texture): THREE.MeshStandardMaterial {
   return look;
 }
 
-/** Her eyes in her bird form. */
-export const birdEyeLook = () => eyeLook(eyeTexture(BIRD_UPPER, 1.18, 512));
+/** Her eyes in her bird form, with the wide dark pupils of a real kestrel. */
+export const birdEyeLook = () => eyeLook(eyeTexture(BIRD_UPPER, 1.18, 6, 512));
 
 /** Puts on her face, and returns the parts of it that move with her expressions. */
 export function wearFace(body: Body, cloth?: number): { face: THREE.Mesh; lashes: THREE.Mesh } {

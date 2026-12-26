@@ -1,20 +1,21 @@
 import * as THREE from 'three';
 import type { Body } from './body';
-import { type Cut, type Hold, Pattern, type Piece, Sheet } from './fabric';
+import { type Drape, makeCape } from './cape';
+import type { Sheet } from './fabric';
 import { curve, divide, Needlework, type Point, type Raised, ribbon, trims } from './needlework';
 import { css, glowSprite, HERO, keep, painted, shaded, surface, type Dyes } from './palette';
 import { scatter } from './scatter';
 import { grid } from './shape';
 import { deep, makeSkirt, SILVER } from './skirt';
 
-// Her clothes, fitted around the body: the bodice's picture, the gem, the cape and the shoes' heels. The skirt is in skirt.ts.
+// Her clothes, fitted around the body: the bodice's picture, the gem and the shoes' heels. The skirt is in skirt.ts and the cape in cape.ts.
 // Heights are in metres from the ground, and angles run from the front (0) towards her right. The skirt's panels are all sewn
 // onto one sheet and the cape's tails onto another, so no piece can pass through the next (see fabric.ts).
 
-const { smoothstep, lerp } = THREE.MathUtils;
+const { lerp } = THREE.MathUtils;
 
-/** Gold with a few small dents and scratches in it. */
-const worn = (roughness: number) => surface(HERO.gold, { metalness: 0.8, roughness, doubleSided: true, grain: { strength: 0.22, scale: [170, 110, 170] } });
+/** Gold with a few small dents and scratches in it. A little `glow` keeps thin trim from going dark. */
+export const worn = (roughness: number, glow?: number) => surface(HERO.gold, { metalness: 0.8, roughness, glow, doubleSided: true, grain: { strength: 0.22, scale: [170, 110, 170] } });
 const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material) => shaded(new THREE.Mesh(geometry, material));
 /** Too small to cast a shadow that shows. */
 const fine = (geometry: THREE.BufferGeometry, material: THREE.Material) => Object.assign(new THREE.Mesh(geometry, material), { receiveShadow: true });
@@ -173,29 +174,6 @@ function bodiceCloth(body: Body, dyes: Dyes): THREE.MeshStandardMaterial {
   return surface(0xffffff, { map, facing: seams, roughness: 0.5, rim: 0.35, outward: true, weave: { repeat: [52, 38], strength: 0.17 } });
 }
 
-/** Strips of cloth: gold along the edges and the hem, gathered folds, and a colour that can change towards the tip. */
-export function clothTexture(base: number, tip: number, trim: number): THREE.Texture {
-  return painted(256, 512, (c) => {
-    const fade = c.createLinearGradient(0, 0, 0, 512);
-    fade.addColorStop(0, css(tip));
-    fade.addColorStop(0.5, css(base));
-    fade.addColorStop(1, css(base));
-    c.fillStyle = fade;
-    c.fillRect(0, 0, 256, 512);
-    for (let i = 0; i < 9; i++) {
-      c.fillStyle = i % 2 ? 'rgb(0 0 24 / 0.14)' : 'rgb(190 205 255 / 0.1)';
-      c.fillRect(18 + i * 26 + ((i * 7) % 9), 0, 13, 512);
-    }
-    if (!trim) return;
-    c.strokeStyle = 'rgb(10 10 40 / 0.5)';
-    c.lineWidth = trim * 2 + 5;
-    c.strokeRect(0, -20, 256, 560);
-    c.strokeStyle = css(HERO.gold);
-    c.lineWidth = trim * 2;
-    c.strokeRect(0, 0, 256, 560);
-  });
-}
-
 /** The gold around her gem, as distances from the gem's middle. Facing -z, her right is on the left. */
 const FRAME: { points: Point[]; width: number; height: number; open?: boolean }[] = [
   { points: [[0, 0.055], [0.041, 0], [0, -0.055], [-0.041, 0]], width: 0.0095, height: 0.005 },
@@ -231,12 +209,12 @@ function gemstone(place: (at: Raised, out: THREE.Vector3) => void): { gold: THRE
   return { gold, gem, stone };
 }
 
-/** The jewel on its own, flat and facing -z. */
-export function pendant(): THREE.Group {
-  const { gold, gem, stone } = gemstone(([x, y, lift], out) => out.set(x, y, -lift * 1.6));
-  const glow = glowSprite(HERO.gem, 0.15, 0.22);
-  glow.position.z = -0.03;
-  return new THREE.Group().add(mesh(gold, worn(0.3)), mesh(gem, stone), glow);
+/** The jewel for her bird form, facing -z and of this size. `fall` is how far what it lies on falls away from its middle, across and up. */
+export function inlaid(size: number, fall: (x: number, y: number) => number): THREE.Group {
+  const { gold, gem, stone } = gemstone(([x, y, lift], out) => out.set(x * size, y * size, -fall(x * size, y * size) - lift * size * 1.3));
+  const glow = glowSprite(HERO.gem, 0.15 * size, 0.22);
+  glow.position.z = -0.03 * size;
+  return new THREE.Group().add(mesh(gold, worn(0.3, 0.16)), mesh(gem, stone), glow);
 }
 
 /** Where the middle of the gem is on her chest. */
@@ -287,114 +265,6 @@ function drawGem(): THREE.Texture {
   });
 }
 
-/** How far the surface of her body is from the line up her middle, towards `out`, seen at an angle around her. */
-function reachOf(body: Body, angle: number, height: number, out: THREE.Vector3): number {
-  return body.onTorso(angle, height, 0, new THREE.Vector3()).setY(0).dot(out);
-}
-
-// ---- Cape ----
-
-/** The cape hangs from under the drape, across her back. It is cut into two tails, but moves as one. */
-const CAPE = { columns: 11, rows: 9 }, CAPE_LENGTH = 1.13;
-/** How far round it reaches to either side, from the middle of her back. */
-const CAPE_HALF = 1.35;
-/** Rows of it that the drape lies on. */
-const COVERED = 4;
-const capeTop = (body: Body) => body.rest.get('upperarm_r')!.start.y - 0.045;
-const capeColumn = (angle: number) => (angle / CAPE_HALF + 1) * 0.5 * (CAPE.columns - 1);
-
-function capeCut(body: Body): Cut {
-  const top = capeTop(body), angleOf = (column: number) => ((column / (CAPE.columns - 1)) * 2 - 1) * CAPE_HALF;
-  // Mostly straight back, so that it hangs behind her arms and not around them.
-  const outwards = (column: number, out: THREE.Vector3) => out.set(-0.35 * Math.sin(angleOf(column)), 0, 1).normalize();
-  return {
-    ...CAPE,
-    closed: false,
-    air: 0.95,
-    lift: 0.7,
-    surface(column, row, out) {
-      const angle = angleOf(column), v = row / (CAPE.rows - 1), wide = 0.165 + 0.3 * Math.max(0, v) ** 1.1;
-      out.set(-Math.sin(angle) * wide, top - CAPE_LENGTH * v, Math.cos(angle) * (0.09 + (wide - 0.165) * 1.1 + 0.03 * Math.max(0, v)));
-    },
-    outwards,
-    body: (column, height) => (height < 0.9 ? 0 : 0.012 + reachOf(body, Math.PI + angleOf(column), height, outwards(column, new THREE.Vector3()))),
-  };
-}
-
-/** One of the two long tails, which curves outwards to a point. */
-const tail = (side: number): Piece => ({
-  around: 12,
-  along: 20,
-  place(u, v) {
-    const taper = v < 0.55 ? 1 : 1 - ((v - 0.55) / 0.45) ** 1.6, spread = 0.6 + v * 0.1;
-    const angle = side * (0.08 - spread - 0.35 * v ** 2) + (u - 0.5) * 2 * spread * taper * (1 - 0.15 * v);
-    // Where they meet at the top, one lies on the other.
-    return [capeColumn(angle), v * (CAPE.rows - 1), Math.sin(u * Math.PI * 3) * 0.018 * v + (side > 0 ? 0.004 : 0)];
-  },
-});
-
-/**
- * The top of the cape. It starts beside the neckline, falls off both shoulders and wraps the upper arms, and closes across the
- * back on top of the tails. The parts lying on the arms move with them, and the part at the back moves with the cape.
- */
-class Drape {
-  readonly mesh: THREE.Mesh;
-  private shoulder: THREE.Vector3;
-
-  constructor(body: Body, private cape: Sheet, color: number) {
-    this.shoulder = body.rest.get('upperarm_r')!.start;
-    const level = this.shoulder.y, chest = cape.spare, point = new THREE.Vector3(), behind = new THREE.Vector3();
-    const pattern = new Pattern();
-    pattern.grid(112, 22, (u, v) => {
-      // Measured from the front. The front edges run outwards as they fall, so the bodice stays in view.
-      const open = lerp(0.62, 1.2, v ** 0.8);
-      const angle = Math.PI + (u * 2 - 1) * (Math.PI - open);
-      const from = Math.min(angle, Math.PI * 2 - angle);
-      const top = level + 0.05 - 0.088 * smoothstep(from, 0.55, 1.35) + 0.03 * smoothstep(from, 1.9, Math.PI);
-      const fall = 0.09 + 0.1 * smoothstep(from, 0.6, 1.5) + 0.09 * smoothstep(from, 1.7, 2.7) + 0.012 * Math.sin(from * 9);
-      const y = top - fall * v;
-      body.onTorso(angle, Math.min(y, level + 0.055), 0.015, point);
-      // Wide enough at the sides to go around the arms.
-      const armed = smoothstep(level + 0.045 - y, 0, 0.09);
-      const oval = Math.hypot(Math.sin(angle) / (0.212 + 0.02 * v), Math.cos(angle) / (Math.cos(angle) > 0 ? 0.142 : 0.125));
-      const reach = lerp(Math.hypot(point.x, point.z), Math.max(1 / oval, Math.hypot(point.x, point.z)), armed);
-      // A rolled upper edge, and folds that fan out from the neckline.
-      const roll = 0.007 * Math.exp(-(((v - 0.08) / 0.1) ** 2));
-      const folds = (Math.sin(from * 9 - v * 5) * 0.0055 + Math.sin(from * 17 + v * 3) * 0.0025) * (0.35 + v);
-      point.set(Math.sin(angle) * (reach + roll + folds), y, -Math.cos(angle) * (reach + roll + folds));
-      // At the back it lies on the tails instead.
-      const back = smoothstep(from, 1.75, 2.35) * smoothstep(v, 0.05, 0.3), column = capeColumn(angle - Math.PI), row = ((level - 0.045 - y) / CAPE_LENGTH) * (CAPE.rows - 1);
-      point.lerp(cape.lie(column, Math.max(0, row), 0.02 + folds, behind).setY(y), back);
-      const arm = smoothstep(Math.abs(point.x), 0.11, 0.18) * smoothstep(level + 0.018 - y, 0.02, 0.1) * 0.9 * (1 - back);
-      // Only the cloth near the shoulder turns with the arm. The rest hangs from it.
-      const holds: Hold[] = [[chest, 1 - arm - back], [chest + (point.x > 0 ? 3 : 1) + (y < level - HANGS ? 1 : 0), arm]];
-      for (const [bone, share] of cape.holdFirmly(column, row)) holds.push([bone, share * back]);
-      return { point, holds };
-    });
-    this.mesh = pattern.mesh(surface(0xffffff, { map: clothTexture(color, color, 0), doubleSided: true, roughness: 0.62, rim: 0.8 }), cape.threads);
-  }
-
-  /** Moves the cloth with the arms, given how far each has turned from hanging straight down, left then right. */
-  follow(turns: THREE.Quaternion[]): void {
-    const { shoulder, cape } = this;
-    turns.forEach((turn, i) => {
-      TURN.makeRotationFromQuaternion(turn);
-      PIVOT.set(shoulder.x * (i ? 1 : -1), shoulder.y, shoulder.z);
-      TURN.setPosition(MOVED.copy(PIVOT).applyQuaternion(turn).negate().add(PIVOT));
-      cape.threads.set(cape.spare + 1 + i * 2, TURN);
-      // Below the edge that the arm carries, it hangs more and turns less.
-      MOVED.copy(PIVOT.setY(PIVOT.y - HANGS)).applyMatrix4(TURN);
-      TURN.makeRotationFromQuaternion(HALF.identity().slerp(turn, 0.6));
-      TURN.setPosition(MOVED.sub(PIVOT.applyMatrix4(TURN)));
-      cape.threads.set(cape.spare + 2 + i * 2, TURN);
-    });
-  }
-}
-
-/** How far below the shoulder the drape stops turning with the arm. */
-const HANGS = 0.1;
-const TURN = new THREE.Matrix4(), HALF = new THREE.Quaternion(), PIVOT = new THREE.Vector3(), MOVED = new THREE.Vector3();
-
 export interface Outfit {
   /** What the skirt hangs from. */
   hips: THREE.Group;
@@ -424,10 +294,6 @@ export function dress(body: Body, dyes: Dyes): Outfit {
   });
 
   const hips = body.anchor('pelvis'), skirt = makeSkirt(body, dyes, worn(0.34), hips);
-  const cloth = (base: number, tip: number, trim: number) => surface(0xffffff, { map: clothTexture(base, tip, trim), doubleSided: true, roughness: 0.6, rim: 0.7 });
-
-  // ---- Cape ----
-  const cape = new Sheet(capeCut(body), COVERED, 5), drape = new Drape(body, cape, dyes.violet);
-  chest.add(drape.mesh, cape.sew([-1, 1].map(tail), cloth(dyes.violet, dyes.bright, 0)));
+  const { cape, drape } = makeCape(body, dyes, chest);
   return { hips, drape, skirt, cape };
 }
