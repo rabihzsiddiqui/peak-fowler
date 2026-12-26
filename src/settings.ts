@@ -1,4 +1,5 @@
 import { HUNTERS, type HunterId } from './sim/arsenal';
+import { plainLayout, readLayout, type Layout, type Way } from './input/layout';
 import type { Skill } from './sim/bots';
 import { ARENAS, type ArenaId } from './sim/room';
 
@@ -37,6 +38,10 @@ export interface Settings {
   autoCast: boolean;
   /** Whether to load everything a match can show before it starts, so that nothing holds up the game later. */
   optimize: boolean;
+  /** Whether a touchscreen shows the button for seeing yourself from outside. */
+  debugViews: boolean;
+  /** Where the player put the touch controls. */
+  layouts: Record<Way, Layout>;
   /** Volumes, from 0 to 1. */
   music: number;
   effects: number;
@@ -50,17 +55,18 @@ export interface Settings {
   graphics: Graphics;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, music: 0.5, effects: 1, voices: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, debugViews: false, layouts: { landscape: plainLayout(), portrait: plainLayout() }, music: 0.5, effects: 1, voices: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
 
 /** `phone` starts with slightly lighter graphics. */
 export function loadSettings(phone: boolean): Settings {
-  const settings = { ...DEFAULTS, graphics: { ...PRESETS[phone ? 'medium' : 'high'] } };
+  const settings = { ...DEFAULTS, graphics: { ...PRESETS[phone ? 'medium' : 'high'] }, layouts: { ...DEFAULTS.layouts } };
   // Storage can be missing or blocked, for example in a private window.
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     if (saved.sensitivity >= 0.3 && saved.sensitivity <= 2.5) settings.sensitivity = saved.sensitivity;
     // Older saves have an "autoFire" from when it was off at first, which most players never chose. It is left behind.
-    for (const key of ['aimHelp', 'autoCast', 'optimize'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+    for (const key of ['aimHelp', 'autoCast', 'optimize', 'debugViews'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+    for (const way of ['landscape', 'portrait'] as const) settings.layouts[way] = readLayout(saved.layouts?.[way]);
     // Older saves only had sound on or off.
     if (saved.sound === false) settings.music = settings.effects = 0;
     const read = (key: 'music' | 'effects' | 'voices') => {

@@ -27,9 +27,11 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 | Animal form | Shift or F | The button with your animal on it |
 | Switch spell | 1, 2, 3 or the wheel | The button with two arrows around it, or tap the triangle on the left |
 | Jump, twice to go higher, or three times as the bird | Space | The button with the arrows |
-| See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | |
+| See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | Turn on Third person views in Settings. Tap the camera button for the same views, drag from it to swing the camera, and pinch on the right half to zoom |
 
 On a touchscreen, Auto fire is on until you turn it off in Settings. Your spell casts itself whenever your crosshair is on someone, and the crosshair turns red to show it. Hold the large button to charge instead: the charge casts once it is full and on someone, or when you let go. You can keep aiming with the thumb that holds it.
+
+Move and resize controls, also in Settings, opens an editor for the touch controls. Resize everything or drag the whole cluster, or switch to One by one and do the same to a single control. Sideways and upright each keep their own layout.
 
 Opponents are the hunter you didn't pick, then both hunters in their other colours: Hawk is the other Kestrel, and Ivory the other Tusk.
 
@@ -43,6 +45,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch, and `autoFire.ts` casts while the crosshair is on someone, unless Auto fire is turned off in the settings.
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Four gold blades spring out of it when you hit someone, and four larger red ones when you defeat them. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk. All of it reshapes while you are an animal: the bird's crosshair counts her seeds and the jumps she has left. A soft dark edge frames the view through your hunter's eyes, and lifts while you follow the animal.
 - `src/touchButtons.ts` draws the phone controls, a set for each hunter. Every button has its own shape, and the large one shows the spell in hand, its charge, and what casting does as an animal.
+- `src/input/layout.ts` says where the phone controls are and how large, with what the player changed, and `src/layoutEditor.ts` is the editor for that.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it.
 - `src/version.ts` has the version number that the menu shows, and the rule for raising it with every update. `CHANGELOG.md` lists every version since the first.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, the hunters' voices, and the rest built by `tools/bake-sounds.mjs`. `src/voice.ts` decides when the hunters use their voices.

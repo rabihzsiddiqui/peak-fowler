@@ -111,8 +111,27 @@
       <div class="button" id="jump" data-action="jump"></div>
       <div class="button" id="form" data-action="form"></div>
       <div class="button" id="next" data-action="next"></div>
+      <div class="button" id="debug-view" data-action="view" hidden><svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M-9-5H-5L-3-8H3L5-5H9V7H-9ZM0-3.5A4 4 0 1 0 0 4.5 4 4 0 1 0 0-3.5Z" /></svg></div>
     </div>
     <button id="menu-button" type="button" aria-label="Menu"><span>Menu</span><svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M-6-7H-2V7H-6ZM2-7H6V7H2Z" /></svg></button>
+
+    <div id="safe-area"></div>
+    <div id="arrange" role="dialog" aria-label="Touch controls" hidden>
+      <div id="arrange-frame"></div>
+      <div id="arrange-panel">
+        <div class="choices row" role="radiogroup" aria-label="What to change">
+          <button id="arrange-all" type="button" role="radio">All together</button>
+          <button id="arrange-one" type="button" role="radio">One by one</button>
+        </div>
+        <p id="arrange-hint"></p>
+        <label for="arrange-size"><span id="arrange-name"></span> <output id="arrange-value"></output></label>
+        <input id="arrange-size" type="range" min="0.6" max="1.5" step="0.05" />
+        <div class="actions">
+          <button id="arrange-reset" type="button">Reset</button>
+          <button id="arrange-done" type="button">Done</button>
+        </div>
+      </div>
+    </div>
 
     <div id="menu">
       <div class="panel">
@@ -179,6 +198,7 @@
             <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
             <label class="check touch-help">Auto fire <input id="auto-fire" type="checkbox" /></label>
             <label class="check touch-help">Aim assist <input id="aim-help" type="checkbox" /></label>
+            <div class="touch-help actions"><button id="arrange-open" type="button">Move and resize controls</button></div>
             <label for="music">Music volume <output id="music-value"></output></label>
             <input id="music" type="range" min="0" max="1" step="0.05" />
             <label for="effects">Effects volume <output id="effects-value"></output></label>
@@ -186,6 +206,8 @@
             <label for="voices">Voices volume <output id="voices-value"></output></label>
             <input id="voices" type="range" min="0" max="1" step="0.05" />
             <label class="check">Optimize before matches <input id="optimize-always" type="checkbox" /></label>
+            <label class="check touch-help">Third person views (debug) <input id="debug-views" type="checkbox" /></label>
+            <p id="debug-note" class="touch-help">In a match, tap the camera button to see yourself from behind, from the front, or not at all. Drag from it to look around, and pinch on the right half to zoom.</p>
           </section>
         </div>
       </div>

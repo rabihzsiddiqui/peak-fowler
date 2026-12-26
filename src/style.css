@@ -935,7 +935,7 @@ body {
   height: 0;
 }
 
-/* Every button is placed by its middle. */
+/* Every button is placed by its middle. Its place and size come from input/layout.ts, as players can change them. */
 .button {
   position: absolute;
   right: calc(var(--x) + var(--right));
@@ -966,10 +966,8 @@ body {
   --lit: 0;
 
   /* The main colour of what each button does. */
-  #fire { --x: 88px; --y: 92px; --size: 108px; --tint: var(--spell); }
-  #jump { --x: 194px; --y: 66px; --size: 68px; }
-  #form { --x: 78px; --y: 204px; --size: 64px; }
-  #next { --x: 180px; --y: 150px; --size: 58px; --tint: var(--next); }
+  #fire { --tint: var(--spell); }
+  #next { --tint: var(--next); }
 
   /* Nothing to switch to. */
   #next.idle { opacity: 0.4; }
@@ -1068,11 +1066,11 @@ body {
 /* The stick starts here as a hint, then stays wherever the thumb last landed. */
 #stick {
   position: absolute;
-  left: calc(104px + var(--left));
-  top: calc(100% - 92px - var(--bottom));
-  width: 112px;
-  height: 112px;
-  margin: -56px;
+  left: calc(var(--x) + var(--left));
+  top: calc(100% - var(--y) - var(--bottom));
+  width: var(--size);
+  height: var(--size);
+  translate: -50% -50%;
   opacity: 0.55;
 }
 
@@ -1082,7 +1080,7 @@ body {
 
 #knob {
   position: absolute;
-  inset: 32px;
+  inset: 28.6%;
 }
 
 /* The spell triangle itself is part of the HUD. This is where a thumb can tap it. */
@@ -1095,6 +1093,185 @@ body {
   height: calc(var(--spells) + 20px);
   translate: none;
   border-radius: 0;
+}
+
+/* The camera button of the debug views, next to the pause sign. */
+#touch #debug-view {
+  top: calc(8px + var(--top));
+  right: calc(68px + var(--right));
+  bottom: auto;
+  width: 44px;
+  height: 44px;
+  translate: none;
+  border: 1px solid var(--bronze);
+  border-radius: 0;
+  background: rgb(8 9 22 / 0.7);
+
+  svg {
+    inset: 9px;
+    width: 24px;
+    height: 24px;
+    filter: none;
+  }
+
+  path {
+    fill: #f3dcae;
+    fill-rule: evenodd;
+    stroke: none;
+  }
+}
+
+/* Moving and resizing the controls */
+
+#safe-area,
+#arrange {
+  position: fixed;
+  inset: var(--top) var(--right) var(--bottom) var(--left);
+}
+
+#safe-area {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#arrange {
+  touch-action: none;
+}
+
+/* Also with a mouse, on a computer that has both. */
+.arranging #touch {
+  display: block;
+}
+
+.arranging :is(#touch, #menu-button) {
+  pointer-events: none;
+}
+
+.arranging #hud {
+  opacity: 0.4;
+}
+
+.arranging #touch #next {
+  display: block;
+  opacity: 1;
+}
+
+section .touch-help.actions {
+  margin: 8px 0 14px;
+}
+
+#arrange-frame {
+  position: absolute;
+  margin: -6px;
+  padding: 6px;
+  box-sizing: content-box;
+  outline: 2px dashed #ffe3a8;
+  background: rgb(255 227 168 / 0.08);
+  pointer-events: none;
+}
+
+#arrange-frame.round {
+  border-radius: 50%;
+}
+
+#arrange-panel {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: min(300px, 100% - 16px);
+  padding: 12px 14px;
+  translate: -50%;
+  border: 1px solid var(--bronze);
+  background: rgb(8 9 22 / 0.9);
+
+  &.low {
+    top: auto;
+    bottom: 8px;
+  }
+
+  p {
+    margin: 8px 0 4px;
+    font-size: 16px;
+    color: #cbb284;
+  }
+
+  label {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin: 4px 0 0;
+  }
+
+  .actions button {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    font-size: 19px;
+  }
+}
+
+/* What is under the panel shows through while a control is dragged there. */
+.dragging #arrange-panel {
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+/* A phone on its side has little height, so everything goes in one bar. */
+@media (max-height: 560px) and (min-width: 540px) {
+  #arrange-panel {
+    display: grid;
+    grid-template: 'which name buttons' 22px 'which size buttons' 22px / 184px 1fr 160px;
+    align-items: center;
+    column-gap: 16px;
+    width: min(680px, 100% - 16px);
+    padding: 5px 8px;
+
+    [role='radiogroup'] {
+      grid-area: which;
+    }
+
+    [role='radio'] {
+      font-size: 16px;
+      white-space: nowrap;
+    }
+
+    label {
+      grid-area: name;
+    }
+
+    input {
+      grid-area: size;
+      height: 30px;
+    }
+
+    .actions {
+      grid-area: buttons;
+      margin: 0;
+    }
+
+    .actions button {
+      --point: 12px;
+      font-size: 17px;
+    }
+
+    p {
+      position: absolute;
+      top: 100%;
+      left: 8px;
+      text-shadow: 0 1px 4px #000;
+      pointer-events: none;
+    }
+
+    &.low p {
+      top: auto;
+      bottom: 100%;
+    }
+  }
 }
 
 /* The left thumb needs the lower corner, so the spells sit above it. */
@@ -1682,17 +1859,6 @@ body:not(.touch) .touch-help {
 
   .touch #feed {
     top: calc(170px + var(--top));
-  }
-
-  /* Closer together, as the left thumb's stick is next to them. */
-  #touch #jump {
-    --x: 178px;
-    --y: 152px;
-  }
-
-  #touch #next {
-    --x: 160px;
-    --y: 234px;
   }
 }
 

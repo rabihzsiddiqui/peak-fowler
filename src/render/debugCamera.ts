@@ -24,6 +24,10 @@ export class DebugCamera {
     this.distance = START.distance;
   }
 
+  off(): void {
+    this.view = 0;
+  }
+
   /** Circles the character without turning them. */
   swing(dx: number, dy: number): void {
     this.turn -= dx * SWING_SPEED;

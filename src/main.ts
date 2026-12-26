@@ -7,6 +7,7 @@ import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
 import { Hud } from './hud';
+import { LayoutEditor } from './layoutEditor';
 import { enter, finishLoading, showLoading } from './loading';
 import { Music } from './music';
 import { inProgress, setupChoices, setupGraphics, setupPages, showMenu } from './menu';
@@ -66,7 +67,7 @@ function newGame(): void {
 
 let playing = false;
 let touching = matchMedia('(pointer: coarse)').matches;
-const touch = setupTouch($('touch'), controls);
+const touch = setupTouch($('touch'), controls, debugCamera);
 const desktop = setupDesktop(canvas, controls, debugCamera, () => playing);
 
 // Laptops with touchscreens can switch at any time.
@@ -139,7 +140,9 @@ $('restart').addEventListener('click', () => {
 $('menu-button').addEventListener('click', pause);
 window.addEventListener('blur', pause);
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape') pause();
+  if (e.code !== 'Escape') return;
+  editor.close();
+  pause();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -153,6 +156,12 @@ document.addEventListener('pointerlockchange', () => {
 matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
   if (e.matches && touching) pause();
 });
+
+const editor = new LayoutEditor(settings.layouts, () => {
+  saveSettings(settings);
+  $('arrange-open').focus();
+});
+$('arrange-open').addEventListener('click', () => editor.start());
 
 setupPages();
 setupChoices(settings, (key) => {
@@ -172,6 +181,7 @@ const sensitivity = $<HTMLInputElement>('sensitivity');
 const aimHelp = $<HTMLInputElement>('aim-help');
 const autoFiring = $<HTMLInputElement>('auto-fire');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
+const debugViews = $<HTMLInputElement>('debug-views');
 const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
 const voicesVolume = $<HTMLInputElement>('voices');
@@ -179,6 +189,7 @@ sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
 autoFiring.checked = settings.autoCast;
 optimizeAlways.checked = settings.optimize;
+debugViews.checked = settings.debugViews;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
 voicesVolume.value = String(settings.voices);
@@ -188,6 +199,8 @@ function applySettings(): void {
   settings.autoCast = autoFiring.checked;
   $('auto-note').hidden = !settings.autoCast;
   settings.optimize = optimizeAlways.checked;
+  settings.debugViews = debugViews.checked;
+  $('debug-view').hidden = $('debug-note').hidden = !settings.debugViews;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
   settings.voices = Number(voicesVolume.value);
@@ -197,12 +210,17 @@ function applySettings(): void {
   for (const key of ['music', 'effects', 'voices'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, musicVolume, effectsVolume, voicesVolume]) {
+for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, debugViews, musicVolume, effectsVolume, voicesVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
   });
 }
+// Start with the view from behind, so that turning it on shows something right away.
+debugViews.addEventListener('input', () => {
+  debugCamera.off();
+  if (settings.debugViews) debugCamera.next();
+});
 // Let the new volume be heard. Browsers may only allow it once the slider is let go.
 for (const when of ['input', 'change']) {
   musicVolume.addEventListener(when, () => {
@@ -251,7 +269,7 @@ function frame(now: number): void {
     if (game.match?.over && (overFor += dt) > RESULT_DELAY) pause();
   }
   // Between games the menu shows off your hunter. A paused game stays in sight.
-  view.showcase = !playing && !inProgress(game);
+  view.showcase = !playing && !editor.active && !inProgress(game);
   view.render(game, previous, behind / TICK, controls.yaw, controls.pitch, dt, playing);
   $('crosshair').hidden = debugCamera.on;
   hud.update(game, controls.yaw, view, autoFire.onEnemy, playing ? dt : 0);

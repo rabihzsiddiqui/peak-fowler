@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 12
 
+- **12.50** (2026-12-26) Touch controls can be moved and resized, all together or one by one, with a layout each for a phone held sideways and upright. A debug setting brings the third person views to touchscreens, with a button to switch, turn and zoom them
 - **12.40** (2026-12-25) Regular Bolt shots land like the charged one, only smaller: a flash, splinters and threads of light on a wall or floor, and a little ring on a hunter
 - **12.31** (2026-12-25) The gold on the bird's breast and back sits in its feathers with no gap beneath it
 - **12.30** (2026-12-25) The gem of Kestrel's bird is set into its breast, with gold trim along its wings, tail and collar in the style of her dress. The bird has the large, dark pupils of a real kestrel. Kestrel's cape is satin with gathered pleats, sewn hems and folds that catch the light
