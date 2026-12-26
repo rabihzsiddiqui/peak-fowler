@@ -206,7 +206,7 @@ export class Bird implements Figure {
     this.tail = fans.filter((f) => !f.side).map(({ bone: id, turn }) => ({ bone: bone(id), turn }));
 
     const gem = pendant();
-    gem.scale.setScalar(0.5);
+    gem.scale.setScalar(0.55);
     gem.position.set(...jewel.at);
     gem.rotation.x = jewel.lean;
     this.body.anchor('body').add(gem);

@@ -103,7 +103,7 @@ interface Look {
   rim?: number;
   /** For a shape that wraps round its own middle: how much light is left on its inside. */
   inside?: number;
-  /** Whether its triangles all face outwards, which tells the inside from the outside more cleanly. */
+  /** For cloth whose triangles all face outwards: tells its inside from its outside more cleanly, and keeps sharp folds from going black or glowing. */
   outward?: boolean;
   /** Uses the colours stored in the shape, dyed with the surface's own. */
   coloured?: boolean;
@@ -153,7 +153,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       `#include <emissivemap_fragment>
       ${look.outward ? TOWARDS : ''}
       float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
-      totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim};`,
+      totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim}${look.outward ? ' * smoothstep(-0.3, 0.0, away)' : ''};`,
     );
     if (inside !== undefined) {
       shader.vertexShader = shader.vertexShader
@@ -200,7 +200,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
       );
   };
-  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}${look.outward ?? ''}`}${grain ? `grain${grain.strength},${grain.scale}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
+  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
   return material;
 }
 

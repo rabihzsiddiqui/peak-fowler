@@ -4,7 +4,7 @@ import { type Cut, type Rod, Sheet } from '../src/render/fabric';
 
 /** A skirt-like ring that hangs from a waist, and a cape-like sheet that hangs behind it. */
 const RING: Cut = {
-  columns: 20, rows: 8, closed: true, air: 0.7,
+  columns: 20, rows: 8, closed: true, air: 0.7, lift: 0.3,
   surface(column, row, out) {
     const angle = ((column / 20) * 2 - 1) * Math.PI, wide = 0.14 + 0.03 * row;
     out.set(Math.sin(angle) * wide, 1 - 0.1 * row, -Math.cos(angle) * wide);
@@ -13,7 +13,7 @@ const RING: Cut = {
   body: () => 0,
 };
 const BACK: Cut = {
-  columns: 9, rows: 9, closed: false, air: 0.95,
+  columns: 9, rows: 9, closed: false, air: 0.95, lift: 0.7,
   surface: (column, row, out) => out.set(0.25 - column / 16, 1.3 - 0.12 * row, 0.12 + 0.03 * row),
   outwards: (_, out) => out.set(0, 0, 1),
   body: () => 0,
@@ -86,6 +86,38 @@ describe('cloth', () => {
     expect(over[RING.columns * 4 + 11]!.y).toBeGreaterThan(hanging[RING.columns * 4 + 11]!.y + 0.15);
     run(sheet, 200, STILL, () => [thigh(0)]);
     expect(furthest(hanging, points(sheet))).toBeLessThan(0.05);
+  });
+
+  it('goes along with the parts of the body that its top edge is sewn to', () => {
+    const sheet = new Sheet({ ...RING, sewn: (column) => [[column < 10 ? 0 : 1, 1]] }), lifted = new THREE.Matrix4().makeTranslation(0, 0.05, 0);
+    sheet.move({ dt: 1 / 60, drift: STILL, anchor: new THREE.Matrix4(), limbs: [], parts: [new THREE.Matrix4(), lifted] });
+    const [left, right] = [points(sheet)[4]!, points(sheet)[14]!];
+    expect(left.y).toBeCloseTo(1, 3);
+    expect(right.y).toBeCloseTo(1.05, 3);
+  });
+
+  it('gives where a raised leg pushes it, and only there', () => {
+    const tight = new Sheet(RING), giving = new Sheet({ ...RING, gives: [2.2, 1.5, 1.2] });
+    const lifted = (i: number) => [thigh(Math.min(1.6, i * 0.2))];
+    for (const sheet of [tight, giving]) run(sheet, 60, STILL), run(sheet, 30, FORWARDS, lifted);
+    const leg = thigh(1.6), way = leg.to.clone().sub(leg.from), inside = (sheet: Sheet) => Math.max(...points(sheet).slice(RING.columns).map((point) => {
+      const t = THREE.MathUtils.clamp(point.clone().sub(leg.from).dot(way) / way.lengthSq(), 0, 1);
+      return 0.09 - 0.03 * t - point.distanceTo(leg.from.clone().addScaledVector(way, t));
+    }));
+    expect(inside(giving)).toBeLessThanOrEqual(inside(tight) + 1e-6);
+    expect(inside(giving)).toBeLessThan(0.02);
+    expect(longest(giving)).toBeLessThan(2.3);
+    run(giving, 200, STILL);
+    expect(longest(giving)).toBeLessThan(1.15);
+  });
+
+  it('billows in a long fall without turning over', () => {
+    const sheet = new Sheet(RING), fall = new THREE.Vector3(0, -6, -8.5);
+    run(sheet, 60, STILL);
+    for (let i = 0; i < 50; i++) fall.y -= 20 / 60, run(sheet, 1, fall);
+    const hem = points(sheet).slice(-RING.columns);
+    expect(Math.max(...hem.map(({ y }) => y))).toBeLessThan(1);
+    expect(Math.max(...hem.map(({ y }) => y))).toBeGreaterThan(0.4);
   });
 
   it('stays behind the cloth that it lies on', () => {

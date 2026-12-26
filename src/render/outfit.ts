@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Body } from './body';
 import { type Cut, type Hold, Pattern, type Piece, Sheet } from './fabric';
-import { curve, divide, Needlework, type Point, ribbon, trims } from './needlework';
+import { curve, divide, Needlework, type Point, type Raised, ribbon, trims } from './needlework';
 import { css, glowSprite, HERO, keep, painted, shaded, surface, type Dyes } from './palette';
 import { scatter } from './scatter';
 import { grid } from './shape';
@@ -108,7 +108,7 @@ function drawBodice(body: Body, dyes: Dyes): Needlework {
     art.piping(front(outer), silver, 13);
 
     // The blue shoulders have a gold line along the armhole.
-    art.piping(front(curve(flip([[0.052, 1.446], [0.071, 1.404], [0.1, 1.372], [0.122, 1.36]], s), 0.01)), css(HERO.gold), 5);
+    art.piping(round(curve(flip([[0.052, 1.446], [0.071, 1.404], [0.1, 1.372], [0.122, 1.36]], s).map(([x, y]): Point => [angleAt(x, y), y]), 0.01)), css(HERO.gold), 5);
 
     // The ivory yoke on her hip, whose lower edge lies under the skirt's gold.
     const yoke = curve(flip([[1.72, 1.152], [1.36, 1.136], [1.12, 1.095], [0.92, 1.05], [0.74, 1.022]], s), 0.02), hip = [...yoke, ...divide(flip([[0.74, 1.022], [0.7, 1.0], [0.76, 1.008], [1.0, 1.05], [1.35, 1.077], [1.8, 1.079], [2.25, 1.056], [2.62, 1.0], [Math.PI, 0.99], [Math.PI, 1.07]], s), 0.02).slice(1), ...curve(flip([[Math.PI, 1.07], [2.7, 1.105], [2.3, 1.145], [1.72, 1.152]], s), 0.02).slice(1)];
@@ -136,6 +136,9 @@ function drawBodice(body: Body, dyes: Dyes): Needlework {
   art.seam(front([[0, 1.24], [0, 1.14]]), 0.8, 2);
   art.seam(front([[0, 1.03], [0, 0.98]]), 0.7, 2);
   both((s) => fading(flip([[0.058, 1.185], [0.05, 1.12], [0.04, 1.05], [0.03, 1.0]], s), 0.5));
+
+  // The gold around the gem sits in the cloth, which is darker along its edges.
+  for (const { points, width, open } of FRAME) shade(undefined, front(points.map(([x, y]) => [x, SET + y]), !open), 'rgb(2 2 24 / 0.9)', 16, (width / (torsoTop - torsoBottom)) * H * 1.6);
 
   // The collar is ivory all the way round, with a blue band at the top, and folds open at her throat.
   const foot = [-1, 1].flatMap((s) => {
@@ -167,7 +170,7 @@ function bodiceCloth(body: Body, dyes: Dyes): THREE.MeshStandardMaterial {
     bodices.set(dyes.blue, (map = keep(art.picture())));
     seams ??= keep(art.facing(9));
   }
-  return surface(0xffffff, { map, facing: seams, roughness: 0.5, rim: 0.35, weave: { repeat: [52, 38], strength: 0.17 } });
+  return surface(0xffffff, { map, facing: seams, roughness: 0.5, rim: 0.35, outward: true, weave: { repeat: [52, 38], strength: 0.17 } });
 }
 
 /** Strips of cloth: gold along the edges and the hem, gathered folds, and a colour that can change towards the tip. */
@@ -193,34 +196,70 @@ export function clothTexture(base: number, tip: number, trim: number): THREE.Tex
   });
 }
 
-/** A cut gem in a gold frame, with smaller links hanging below it. It faces -z. */
-export function pendant(): THREE.Group {
-  const group = new THREE.Group();
-  const link = (points: Point[], width: number, height: number, closed = true, shape?: number[]) => ribbon(points, { width, height, closed, shape });
-  // Facing -z, her right is on the left.
-  const frame = trims([
-    ...link([[0, 0.056], [0.049, 0], [0, -0.056], [-0.049, 0]], 0.0095, 0.0075),
-    ...link([[0, -0.058], [0.0165, -0.083], [0, -0.108], [-0.0165, -0.083]], 0.0065, 0.0055),
-    ...[-1, 1].flatMap((s) => link([[s * 0.028, -0.032], [s * 0.04, -0.04], [s * 0.021, -0.064]], 0.0065, 0.005, false)),
-    ...link([[0, 0.088], [0.008, 0.074], [0, 0.058], [-0.008, 0.074]], 0.008, 0.006),
-  ], ([x, y, lift], out) => out.set(x, y, -lift));
-  group.add(mesh(frame, worn(0.3)));
+/** The gold around her gem, as distances from the gem's middle. Facing -z, her right is on the left. */
+const FRAME: { points: Point[]; width: number; height: number; open?: boolean }[] = [
+  { points: [[0, 0.055], [0.041, 0], [0, -0.055], [-0.041, 0]], width: 0.0095, height: 0.005 },
+  { points: [[0, -0.057], [0.0135, -0.0795], [0, -0.102], [-0.0135, -0.0795]], width: 0.0062, height: 0.0036 },
+  ...[-1, 1].map((s) => ({ points: [[s * 0.0225, -0.031], [s * 0.0335, -0.0395], [s * 0.0155, -0.0635]] as Point[], width: 0.0062, height: 0.0034, open: true })),
+  { points: [[0, 0.087], [0.0075, 0.074], [0, 0.0595], [-0.0075, 0.074]], width: 0.008, height: 0.0042 },
+];
+/** Half the gem's width and height, and how far its middle and its rim stand up. */
+const GEM = { wide: 0.0385, tall: 0.0515, peak: 0.0075, rim: 0.002 };
 
-  // Four facets that meet in a ridge, over a darker heart.
-  const W = 0.046, H = 0.053, corners: Point[] = [[0, H], [-W, 0], [0, -H], [W, 0]], at: number[] = [], uv: number[] = [];
+/** A cut gem set in gold. `place` puts a point of it, so far across, up and raised, where it goes. */
+function gemstone(place: (at: Raised, out: THREE.Vector3) => void): { gold: THREE.BufferGeometry; gem: THREE.BufferGeometry; stone: THREE.Material } {
+  const gold = trims(FRAME.flatMap(({ points, width, height, open }) => {
+    // In short steps, so that it can bend with what it lies on.
+    const line = divide(open ? points : [...points, points[0]!], 0.006);
+    return ribbon(open ? line : line.slice(0, -1), { width, height, closed: !open });
+  }), place);
+
+  // Four facets that meet in a ridge.
+  const { wide, tall, peak, rim } = GEM, corners: Point[] = [[0, tall], [-wide, 0], [0, -tall], [wide, 0]], at: number[] = [], uv: number[] = [], point = new THREE.Vector3();
   corners.forEach(([x, y], i) => {
-    for (const [px, py, pz] of [[x, y, 0.001], [...corners[(i + 1) % 4]!, 0.001], [0, 0.004, -0.0135]] as const) at.push(px, py, pz), uv.push(px / W / 2 + 0.5, py / H / 2 + 0.5);
+    for (const corner of [[x, y, rim], [...corners[(i + 1) % 4]!, rim], [0, 0.004, peak]] as const) {
+      place(corner, point);
+      at.push(point.x, point.y, point.z), uv.push(corner[0] / wide / 2 + 0.5, corner[1] / tall / 2 + 0.5);
+    }
   });
-  const cutGem = new THREE.BufferGeometry();
-  cutGem.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
-  cutGem.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  cutGem.computeVertexNormals();
-  const stone = surface(0xffffff, { map: (gemPicture ??= keep(drawGem())), roughness: 0.08, rim: 0.2, glow: 0.35, doubleSided: true });
+  const gem = new THREE.BufferGeometry();
+  gem.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  gem.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  gem.computeVertexNormals();
+  const stone = surface(0xffffff, { map: (gemPicture ??= keep(drawGem())), roughness: 0.14, rim: 0.05, glow: 0.35, doubleSided: true });
   stone.emissiveMap = stone.map;
+  return { gold, gem, stone };
+}
+
+/** The jewel on its own, flat and facing -z. */
+export function pendant(): THREE.Group {
+  const { gold, gem, stone } = gemstone(([x, y, lift], out) => out.set(x, y, -lift * 1.6));
   const glow = glowSprite(HERO.gem, 0.15, 0.22);
   glow.position.z = -0.03;
-  group.add(mesh(cutGem, stone), glow);
-  return group;
+  return new THREE.Group().add(mesh(gold, worn(0.3)), mesh(gem, stone), glow);
+}
+
+/** Where the middle of the gem is on her chest. */
+const SET = 1.345;
+/** The jewel set into her bodice. It lies on the cloth all over, and bends and moves with it. */
+function setGem(body: Body, chest: THREE.Group): void {
+  const cloth = body.front('bodice', new THREE.Box2(new THREE.Vector2(-0.05, SET - 0.11), new THREE.Vector2(0.05, SET + 0.095)));
+  let bones: number[] = [], shares: number[] = [];
+  const { gold, gem, stone } = gemstone(([x, y, lift], out) => {
+    const holds = cloth(x, SET + y, lift, out);
+    bones.push(...holds.bones), shares.push(...holds.shares);
+  });
+  // The gold's points come first, in the order they were placed.
+  for (const [geometry, material] of [[gold, worn(0.3)], [gem, stone]] as const) {
+    const count = geometry.getAttribute('position').count * 4;
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(bones.slice(0, count), 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(shares.slice(0, count), 4));
+    bones = bones.slice(count), shares = shares.slice(count);
+    body.wear(geometry, material).receiveShadow = true;
+  }
+  const glow = glowSprite(HERO.gem, 0.13, 0.14);
+  cloth(0, SET, 0.02, glow.position);
+  chest.add(glow);
 }
 
 let gemPicture: THREE.Texture | undefined;
@@ -272,6 +311,7 @@ function capeCut(body: Body): Cut {
     ...CAPE,
     closed: false,
     air: 0.95,
+    lift: 0.7,
     surface(column, row, out) {
       const angle = angleOf(column), v = row / (CAPE.rows - 1), wide = 0.165 + 0.3 * Math.max(0, v) ** 1.1;
       out.set(-Math.sin(angle) * wide, top - CAPE_LENGTH * v, Math.cos(angle) * (0.09 + (wide - 0.165) * 1.1 + 0.03 * Math.max(0, v)));
@@ -368,11 +408,7 @@ export function dress(body: Body, dyes: Dyes): Outfit {
   body.wear(body.geometry('piping'), surface(dyes.blue, { roughness: 0.4 }));
 
   const chest = body.anchor('spine_03');
-  const jewel = pendant();
-  const below = body.onTorso(0, 1.29, 0, new THREE.Vector3()), above = body.onTorso(0, 1.4, 0, new THREE.Vector3());
-  jewel.rotation.x = Math.atan2(above.z - below.z, above.y - below.y);
-  body.onTorso(0, 1.345, 0.008, jewel.position);
-  chest.add(jewel);
+  setGem(body, chest);
 
   // Shoes: closed toes and heel cups with straps across, on a slim heel.
   const leather = surface(deep(dyes), { roughness: 0.3, doubleSided: true, grain: { strength: 0.12, scale: [560, 560, 560] } });

@@ -79,8 +79,8 @@ const STYLE: Style = {
 const { lerp } = THREE.MathUtils;
 const STILL = new THREE.Quaternion();
 const AT = new THREE.Vector3(), HIPS = new THREE.Matrix4(), HELD = new THREE.Matrix4();
-/** How thick her thigh is at the hip, under her skirt: when she stands, and when it is raised. */
-const THIGH: [number, number] = [0.066, 0.086];
+/** How thick her thigh is under her skirt, at the hip and at the knee: when she stands, and when it is raised. */
+const THIGH = { hip: [0.066, 0.086], knee: [0.056, 0.064] } as const;
 /** The bones that her clothes hang from and lie on, each after the one it hangs from. */
 const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].flatMap((s) => ['clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf', 'foot'].map((name) => `${name}_${s}`))];
 const GILDED = new THREE.Color(OVERCHARGED);
@@ -136,12 +136,13 @@ export class Hero implements Figure {
     // Her thigh is fuller in front of the bone than behind it, and slim at the hip, so that the skirt lies flat there.
     const fuller = (name: string, end: 'start' | 'end', by: number) => rest(name)[end].clone().setZ(rest(name)[end].z - by);
     return [
-      limb('thigh', [THIGH[0], 0.056], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.058, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
+      limb('thigh', [THIGH.hip[0], THIGH.knee[0]], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.058, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
       limb('upperarm', [0.052, 0.042]), limb('lowerarm', [0.042, 0.03], rest('lowerarm').start, reach),
     ];
   });
   private legs = this.under.filter(({ bone }) => !bone.includes('arm')).map(({ rod }) => rod);
   private sleeves = this.under.filter(({ bone }) => bone.includes('arm')).map(({ rod }) => rod);
+  private holders = HOLDERS.map((name) => this.moved.get(name)!.matrix);
   /** Seconds since her clothes last moved. */
   private still = 0;
 
@@ -307,14 +308,16 @@ export class Hero implements Figure {
       rod.from.copy(from).applyMatrix4(moved.get(bone)!.matrix);
       rod.to.copy(to).applyMatrix4(moved.get(bone)!.matrix);
       // A thigh that is raised fills out in front of the hip.
-      if (bone.startsWith('thigh')) rod.radius[0] = lerp(...THIGH, THREE.MathUtils.smoothstep((rod.to.y - rod.from.y) / rod.from.distanceTo(rod.to), -0.85, -0.2));
+      if (!bone.startsWith('thigh')) continue;
+      const raised = THREE.MathUtils.smoothstep((rod.to.y - rod.from.y) / rod.from.distanceTo(rod.to), -0.95, -0.5);
+      rod.radius[0] = lerp(...THIGH.hip, raised), rod.radius[1] = lerp(...THIGH.knee, raised);
     }
     const flow = { dt: this.still, drift };
     // The top of the skirt goes along with the parts of her body that it lies on.
     const hips = moved.get('pelvis')!.matrix;
     HIPS.copy(hips).invert();
-    HOLDERS.forEach((name, i) => skirt.threads.set(skirt.spare + i, HELD.multiplyMatrices(HIPS, moved.get(name)!.matrix)));
-    skirt.move({ ...flow, anchor: hips, limbs: this.legs });
+    this.holders.forEach((matrix, i) => skirt.threads.set(skirt.spare + i, HELD.multiplyMatrices(HIPS, matrix)));
+    skirt.move({ ...flow, anchor: hips, limbs: this.legs, parts: this.holders });
     drape.follow(this.arms.map((arm) => arm.swing));
     cape.move({ ...flow, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves }, skirt);
     this.still = 0;

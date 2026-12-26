@@ -43,11 +43,15 @@ function sheetCut(body: Body): Cut {
     ...SHEET,
     closed: true,
     air: 0.7,
+    // It billows as she falls, but keeps her covered.
+    lift: 0.3,
     surface(column, row, out) {
       const angle = angleOf(column), y = WAIST - (lengthAt(angle) * row) / (SHEET.rows - 1);
       body.onTorso(angle, Math.max(y, WIDEST), 0.0015 + between(FLARE, fromFront(angle)) * opening(WAIST - y), out).setY(y);
     },
     outwards,
+    gives: [2.2, 1.5, 1.2],
+    sewn: (column) => heldBy(body, angleOf(column), WAIST),
     body: (column, height) => (height < 0.87 ? 0 : 0.0015 + body.onTorso(angleOf(column), height, 0, new THREE.Vector3()).setY(0).dot(outwards(column, new THREE.Vector3()))),
   };
 }
@@ -118,9 +122,10 @@ const PANELS: Panel[] = [
     { through: [[1.62, 0.455], [1.25, 0.555], [0.95, 0.605], [0.7, 0.645]], trim: 'gold', width: 0.0065 },
     { through: [[0.65, 0.8], [0.62, 0.95]], trim: 'silver' },
   ] },
-  { layer: 3, dye: 'ivory', paired: true, seams: [[[0.62, 0.99], [0.78, 0.86], [0.96, 0.7]], [[0.8, 0.98], [1.08, 0.8], [1.42, 0.59]]], edges: [
-    { through: [[0.52, 0.985], [0.9, 0.99], [1.75, 0.9]] },
-    { through: [[1.78, 0.68], [1.74, 0.49]] },
+  { layer: 3, dye: 'ivory', paired: true, seams: [[[0.62, 0.99], [0.78, 0.86], [0.96, 0.7]], [[0.84, 0.94], [1.08, 0.8], [1.42, 0.59]]], edges: [
+    // Under the shield it reaches only as far as it has to, so that it can't come through.
+    { through: [[0.52, 0.985], [0.76, 0.98], [1.02, 0.9], [1.4, 0.76], [1.74, 0.64]] },
+    { through: [[1.74, 0.49]] },
     { through: [[1.4, 0.585], [1.05, 0.675], [0.67, 0.735]], trim: 'silver', width: 0.005 },
     { through: [[0.61, 0.82], [0.555, 0.91], [0.52, 0.985]], trim: 'silver' },
   ] },
@@ -357,6 +362,8 @@ const pictures = new Map<number, THREE.Texture>();
 
 /** The bones of her body that the top of the skirt goes along with. */
 export const HOLDERS = ['pelvis', 'spine_01', 'spine_02', 'thigh_l', 'thigh_r'] as const;
+/** Which of them hold her at a place on the pattern. */
+const heldBy = (body: Body, angle: number, y: number): Hold[] => body.near('bodice', body.onTorso(angle, y, 0, new THREE.Vector3())).holds.map(([bone, share]) => [Math.max(0, HOLDERS.indexOf(bone as (typeof HOLDERS)[number])), share]);
 /** How fine the cloth is cut, across and up. */
 const CELL: Point = [0.06, 0.03];
 
@@ -371,7 +378,7 @@ function sew(body: Body, sheet: Sheet): Omit<Sewn, 'facing'> {
   const holds = (a: number, y: number): Hold[] => {
     const loose = smoothstep(WAIST + 0.005 - y, 0, 0.05), list: Hold[] = [];
     if (loose) for (const [bone, share] of sheet.hold(column(a), row(a, y))) list.push([bone, share * loose]);
-    if (loose < 1) for (const [bone, share] of body.near('bodice', body.onTorso(a, y, 0, skin)).holds) list.push([sheet.spare + Math.max(0, HOLDERS.indexOf(bone as (typeof HOLDERS)[number])), share * (1 - loose)]);
+    if (loose < 1) for (const [part, share] of heldBy(body, a, y)) list.push([sheet.spare + part, share * (1 - loose)]);
     return list;
   };
 

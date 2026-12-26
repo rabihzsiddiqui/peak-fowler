@@ -87,6 +87,9 @@ function read(data: string): Model {
 
 const LIGHT = Array.from({ length: 256 }, (_, i) => new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r);
 
+/** How far away points of a surface still count when it is smoothed, in metres. */
+const BLEND = 0.0075;
+
 export class Body {
   /** Bones by name. None is turned at rest, so every rotation is measured in her own space. */
   readonly bones = new Map<string, THREE.Bone>();
@@ -166,6 +169,32 @@ export class Body {
     }
     const holds = [0, 1, 2, 3].map((k): [string, number] => [this.skeleton.bones[skinIndex!.getComponent(near, k)]!.name, skinWeight!.getComponent(near, k)]);
     return { out: new THREE.Vector3().fromBufferAttribute(normal!, near), holds: holds.filter(([, share]) => share > 0.01) };
+  }
+
+  /**
+   * The front of a part as a smooth surface, for things that lie on it. It gives the place at a distance across and a height,
+   * raised by lift, and the bones that hold the part there.
+   */
+  front(name: string, area: THREE.Box2): (x: number, y: number, lift: number, out: THREE.Vector3) => { bones: number[]; shares: number[] } {
+    const { position, normal, skinIndex, skinWeight } = this.geometry(name).attributes as Record<string, THREE.BufferAttribute>;
+    const at = new THREE.Vector3(), way = new THREE.Vector3(), out = new THREE.Vector3(), flat = new THREE.Vector2(), room = area.clone().expandByScalar(BLEND * 2.5);
+    const known = Array.from({ length: position!.count }, (_, i) => i).filter((i) => room.containsPoint(flat.fromBufferAttribute(position!, i)) && normal!.getZ(i) < -0.2);
+    return (x, y, lift, place) => {
+      const holds = new Map<number, number>();
+      let z = 0, all = 0;
+      out.set(0, 0, 0);
+      for (const i of known) {
+        at.fromBufferAttribute(position!, i), way.fromBufferAttribute(normal!, i);
+        const dx = x - at.x, dy = y - at.y, share = Math.exp(-(dx * dx + dy * dy) / (2 * BLEND * BLEND));
+        // Each point around it says where the surface would be if it went on straight from there.
+        z += share * (at.z - (way.x * dx + way.y * dy) / way.z), all += share;
+        out.addScaledVector(way, share);
+        for (let k = 0; k < 4; k++) holds.set(skinIndex!.getComponent(i, k), (holds.get(skinIndex!.getComponent(i, k)) ?? 0) + share * skinWeight!.getComponent(i, k));
+      }
+      place.set(x, y, z / all).addScaledVector(out.normalize(), lift);
+      const most = [...holds].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = most.reduce((total, [, share]) => total + share, 0);
+      return { bones: [0, 1, 2, 3].map((k) => most[k]?.[0] ?? 0), shares: [0, 1, 2, 3].map((k) => (most[k]?.[1] ?? 0) / sum) };
+    };
   }
 
   /** Makes a mesh that bends with her. Its geometry needs bone weights. */
