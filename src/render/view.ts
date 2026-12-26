@@ -62,8 +62,8 @@ const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.
 const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
 const TAIL: Spray = { ...FLAME, spread: 0.2 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
-/** Where a charged Bolt lands: the least charge that shows, how far its light flies in metres from no charge to a full one and for a gold one, and the motes it leaves. */
-const SPLASH = { from: 0.12, least: 0.35, full: 1.15, gold: 1.6 };
+/** Where a Bolt lands: how far its light flies in metres for a quick one on a wall and on a hunter, from no charge to a full one and for a gold one, and the motes it leaves. */
+const SPLASH = { quick: 0.36, struck: 0.24, least: 0.35, full: 1.15, gold: 1.6 };
 const SPRINKLE: Spray = { color: SPELL_COLOURS.bolt, spread: 0.1, speed: 6, life: 0.75, size: 0.13, weight: 3 };
 /** Light thrown back from where Ray strikes. */
 const GLINT: Spray = { color: SPELL_COLOURS.ray, spread: 0.05, speed: 4.5, life: 0.4, size: 0.12, weight: 2 };
@@ -430,6 +430,8 @@ export class View {
 
   /** Shows what happened in a tick. */
   handle(game: Game): void {
+    /** Where quick Bolts landed. One that strikes you is too close to your eyes for that much light, and only leaves a puff. */
+    const quick = new Set(game.events.flatMap((e) => (e.type === 'burst' && !e.charge && (this.outside || new THREE.Vector3().copy(e.pos).distanceTo(this.camera.position) > 1) ? [e.pos] : [])));
     for (const e of game.events) {
       if (e.type === 'fire') {
         const avatar = this.avatars[e.by]!, force = e.spell === 'bolt' ? forceOf(e.charge, e.over) : 'quick';
@@ -441,7 +443,7 @@ export class View {
       if (e.type === 'jump') this.kickAir(game.players[e.by]!);
       // Drawn once this frame's hands are in place.
       if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
-      if (e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) this.puff(e.pos, 1, 0xbfd2ff);
+      if ((e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) && !quick.has(e.pos)) this.puff(e.pos, 1, 0xbfd2ff);
       if (e.type === 'destroyed' && e.victim === undefined) this.puff(e.pos, 6, GOLD);
       else if (e.type === 'destroyed') this.defeat(game.players[e.victim!]!, game.players[e.by]!, new THREE.Vector3().copy(e.pos));
       if (e.type === 'blast' && e.seed) {
@@ -463,7 +465,10 @@ export class View {
         this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
         this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
       }
-      if (e.type === 'burst' && e.charge > SPLASH.from) {
+      if (e.type === 'burst' && quick.has(e.pos)) {
+        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), e.body ? SPLASH.struck : SPLASH.quick, SPELL_COLOURS.bolt, e.body, true);
+        this.sparks.spray(3, e.pos, { ...SPRINKLE, speed: 2.4, life: 0.4, size: 0.09 });
+      } else if (e.type === 'burst' && e.charge) {
         const color = e.over ? OVERCHARGED : SPELL_COLOURS.bolt, size = e.over ? SPLASH.gold : THREE.MathUtils.lerp(SPLASH.least, SPLASH.full, e.charge);
         this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), size, color, e.body);
         if (!e.over) this.sparks.spray(Math.round(6 + 16 * e.charge), e.pos, { ...SPRINKLE, speed: 3 + 3 * e.charge });

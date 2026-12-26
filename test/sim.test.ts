@@ -291,7 +291,7 @@ describe('spells', () => {
     expect(charged(tusk, 3)).toMatchObject({ cues: 0, shot: { over: false } });
   });
 
-  it('tells a charged bolt landing on a wall from one landing on a hunter, and quick ones from both', () => {
+  it('tells a charged bolt landing on a wall from one landing on a hunter, and both from the quick one before it', () => {
     const bursts = (held: number, foe: boolean) => {
       const game = create({ ...testRoom, targets: [] }, lineUp('kestrel', foe ? 1 : 0));
       const { pos } = game.players[0]!;
@@ -301,10 +301,11 @@ describe('spells', () => {
       run(game, 1.5, {}, () => heard.push(...game.events));
       return heard.filter((e) => e.type === 'burst');
     };
-    expect(bursts(TICK, false)).toEqual([]);
-    expect(bursts(1.2, false)).toMatchObject([{ charge: 1, over: false, body: false }]);
-    expect(bursts(1.6, false)).toMatchObject([{ over: true, body: false }]);
-    expect(bursts(1.6, true)).toMatchObject([{ over: true, body: true }]);
+    const quick = { charge: 0, over: false };
+    expect(bursts(TICK, false)).toMatchObject([{ ...quick, body: false }]);
+    expect(bursts(1.2, false)).toMatchObject([{ ...quick, body: false }, { charge: 1, over: false, body: false }]);
+    expect(bursts(1.6, false)).toMatchObject([{ ...quick, body: false }, { over: true, body: false }]);
+    expect(bursts(1.6, true)).toMatchObject([{ ...quick, body: true }, { over: true, body: true }]);
   });
 
   /** Overcharges a Bolt at an opponent 15 m ahead who then moves sideways, and tells whether it struck them. */

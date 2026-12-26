@@ -5,12 +5,13 @@ import { light, OPEN } from './bloom';
 import { AWAY, faceNear, NOISE, roomOn, scattered } from './eruption';
 
 /*
- * Where a charged Bolt lands. The light it was made of breaks: a star flashes and is gone, splinters fly back off whatever
- * was struck, and what is left runs out over the surface in forked threads. On a hunter, or in the air, a ring opens
- * instead of the threads. It only shows how strong the shot was. Bolt hurts nobody but the one it hits.
+ * Where a Bolt lands. The light it was made of breaks: a star flashes and is gone, splinters fly back off whatever was
+ * struck, and what is left runs out over the surface in forked threads. On a hunter, or in the air, a ring opens instead
+ * of the threads. It only shows how strong the shot was. Bolt hurts nobody but the one it hits.
  */
 
-const POOL = 8, SPLINTERS = 26;
+/** How many can be seen at once, and the splinters of each. Quick ones land so often that they have their own, and are over sooner. */
+const FULL = { pool: 8, splinters: 26, pace: 1 }, QUICK = { pool: 16, splinters: 11, pace: 1.9 };
 /** Seconds until the last of it has faded. */
 const LIFE = 0.75;
 
@@ -29,7 +30,7 @@ const STAR_VERTEX = `
     gl_Position.z = nearer.z / nearer.w * gl_Position.w;
   }`;
 const STAR_FRAGMENT = `
-  uniform float age, turn, ringed;
+  uniform float age, turn, ringed, slight;
   uniform vec3 deep, pale;
   varying vec2 at;
   ${NOISE}
@@ -47,7 +48,7 @@ const STAR_FRAGMENT = `
     float front = 0.8 * open(age * 1.5), width = mix(12.0, 34.0, age), rough = cloud(lean * 5.0 + age * 3.0) * 0.6 + cloud(lean * 13.0 - age * 2.0) * 0.4;
     float ring = exp(-pow((r - front) * width, 2.0)) * ringed * smoothstep(age * 1.5 - 0.5, age * 1.5 - 0.1, rough) * (0.4 + rough) * pow(1.0 - age, 1.7);
     float wake = step(r, front) * exp((r - front) * 6.0) * rough * rough * ringed * pow(1.0 - age, 2.5);
-    vec3 color = (deep * (haze + ray * 0.9) + pale * ray * 0.8 + vec3(1.0) * heart) * gone + mix(deep, pale, 0.6) * ring * 1.4 + deep * wake;
+    vec3 color = (deep * (haze + ray * 0.9) + pale * ray * 0.8 + vec3(1.0) * heart * (1.0 - 0.45 * slight)) * gone + (mix(deep, pale, 0.6) * ring * 1.4 + deep * wake) * (1.0 - 0.5 * slight);
     gl_FragColor = vec4(color * smoothstep(1.0, 0.85, r), 1.0);
     #include <colorspace_fragment>
   }`;
@@ -91,7 +92,7 @@ const THREAD_VERTEX = `
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }`;
 const THREAD_FRAGMENT = `
-  uniform float age, turn;
+  uniform float age, turn, slight;
   uniform vec3 deep, pale;
   varying vec2 at;
   ${NOISE}
@@ -99,18 +100,19 @@ const THREAD_FRAGMENT = `
   void main() {
     float r = length(at);
     if (r > 1.0) discard;
-    vec2 p = at * 2.6 + turn * 7.0;
+    // A small one has fewer and simpler threads, or they would crowd into a disc.
+    vec2 p = at * (2.6 - 1.2 * slight) + turn * 7.0;
     // The lines where two layers of noise cross their middle wander and fork like lightning.
     vec2 bent = p + (vec2(cloud(p * 1.9), cloud(p * 1.9 + 31.0)) - 0.5) * 1.1;
-    float a = atan(at.y, at.x) + turn, spoke = abs(sin(a * 3.5 + (cloud(bent * 1.4) - 0.5) * 5.0 * r));
+    float a = atan(at.y, at.x) + turn, spoke = abs(sin(a * (3.5 - slight) + (cloud(bent * 1.4) - 0.5) * 5.0 * r));
     float fork = abs(cloud(bent * 2.3 + 11.0) - 0.5) * 2.0;
-    float thread = exp(-spoke * r * 26.0) + exp(-fork * 20.0) * 0.55 * smoothstep(0.1, 0.4, r);
+    float thread = exp(-spoke * r * 26.0) + exp(-fork * 20.0) * 0.55 * (1.0 - 0.5 * slight) * smoothstep(0.1, 0.4, r);
     float front = open(age * 2.2), lit = smoothstep(front, front - 0.12, r), edge = exp(-pow((r - front) * 9.0, 2.0));
     // It goes out from the middle, so that the ends of the threads are the last to fade.
     float left = 1.0 - smoothstep(r * 0.35 + 0.15, r * 0.35 + 0.65, age);
     float pool = exp(-r * r * 7.0) * pow(1.0 - age, 3.0);
-    vec3 color = (mix(deep, pale, thread) * thread * 1.5 + pale * thread * edge * 1.2) * lit * left + deep * (pool * 1.3 + edge * 0.22 * (1.0 - age));
-    gl_FragColor = vec4(color * smoothstep(1.0, 0.72, r), 1.0);
+    vec3 color = (mix(deep, pale, thread) * thread * 1.5 + pale * thread * edge * 1.2) * lit * left + deep * (pool * 1.3 + edge * 0.22 * (1.0 - age)) * (1.0 - 0.7 * slight);
+    gl_FragColor = vec4(color * smoothstep(1.0, 0.72 - 0.4 * slight, r), 1.0);
     #include <colorspace_fragment>
   }`;
 
@@ -121,22 +123,29 @@ interface One {
   age: number;
 }
 
-/** Draws every charged Bolt that has just landed. */
+/** Draws every Bolt that has just landed. */
 export class Splashes {
   readonly group = new THREE.Group();
-  private all: One[];
+  private full: One[];
+  private quick: One[];
 
   constructor(private solids: Solid[]) {
-    const star = new THREE.PlaneGeometry(1, 1), flat = new THREE.PlaneGeometry(2, 2), splinters = scattered(SPLINTERS);
-    this.all = Array.from({ length: POOL }, () => {
+    this.full = this.make(FULL);
+    this.quick = this.make(QUICK, 1);
+  }
+
+  private make({ pool, splinters: count }: typeof FULL, slight = 0): One[] {
+    const star = new THREE.PlaneGeometry(1, 1), flat = new THREE.PlaneGeometry(2, 2), splinters = scattered(count);
+    return Array.from({ length: pool }, () => {
       const uniforms = {
-        age: { value: 0 }, radius: { value: 1 }, turn: { value: 0 }, ringed: { value: 0 }, normal2: { value: new THREE.Vector3(0, 1, 0) },
+        age: { value: 0 }, radius: { value: 1 }, turn: { value: 0 }, ringed: { value: 0 }, slight: { value: slight }, normal2: { value: new THREE.Vector3(0, 1, 0) },
         deep: { value: new THREE.Color() }, pale: { value: new THREE.Color() },
       };
       const group = new THREE.Group();
       const place = (geometry: THREE.BufferGeometry, vertex: string, fragment: string) => {
         const mesh = new THREE.Mesh(geometry, light(uniforms, vertex, fragment, THREE.DoubleSide));
-        mesh.frustumCulled = false;
+        // Quick ones stay close enough to their middle to be left out when that is out of view.
+        mesh.frustumCulled = slight > 0;
         group.add(mesh);
         return mesh;
       };
@@ -149,12 +158,14 @@ export class Splashes {
     });
   }
 
-  /** `from` is where the shot came from, `body` whether it struck someone, and `size` how far the light flies in metres. */
-  burst(pos: Vec3, from: Vec3, size: number, color: THREE.ColorRepresentation, body: boolean): void {
-    const one = this.all.reduce((a, b) => (b.age > a.age ? b : a)), { group, threads, uniforms } = one;
+  /** `from` is where the shot came from, `body` whether it struck someone, `size` how far the light flies in metres, and `quick` whether it had no charge. */
+  burst(pos: Vec3, from: Vec3, size: number, color: THREE.ColorRepresentation, body: boolean, quick = false): void {
+    const one = (quick ? this.quick : this.full).reduce((a, b) => (b.age > a.age ? b : a)), { group, threads, uniforms } = one;
     const { radius, turn, ringed, normal2, deep, pale } = uniforms;
-    one.age = 0;
     group.position.copy(pos);
+    // Rapid ones on the same spot make way for each other, or they would pile up into a glare.
+    if (quick) for (const other of this.quick) if (other.group.position.distanceTo(group.position) < size) other.age = Math.max(other.age, LIFE * 0.42);
+    one.age = 0;
     radius!.value = size;
     turn!.value = Math.random() * Math.PI * 2;
     (deep!.value as THREE.Color).set(color);
@@ -177,8 +188,8 @@ export class Splashes {
   }
 
   update(dt: number): void {
-    for (const one of this.all) {
-      one.age += dt;
+    for (const [all, { pace }] of [[this.full, FULL], [this.quick, QUICK]] as const) for (const one of all) {
+      one.age += dt * pace;
       one.group.visible = one.age < LIFE;
       one.uniforms.age!.value = Math.min(1, one.age / LIFE);
     }
