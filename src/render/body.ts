@@ -155,6 +155,19 @@ export class Body {
     return this.model.parts.get(name)!;
   }
 
+  /** The point of a part that is nearest to a place: which way it faces, and the bones that hold it with how much each one does. */
+  near(name: string, place: THREE.Vector3): { out: THREE.Vector3; holds: [bone: string, share: number][] } {
+    const { position, normal, skinIndex, skinWeight } = this.geometry(name).attributes as Record<string, THREE.BufferAttribute>;
+    const at = position!.array;
+    let near = 0, least = Infinity;
+    for (let i = 0; i < at.length; i += 3) {
+      const away = (at[i]! - place.x) ** 2 + (at[i + 1]! - place.y) ** 2 + (at[i + 2]! - place.z) ** 2;
+      if (away < least) least = away, near = i / 3;
+    }
+    const holds = [0, 1, 2, 3].map((k): [string, number] => [this.skeleton.bones[skinIndex!.getComponent(near, k)]!.name, skinWeight!.getComponent(near, k)]);
+    return { out: new THREE.Vector3().fromBufferAttribute(normal!, near), holds: holds.filter(([, share]) => share > 0.01) };
+  }
+
   /** Makes a mesh that bends with her. Its geometry needs bone weights. */
   wear(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.SkinnedMesh {
     const mesh = new THREE.SkinnedMesh(geometry, material);

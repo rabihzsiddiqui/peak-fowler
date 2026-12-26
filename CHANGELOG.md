@@ -2,6 +2,10 @@
 
 Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10.91 were numbered afterwards from the project's history, counting from the first playable version.
 
+## 12
+
+- **12.00** (2026-12-25) Kestrel's outfit is remade from the concept sheets. Her skirt grows out of the bodice as one garment, in layered blue and ivory panels with raised gold trim, clasps and thorns. The bodice has seams, silver piping and a cut chest gem, and fabric, leather, gold and skin have fine surface detail
+
 ## 11
 
 - **11.98** (2026-12-25) Smaller talons in Kestrel's red mark for a kill

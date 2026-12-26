@@ -13,6 +13,8 @@ import { buildHair } from './hair';
 import { kestrelLooks, kestrelMouth } from './kestrelLooks';
 import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
+import { skinOn } from './skin';
+import { HOLDERS } from './skirt';
 import { dyes, glowSprite, HERO, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS, surface } from './palette';
 import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
@@ -76,7 +78,9 @@ const STYLE: Style = {
 
 const { lerp } = THREE.MathUtils;
 const STILL = new THREE.Quaternion();
-const AT = new THREE.Vector3();
+const AT = new THREE.Vector3(), HIPS = new THREE.Matrix4(), HELD = new THREE.Matrix4();
+/** How thick her thigh is at the hip, under her skirt: when she stands, and when it is raised. */
+const THIGH: [number, number] = [0.066, 0.086];
 /** The bones that her clothes hang from and lie on, each after the one it hangs from. */
 const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].flatMap((s) => ['clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf', 'foot'].map((name) => `${name}_${s}`))];
 const GILDED = new THREE.Color(OVERCHARGED);
@@ -129,8 +133,10 @@ export class Hero implements Figure {
     const limb = (name: string, radius: [number, number], from = rest(name).start, to = rest(name).end) => ({ bone: `${name}_${s}`, from, to, rod: { from: new THREE.Vector3(), to: new THREE.Vector3(), radius } satisfies Rod });
     // Her forearm goes on as far as the hand. Of the foot only the heel comes near her skirt.
     const reach = rest('lowerarm').end.clone().addScaledVector(rest('lowerarm').end.clone().sub(rest('lowerarm').start).normalize(), 0.15);
+    // Her thigh is fuller in front of the bone than behind it, and slim at the hip, so that the skirt lies flat there.
+    const fuller = (name: string, end: 'start' | 'end', by: number) => rest(name)[end].clone().setZ(rest(name)[end].z - by);
     return [
-      limb('thigh', [0.094, 0.064]), limb('calf', [0.064, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
+      limb('thigh', [THIGH[0], 0.056], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.058, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
       limb('upperarm', [0.052, 0.042]), limb('lowerarm', [0.042, 0.03], rest('lowerarm').start, reach),
     ];
   });
@@ -142,7 +148,7 @@ export class Hero implements Figure {
   /** `cloth` is the colour of her alternate look, for her hair and clothes. */
   constructor(cloth?: number) {
     this.group.add(this.figure);
-    shaded(this.body.wear(this.body.geometry('skin'), surface(HERO.skin, { roughness: 0.52, rim: 0.4 })));
+    shaded(skinOn(this.body));
     const mouth = kestrelMouth(this.body);
     this.expression = new Expression(kestrelLooks({ ...wearFace(this.body, cloth), mouth }, this.body.size.head.eyes), mouth);
     this.outfit = dress(this.body, dyes(cloth));
@@ -300,9 +306,15 @@ export class Hero implements Figure {
     for (const { rod, bone, from, to } of under) {
       rod.from.copy(from).applyMatrix4(moved.get(bone)!.matrix);
       rod.to.copy(to).applyMatrix4(moved.get(bone)!.matrix);
+      // A thigh that is raised fills out in front of the hip.
+      if (bone.startsWith('thigh')) rod.radius[0] = lerp(...THIGH, THREE.MathUtils.smoothstep((rod.to.y - rod.from.y) / rod.from.distanceTo(rod.to), -0.85, -0.2));
     }
     const flow = { dt: this.still, drift };
-    skirt.move({ ...flow, anchor: moved.get('pelvis')!.matrix, limbs: this.legs });
+    // The top of the skirt goes along with the parts of her body that it lies on.
+    const hips = moved.get('pelvis')!.matrix;
+    HIPS.copy(hips).invert();
+    HOLDERS.forEach((name, i) => skirt.threads.set(skirt.spare + i, HELD.multiplyMatrices(HIPS, moved.get(name)!.matrix)));
+    skirt.move({ ...flow, anchor: hips, limbs: this.legs });
     drape.follow(this.arms.map((arm) => arm.swing));
     cape.move({ ...flow, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves }, skirt);
     this.still = 0;

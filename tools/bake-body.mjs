@@ -240,12 +240,12 @@ for (const side of ['l', 'r']) {
   const spot = (x, y, z) => V(ankle.x + x, ankle.y + y, ankle.z + z);
   const front = ball.clone().sub(ankle);
   for (const s of [-1, 1]) {
-    // From one side of the toe, over the instep, to the other side of the ankle and round the back.
+    // From the edge of the shoe on one side of the toes, over the instep, to the other side of the ankle and round the back.
     const curve = new THREE.CatmullRomCurve3([
-      spot(s * 0.05, front.y * 0.86, front.z * 0.8), spot(s * 0.035, front.y * 0.3, front.z * 0.78), spot(0, front.y * 0.02 + 0.012, front.z * 0.62 - 0.012),
+      spot(s * 0.05, front.y * 1.16, front.z * 0.84), spot(s * 0.046, front.y * 0.72, front.z * 0.8), spot(s * 0.035, front.y * 0.3, front.z * 0.76), spot(0, front.y * 0.02 + 0.012, front.z * 0.62 - 0.012),
       spot(-s * 0.032, 0.02, -0.055), spot(-s * 0.05, 0.034, 0.004), spot(-s * 0.012, 0.036, 0.06), spot(0, 0.036, 0.06),
     ]);
-    straps.push(band(Array.from({ length: 41 }, (_, i) => stick(curve.getPoint(i / 40))), 0.0036, 0.0014, false));
+    straps.push(band(Array.from({ length: 41 }, (_, i) => stick(curve.getPoint(i / 40))), 0.0046, 0.0015, false));
   }
   const cup = shoes.verts.filter((v) => Math.sign(v.p.x) === Math.sign(ankle.x) && along(v.q) < 0.16 && v.q.y < 0.012);
   heels.push(cup.reduce((sum, v) => sum.add(v.p), V()).divideScalar(cup.length));

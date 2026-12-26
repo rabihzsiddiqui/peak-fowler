@@ -466,7 +466,7 @@ const ACROSS = new THREE.Vector3(), DOWN = new THREE.Vector3(), BACK = new THREE
 const OUT = { x: new Float32Array(32), y: new Float32Array(32), z: new Float32Array(32) };
 const BREEZE = new Float32Array(32), AWAY = new Float32Array(32 * 8 * 3), LIMB = new Float32Array(8 * 9);
 
-/** Collects grids of points that bend with bones, and makes them into one mesh. */
+/** Collects points that bend with bones, and makes them into one mesh. */
 export class Pattern {
   private positions: number[] = [];
   private uvs: number[] = [];
@@ -480,19 +480,34 @@ export class Pattern {
     for (let r = 0; r <= along; r++) {
       for (let c = 0; c <= around; c++) {
         const u = c / around, v = r / along, { point, holds } = place(u, v);
-        this.positions.push(point.x, point.y, point.z);
-        this.uvs.push(u, v);
-        // A point can hang from four bones at most.
-        const most = holds.sort((a, b) => b[1] - a[1]).slice(0, 4), total = most.reduce((sum, [, share]) => sum + share, 0);
-        for (let k = 0; k < 4; k++) this.bones.push(most[k]?.[0] ?? 0), this.shares.push((most[k]?.[1] ?? 0) / total);
+        this.add(point, holds, u, v);
         if (r === along || c === around) continue;
         const a = first + r * (around + 1) + c, b = a + around + 1;
-        this.index.push(a, b, a + 1, b, b + 1, a + 1);
+        this.join(a, b, a + 1, b, b + 1, a + 1);
       }
     }
   }
 
+  /** Adds one point, and returns its number. */
+  add(point: THREE.Vector3, holds: Hold[], u: number, v: number): number {
+    this.positions.push(point.x, point.y, point.z);
+    this.uvs.push(u, v);
+    // A point can hang from four bones at most.
+    const most = holds.sort((a, b) => b[1] - a[1]).slice(0, 4), total = most.reduce((sum, [, share]) => sum + share, 0);
+    for (let k = 0; k < 4; k++) this.bones.push(most[k]?.[0] ?? 0), this.shares.push((most[k]?.[1] ?? 0) / total);
+    return this.positions.length / 3 - 1;
+  }
+
+  /** Joins points into triangles, three at a time. */
+  join(...points: number[]): void {
+    this.index.push(...points);
+  }
+
   mesh(material: THREE.Material, bones: THREE.Skeleton): THREE.SkinnedMesh {
+    return hang(this.geometry(), material, bones);
+  }
+
+  geometry(): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
@@ -500,15 +515,20 @@ export class Pattern {
     geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.shares, 4));
     geometry.setIndex(this.index);
     geometry.computeVertexNormals();
-    const mesh = new THREE.SkinnedMesh(geometry, material);
-    // The bones are in the mesh's own space, so it can hang from a part of the body.
-    mesh.bindMode = THREE.DetachedBindMode;
-    mesh.bind(bones, new THREE.Matrix4());
-    mesh.castShadow = mesh.receiveShadow = true;
-    // It is only used to draw things in order, because cloth can go anywhere around the body.
     geometry.computeBoundingSphere();
-    mesh.boundingSphere = geometry.boundingSphere;
-    mesh.frustumCulled = false;
-    return mesh;
+    return geometry;
   }
+}
+
+/** Makes a mesh of a pattern's shape that bends with the points of a sheet. */
+export function hang(geometry: THREE.BufferGeometry, material: THREE.Material, bones: THREE.Skeleton): THREE.SkinnedMesh {
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  // The bones are in the mesh's own space, so it can hang from a part of the body.
+  mesh.bindMode = THREE.DetachedBindMode;
+  mesh.bind(bones, new THREE.Matrix4());
+  mesh.castShadow = mesh.receiveShadow = true;
+  // It is only used to draw things in order, because cloth can go anywhere around the body.
+  mesh.boundingSphere = geometry.boundingSphere;
+  mesh.frustumCulled = false;
+  return mesh;
 }
