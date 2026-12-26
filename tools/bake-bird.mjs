@@ -342,19 +342,19 @@ const breast = (x, z) => {
   for (let i = 0; i < 24; i++) { const y = (low + high) / 2; if (shape(x, y, z) < 0) high = y; else low = y; }
   return V(x, high, z);
 };
-/** High enough to lie on the feathers, which are longer further back. */
-const lift = ({ z }) => lerp(0.0055, 0.0115, smoothstep(z, -0.24, -0.06));
+/** High enough to lie on the feathers, which are longer further back. Its last points sink in among them. */
+const lift = ({ z }) => lerp(0.0045, 0.0095, smoothstep(z, -0.25, -0.1)) - 0.006 * smoothstep(z, -0.055, 0), deep = 0.01;
 for (const s of [1, -1]) {
-  gold.push(gild(over(shape, PANEL.map(([z, x]) => breast(s * x, z)), lift, follow, 44), { width: 0.0076, height: 0.0034 }));
+  gold.push(gild(over(shape, PANEL.map(([z, x]) => breast(s * x, z)), lift, follow, 44), { width: 0.0076, height: 0.0034, deep }));
   for (const [z, long] of [[-0.165, 0.04], [-0.11, 0.032]]) {
     const tip = (t) => breast(s * (panel(z + long * t) + 0.021 * t ** 1.5), z + long * t);
-    gold.push(gild(over(shape, [tip(0), tip(0.5), tip(1)], (p) => lift(p) + 0.0015, follow, 8), { width: 0.009, height: 0.0034, shape: [1, 0.85, 0] }));
+    gold.push(gild(over(shape, [tip(0), tip(0.5), tip(1)], (p) => lift(p) + 0.0015, follow, 8), { width: 0.009, height: 0.0034, deep, shape: [1, 0.85, 0] }));
   }
-  gold.push(gild(over(shape, [breast(s * 0.0365, -0.228), V(s * 0.07, 0.005, -0.215), V(s * 0.085, 0.045, -0.19), V(s * 0.055, 0.09, -0.155), V(0, 0.1, -0.1)], lift, follow, 44), { width: 0.0076, height: 0.0034 }));
+  gold.push(gild(over(shape, [breast(s * 0.0365, -0.228), V(s * 0.07, 0.005, -0.215), V(s * 0.085, 0.045, -0.19), V(s * 0.055, 0.09, -0.155), V(0, 0.1, -0.1)], lift, follow, 44), { width: 0.0076, height: 0.0034, deep }));
 }
 const spine = (x, z) => V(x, 0.1, z);
-gold.push(gild(around(shape, [spine(0, -0.094), spine(0.016, -0.069), spine(0, -0.042), spine(-0.016, -0.069)], lift, follow), { width: 0.0062, height: 0.003, closed: true }));
-gold.push(gild(over(shape, [spine(0, -0.042), spine(0, -0.018), spine(0, 0.008)], lift, follow, 8), { width: 0.0076, height: 0.0034, shape: [0.5, 1, 0] }));
+gold.push(gild(around(shape, [spine(0, -0.094), spine(0.016, -0.069), spine(0, -0.042), spine(-0.016, -0.069)], lift, follow), { width: 0.0062, height: 0.003, deep, closed: true }));
+gold.push(gild(over(shape, [spine(0, -0.042), spine(0, -0.018), spine(0, 0.008)], lift, follow, 8), { width: 0.0076, height: 0.0034, deep, shape: [0.5, 1, 0] }));
 /** The jewel's surroundings bend with the breast: how far they fall away from its plane, across and up. */
 const falls = [(x) => x * x, (x, y) => y, (x, y) => y * y, (x, y) => x * x * y, (x, y) => y ** 3];
 const bent = (() => {
