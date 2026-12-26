@@ -165,7 +165,7 @@ export type GameEvent =
   /** `seed` is one of the bird's going off, not an Ember. */
   | { type: 'blast'; by: number; pos: Vec3; radius: number; burning: boolean; seed: boolean }
   | { type: 'impact'; by: number; pos: Vec3 }
-  /** A charged Bolt has struck something. `body` is whether that was a hunter, and not a wall or a practice orb. */
+  /** A Bolt has struck something, with no charge if it was a quick one. `body` is whether that was a hunter, and not a wall or a practice orb. */
   | { type: 'burst'; by: number; pos: Vec3; charge: number; over: boolean; body: boolean }
   | { type: 'burn'; by: number; pos: Vec3; victim?: number; damage: number }
   | { type: 'hit'; by: number; pos: Vec3; victim?: number; damage: number }
@@ -580,7 +580,7 @@ function stepShots(game: Game): void {
       } else {
         game.events.push({ type: 'impact', by: shot.owner, pos: hit.pos });
       }
-      if (shot.kind === 'bolt' && shot.charge) {
+      if (shot.kind === 'bolt') {
         game.events.push({ type: 'burst', by: shot.owner, pos: hit.pos, charge: shot.charge, over: shot.over, body: !!hit.victim?.player });
       }
       return false;

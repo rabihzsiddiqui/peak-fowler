@@ -40,6 +40,8 @@ export const HERO = {
   blue: 0x2032b4,
   navy: 0x10174f,
   white: 0xdcd9e6,
+  /** The pale cloth of her dress, warmer than her white. */
+  ivory: 0xe4dbd2,
   silver: 0x98a4d2,
   violet: 0x55249f,
   gold: 0xc79a55,
@@ -90,6 +92,8 @@ export const SKIN: Record<HunterId, number> = { kestrel: HERO.skin, tusk: BRUTE.
 
 interface Look {
   map?: THREE.Texture;
+  /** Which way the surface faces, for seams and other detail too fine to build. */
+  facing?: THREE.Texture;
   /** Hard facets instead of smooth shading. */
   flat?: boolean;
   roughness?: number;
@@ -99,8 +103,12 @@ interface Look {
   rim?: number;
   /** For a shape that wraps round its own middle: how much light is left on its inside. */
   inside?: number;
+  /** For cloth whose triangles all face outwards: tells its inside from its outside more cleanly, and keeps sharp folds from going black or glowing. */
+  outward?: boolean;
   /** Uses the colours stored in the shape, dyed with the surface's own. */
   coloured?: boolean;
+  /** Fine threads, for surfaces that have `facing`: how many times the weave repeats over the picture in each direction, and how much it shows. */
+  weave?: { repeat: [number, number]; strength: number };
   /** Fine grain for hide, fur and stone: how strong it is, and how many specks there are to a metre in each direction. */
   grain?: { strength: number; scale: [number, number, number] };
 }
@@ -119,11 +127,16 @@ float blotch(vec3 p) {
 /** The thin edge of light around everything, in the colour of the sky. One for all surfaces, set by the view. */
 export const RIM = { value: new THREE.Color() };
 
+/** Where cloth folds over sharply, its smooth normals can point away from the eye and go black. This turns them back. */
+const TOWARDS = `float away = dot(normal, normalize(vViewPosition));
+      normal = normalize(normal + normalize(vViewPosition) * max(0.0, 0.15 - away));`;
+
 /** The surface everything shares, with an edge of light that lifts shapes off the dark. */
 export function surface(color: number, look: Look = {}): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     color,
     map: look.map ?? null,
+    normalMap: look.facing ?? null,
     flatShading: look.flat ?? false,
     roughness: look.roughness ?? 0.7,
     metalness: look.metalness ?? 0,
@@ -132,14 +145,15 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
     side: look.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     vertexColors: look.coloured ?? false,
   });
-  const rim = (look.rim ?? 0.5).toFixed(2), { grain, inside } = look;
+  const rim = (look.rim ?? 0.5).toFixed(2), { grain, inside, weave } = look;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rimColor = RIM;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimColor;').replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
+      ${look.outward ? TOWARDS : ''}
       float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
-      totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim};`,
+      totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim}${look.outward ? ' * smoothstep(-0.3, 0.0, away)' : ''};`,
     );
     if (inside !== undefined) {
       shader.vertexShader = shader.vertexShader
@@ -148,10 +162,19 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOutward;').replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec3 across = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-        float within = -dot(across * sign(dot(across, vViewPosition)), normalize(vOutward));
+        ${look.outward ? 'float within = gl_FrontFacing ? 0.0 : 1.0;' : `vec3 across = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        float within = -dot(across * sign(dot(across, vViewPosition)), normalize(vOutward));`}
         diffuseColor.rgb *= mix(1.0, ${inside.toFixed(2)}, smoothstep(0.05, 0.4, within));`,
-      );
+      ).replace('totalEmissiveRadiance += rimColor *', `totalEmissiveRadiance += (1.0 - 0.8 * smoothstep(0.05, 0.4, within)) * rimColor *`);
+    }
+    if (weave) {
+      shader.uniforms.weave = { value: (threads ??= keep(drawWeave())) };
+      const count = weave.repeat.map((x) => x.toFixed(1)).join(', ');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D weave;')
+        // Red and green: which way the threads face. Blue: how rough they are.
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nvec3 woven = texture2D(weave, vNormalMapUv * vec2(${count})).xyz;\nroughnessFactor += (woven.z - 0.5) * ${(weave.strength * 0.9).toFixed(2)};`)
+        .replace('#include <normal_fragment_maps>', `vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;\nmapN.xy += (woven.xy * 2.0 - 1.0) * ${weave.strength.toFixed(2)};\nnormal = normalize(tbn * mapN);`);
     }
     if (!grain) return;
     shader.vertexShader = shader.vertexShader
@@ -177,7 +200,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
       );
   };
-  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${grain ? `grain${grain.strength},${grain.scale}` : ''}`;
+  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
   return material;
 }
 
@@ -240,8 +263,38 @@ function lightSprite(map: THREE.Texture, color: number, size: number, strength: 
   return sprite;
 }
 
+let threads: THREE.Texture | undefined;
+/** Threads that cross over and under each other in slanting rows, as in heavy silk. It repeats in both directions. */
+function drawWeave(): THREE.Texture {
+  const size = 128, cells = 16, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext('2d')!, dots = c.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const column = Math.floor((x / size) * cells), row = Math.floor((y / size) * cells), i = (y * size + x) * 4;
+      const u = ((x / size) * cells) % 1, v = ((y / size) * cells) % 1;
+      // Threads that run up lie on top in three cells out of four. Each cell is a small rounded piece of one thread.
+      const upright = (column + row) % 4 !== 0, uneven = 0.85 + 0.3 * ((column * 7 + row * 13) % 5) / 4;
+      const across = Math.cos(u * Math.PI) * (upright ? 1 : 0.35) * uneven, along = Math.cos(v * Math.PI) * (upright ? 0.35 : 1) * uneven;
+      dots.data.set([127.5 - across * 110, 127.5 + along * 110, upright ? 96 : 184, 255], i);
+    }
+  }
+  c.putImageData(dots, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+const lasting = new Set<THREE.Texture>();
+/** Keeps a picture for good, for everyone who uses it. */
+export function keep(texture: THREE.Texture): THREE.Texture {
+  lasting.add(texture);
+  return texture;
+}
+
 /** These are shared between games, so they must outlive any one of them. */
-export const isShared = (texture: THREE.Texture | null | undefined) => texture === halo || texture === flare;
+export const isShared = (texture: THREE.Texture | null | undefined) => texture === halo || texture === flare || lasting.has(texture!);
 
 
 export const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;

@@ -39,8 +39,9 @@ const LINES: Record<Line, { rank: number; gap: number }> = {
   death: { rank: 7, gap: 0 },
 };
 
-/** How wide a mouth opens for the lines that are cries of pain. */
+/** How wide a mouth opens for the cries of pain, and for the calls of a jump: a breath from the ground, and a shout in the air. */
 const CRIES: Partial<Record<Line, number>> = { light: 0.55, heavy: 0.85, death: 1 };
+const CALLS: Partial<Record<Line, number>> = { jump: 0.32, leap: 0.6 };
 /** Seconds between two measurements of how loud a line is, and how far ahead of the sound the mouth moves. */
 const MEASURE = 0.02, AHEAD = 0.035;
 
@@ -103,9 +104,10 @@ export class Voice {
     return this.line === 'strain' && now < this.until;
   }
 
-  /** How wide the mouth goes for the cry of pain that can be heard at the moment, or 0. */
-  crying(now: number): number {
-    return now < this.until ? (CRIES[this.line] ?? 0) : 0;
+  /** How wide the mouth goes for what can be heard at the moment, if that is a cry of pain or the call of a jump. */
+  wide(now: number): { crying: number; calling: number } {
+    const line = now < this.until ? this.line : undefined;
+    return { crying: (line && CRIES[line]) ?? 0, calling: (line && CALLS[line]) ?? 0 };
   }
 
   /** Breaks off what is being said. */

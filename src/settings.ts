@@ -16,6 +16,7 @@ export const CHOICES = {
 export const GRAPHICS = {
   resolution: ['low', 'medium', 'high'],
   shadows: ['off', 'soft', 'sharp'],
+  surfaces: ['simple', 'deep'],
   mist: ['off', 'light', 'full'],
   castle: ['off', 'simple', 'full'],
   reflections: ['off', 'on'],
@@ -24,9 +25,9 @@ export type Graphics = { -readonly [K in keyof typeof GRAPHICS]: (typeof GRAPHIC
 
 /** Ready-made picks for all of them. */
 export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
-  low: { resolution: 'low', shadows: 'off', mist: 'off', castle: 'simple', reflections: 'off' },
-  medium: { resolution: 'medium', shadows: 'soft', mist: 'light', castle: 'simple', reflections: 'on' },
-  high: { resolution: 'high', shadows: 'sharp', mist: 'full', castle: 'full', reflections: 'on' },
+  low: { resolution: 'low', shadows: 'off', surfaces: 'simple', mist: 'off', castle: 'simple', reflections: 'off' },
+  medium: { resolution: 'medium', shadows: 'soft', surfaces: 'simple', mist: 'light', castle: 'simple', reflections: 'on' },
+  high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on' },
 };
 
 export interface Settings {
@@ -77,6 +78,8 @@ export function loadSettings(phone: boolean): Settings {
     for (const key of Object.keys(GRAPHICS) as (keyof Graphics)[]) {
       if ((GRAPHICS[key] as readonly string[]).includes(saved.graphics?.[key])) Object.assign(settings.graphics, { [key]: saved.graphics[key] });
     }
+    // Older saves say nothing about surfaces. Those who had turned the graphics down get the light ones.
+    if (saved.graphics && !saved.graphics.surfaces && settings.graphics.shadows !== 'sharp') settings.graphics.surfaces = 'simple';
   } catch {}
   return settings;
 }

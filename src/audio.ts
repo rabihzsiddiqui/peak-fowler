@@ -1,6 +1,7 @@
 import { BOLT, EMBER } from './sim/arsenal';
 import { chargeable, type Game, type Player } from './sim/game';
 import { jumpTimes } from './render/change';
+import type { Heard } from './render/expression';
 import { lineFor, loudnessOf, openAt, STRAIN, Voice, voiceName, type Line } from './voice';
 
 /** Every sound file by name. Most come from `tools/bake-sounds.mjs`, and the voices from `tools/cut-voice.mjs`. A number at the end marks one of several takes. */
@@ -73,8 +74,8 @@ export class Sound {
   /** What each player is saying, and when they may speak again. */
   private voices = new Map<number, Voice>();
   private words = new Map<number, Playing>();
-  /** How loud each cry of pain is as it goes along. */
-  private cries = new Map<AudioBuffer, number[]>();
+  /** How loud a recording is as it goes along, for those that move a mouth. */
+  private measured = new Map<AudioBuffer, number[]>();
   /** Who has had their chance to strain in this charge, and the shout that finishes what they began. */
   private strained = new Set<number>();
   private finish = new Map<number, AudioBuffer>();
@@ -276,19 +277,17 @@ export class Sound {
     }
   }
 
-  /** Whether a player can be heard straining to charge a spell right now. */
-  straining(player: number): boolean {
-    return !!this.context && !!this.voices.get(player)?.straining(this.context.currentTime);
-  }
-
-  /** How far a player's mouth is open, from 0 to 1, for the cry of pain they can be heard with right now. It follows the voice. */
-  crying(player: number): number {
-    const said = this.words.get(player), now = this.context?.currentTime ?? 0, wide = this.voices.get(player)?.crying(now);
-    if (!said || !wide) return 0;
-    const { buffer, playbackRate } = said.source, cry = buffer!;
-    let loud = this.cries.get(cry);
-    if (!loud) this.cries.set(cry, (loud = loudnessOf(cry.getChannelData(0), cry.sampleRate)));
-    return wide * openAt(loud, (now - said.from) * playbackRate.value);
+  /** What can be heard from a player right now that moves their face. Their mouth follows how loud the voice is. */
+  heard(player: number): Heard {
+    const voice = this.voices.get(player), said = this.words.get(player), now = this.context?.currentTime ?? 0;
+    if (!voice || !said) return {};
+    const { crying, calling } = voice.wide(now), straining = voice.straining(now);
+    if (!crying && !calling) return { straining };
+    const { buffer, playbackRate } = said.source, take = buffer!;
+    let loud = this.measured.get(take);
+    if (!loud) this.measured.set(take, (loud = loudnessOf(take.getChannelData(0), take.sampleRate)));
+    const open = openAt(loud, (now - said.from) * playbackRate.value);
+    return { straining, crying: crying * open, calling: calling * open };
   }
 
   /** Ends the sounds that would otherwise go on while the game stands still. */

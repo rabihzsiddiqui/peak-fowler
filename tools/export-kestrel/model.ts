@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Body } from '../../src/render/body';
 import { Hero } from '../../src/render/hero';
+import { HOLDERS } from '../../src/render/skirt';
 
 /*
  * Kestrel as she stands at rest, in plain meshes on one skeleton. In the game her hair, jewellery and heels hang from bones,
@@ -124,7 +125,7 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
     const material = new THREE.MeshStandardMaterial({
       name, color, roughness, metalness, side, vertexColors, map,
       emissive: emissive.clone().multiplyScalar(emissiveIntensity), emissiveMap: from.emissiveMap ? map : null,
-      normalMap: from.bumpMap ? normals(from.bumpMap.image as HTMLCanvasElement) : null,
+      normalMap: from.bumpMap ? normals(from.bumpMap.image as HTMLCanvasElement) : upright(from.normalMap),
     });
     materials.set(name, material);
     return material;
@@ -170,6 +171,8 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
       if (!values.length) continue;
       shape.setAttribute(key, key === 'skinIndex' ? new THREE.Uint16BufferAttribute(values, 4) : new THREE.Float32BufferAttribute(values, { position: 3, normal: 3, uv: 2, color: 3, skinWeight: 4 }[key as 'uv']));
     }
+    // Some shapes have a place on a picture that is the same for every point, which is of no use to anyone.
+    if (lists.uv.every((x, i) => x === lists.uv[i % 2])) shape.deleteAttribute('uv');
     shape.setIndex(index);
     if (targets.length) {
       shape.morphTargetsRelative = true;
@@ -177,7 +180,7 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
       shape.morphAttributes.normal = targets.map((target) => new THREE.Float32BufferAttribute(target.normal, 3));
     }
     const material = plain(look, from);
-    if (shape.hasAttribute('color')) settleColours(shape, material);
+    if (shape.hasAttribute('color')) settleColours(shape, material, from.color);
     const mesh = new THREE.SkinnedMesh(shape, material);
     mesh.name = name;
     mesh.bind(skeleton, new THREE.Matrix4());
@@ -202,10 +205,8 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
       return { matrix, weights: () => list.map(([bone, share]) => [names[bone]!, share]) };
     };
   };
-  const wear = (part: string, name: string, look: string) => {
-    const geometry = body.geometry(part), mesh = all.find((other) => other.geometry === geometry)!;
-    add(name, look, [{ geometry, skinning: worn(geometry) }], standard(mesh));
-  };
+  const bent = (mesh: THREE.Mesh, name: string, look: string) => add(name, look, [{ geometry: mesh.geometry, skinning: worn(mesh.geometry) }], standard(mesh));
+  const wear = (part: string, name: string, look: string) => bent(all.find(({ geometry }) => geometry === body.geometry(part))!, name, look);
   wear('skin', 'Body', 'M_Skin');
   wear('head', 'Head', 'M_Face');
   wear('eyes', 'Eyes', 'M_Eyes');
@@ -224,12 +225,14 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
   hung('Hair', 'M_Hair', [['head', under('head')]]);
   wear('bodice', 'Bodice', 'M_Bodice');
   wear('piping', 'Bodice_Piping', 'M_Piping');
-  const glows = (mesh: THREE.Mesh) => standard(mesh).emissiveIntensity > 0 && standard(mesh).emissive.getHex() > 0;
-  hung('Chest_Gem', 'M_Chest_Gem', [['spine_03', under('spine_03').filter(glows)]]);
-  hung('Chest_Gem_Setting', 'M_Chest_Gold', [['spine_03', under('spine_03').filter((mesh) => !glows(mesh))]]);
+  // The jewel lies on the bodice and bends with it. It is all that her body wears without being a part of its file.
+  const parts = new Set(['skin', 'head', 'eyes', 'lashes', 'bodice', 'piping', 'shoes', 'straps'].map((part) => body.geometry(part)));
+  const [setting, gem] = all.filter((mesh) => (mesh as THREE.SkinnedMesh).skeleton === mouth.skeleton && mesh !== mouth && !parts.has(mesh.geometry)) as [THREE.Mesh, THREE.Mesh];
+  bent(gem, 'Chest_Gem', 'M_Chest_Gem');
+  bent(setting, 'Chest_Gem_Setting', 'M_Chest_Gold');
   wear('shoes', 'Shoes', 'M_Shoes');
   wear('straps', 'Shoe_Straps', 'M_Shoes');
-  hung('Shoe_Heels', 'M_Shoes', [['foot_l', under('foot_l')], ['foot_r', under('foot_r')]]);
+  ([['Shoe_Heels', 'M_Shoes'], ['Shoe_Heel_Tips', 'M_Shoe_Gold']] as const).forEach(([name, look], i) => hung(name, look, ['foot_l', 'foot_r'].map((foot) => [foot, [under(foot)[i]!]])));
   for (const s of ['l', 'r']) {
     const S = s.toUpperCase(), hand = `hand_${s}`, [gem, rim, ...chains] = under(hand) as [THREE.Mesh, THREE.Mesh, ...THREE.Mesh[]];
     hung(`Bangle_${S}`, 'M_Hand_Gold', [[`lowerarm_${s}`, under(`lowerarm_${s}`)]]);
@@ -249,25 +252,27 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
     };
     add(name, look, [{ geometry, skinning }], standard(mesh));
   };
-  const skirt = outfit.hips.children.filter((child): child is THREE.SkinnedMesh => (child as THREE.SkinnedMesh).isSkinnedMesh);
-  const PANELS = [
-    ['White', ['Front', 'FrontSide_L', 'FrontSide_R', 'BackSide_L', 'BackSide_R']],
-    ['Blue', ['Front', 'FrontSide_L', 'FrontSide_R', 'Side_L', 'Side_R']],
-    ['Blue_Hip', ['L', 'R']],
-    ['Violet_Back', ['L', 'R']],
-  ] as const;
-  skirt.forEach((mesh, i) => {
-    const [color, panels] = PANELS[i]!;
-    pieces(mesh.geometry).forEach((points, k) => cloth(mesh, points, `Skirt_${color}_${panels[k]}`, `M_Skirt_${color}`, skirtWeights));
-  });
+  const [panels, gold] = outfit.hips.children.filter((child): child is THREE.SkinnedMesh => (child as THREE.SkinnedMesh).isSkinnedMesh) as [THREE.SkinnedMesh, THREE.SkinnedMesh];
+  // The top of the skirt is held by her own bones, and the rest by the moving sheet.
+  const held = (at: THREE.Vector3, list: [bone: number, share: number][]): Weights => {
+    const shares = new Map<string, number>(), { spare } = outfit.skirt;
+    for (const [bone, share] of list) for (const [name, part] of bone < spare ? skirtWeights(at) : [[HOLDERS[bone - spare]!, 1] as const]) shares.set(name, (shares.get(name) ?? 0) + share * part);
+    return [...shares];
+  };
+  // In the order of the pattern in skirt.ts, where her right side comes first.
+  const sewn = [...['Back_Blue', 'Back_Tail', 'Side_Violet', 'Side_Blue', 'Front_Ivory', 'Back_Ivory', 'Hip_Shield'].flatMap((name) => [`${name}_R`, `${name}_L`]), 'Front_Blue_R', 'Front_Blue_L', 'Front_Ivory_Middle', 'Front_Blue_Middle'];
+  const cutOut = pieces(panels.geometry);
+  if (cutOut.length !== sewn.length) throw new Error(`The skirt has ${cutOut.length} panels, and there are names for ${sewn.length}`);
+  cutOut.forEach((points, i) => cloth(panels, points, `Skirt_${sewn[i]}`, 'M_Skirt', held));
+  cloth(gold, undefined, 'Skirt_Gold_Trim', 'M_Skirt_Gold', held);
   const { drape, cape } = outfit, chest = drape.mesh.parent!, tails = chest.children.find((child) => child !== drape.mesh && (child as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
-  cloth(drape.mesh as THREE.SkinnedMesh, undefined, 'Cape_Drape', 'M_Cape_Drape', ({ x }, list) => {
+  cloth(drape.mesh as THREE.SkinnedMesh, undefined, 'Cape_Drape', 'M_Cape', ({ x }, list) => {
     // Its spare bones are the chest, and for each arm one that turns with it and one that turns 60% as far.
     let arm = 0;
     for (const [bone, share] of list) if (bone > cape.spare) arm += share * ((bone - cape.spare) % 2 ? 1 : 0.6);
     return [[FLAT.chest, 1 - arm], [`upperarm_${sideOf(x)}`, arm]];
   });
-  pieces(tails.geometry).forEach((points, k) => cloth(tails, points, `Cape_Tail_${k ? 'R' : 'L'}`, 'M_Cape_Tails', () => [[FLAT.chest, 1]]));
+  pieces(tails.geometry).forEach((points, k) => cloth(tails, points, `Cape_Tail_${k ? 'R' : 'L'}`, 'M_Cape', () => [[FLAT.chest, 1]]));
 
   return { model, meshes, bones };
 }
@@ -283,7 +288,7 @@ function turned(normal: THREE.Vector3, matrix: THREE.Matrix4): THREE.Vector3 {
  * Moves the main colour out of the points and into the material. Programs that ignore colours stored in points then still show
  * blue hair and white teeth, and those that use them show exactly what the game does.
  */
-function settleColours(shape: THREE.BufferGeometry, material: THREE.MeshStandardMaterial): void {
+function settleColours(shape: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, dye: THREE.Color): void {
   const colors = shape.getAttribute('color') as THREE.BufferAttribute, most = [0, 1, 2].map((k) => {
     let top = 0;
     for (let i = 0; i < colors.count; i++) top = Math.max(top, colors.getComponent(i, k));
@@ -291,7 +296,7 @@ function settleColours(shape: THREE.BufferGeometry, material: THREE.MeshStandard
   });
   for (let i = 0; i < colors.count; i++) for (let k = 0; k < 3; k++) colors.setComponent(i, k, Math.min(1, colors.getComponent(i, k) / most[k]!));
   // Meshes that share a material have the same colours, as both rows of teeth do.
-  material.color.setRGB(most[0]!, most[1]!, most[2]!);
+  material.color.setRGB(most[0]!, most[1]!, most[2]!).multiply(dye);
 }
 
 /** Turns a picture of heights into one of slopes, which every program understands. */

@@ -2,8 +2,22 @@
 
 Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10.91 were numbered afterwards from the project's history, counting from the first playable version.
 
+## 12
+
+- **12.40** (2026-12-25) Regular Bolt shots land like the charged one, only smaller: a flash, splinters and threads of light on a wall or floor, and a little ring on a hunter
+- **12.31** (2026-12-25) The gold on the bird's breast and back sits in its feathers with no gap beneath it
+- **12.30** (2026-12-25) The gem of Kestrel's bird is set into its breast, with gold trim along its wings, tail and collar in the style of her dress. The bird has the large, dark pupils of a real kestrel. Kestrel's cape is satin with gathered pleats, sewn hems and folds that catch the light
+- **12.20** (2026-12-25) Kestrel's bird has her eyes: the same almond shape and blue iris, the dark winged line, violet lids, a slim brow and eyelashes
+- **12.11** (2026-12-25) Gold and ivory from the layers beneath no longer come through Kestrel's blue skirt as it folds in a leap
+- **12.10** (2026-12-25) The gem and its gold trim are set into the bodice of Kestrel's dress: they follow her chest and move with it. Her skirt lies over her raised leg and hip in a leap without sinking in, and billows without turning over in a long fall
+- **12.00** (2026-12-25) Kestrel's outfit is remade from the concept sheets. Her skirt grows out of the bodice as one garment, in layered blue and ivory panels with raised gold trim, clasps and thorns. The bodice has seams, silver piping and a cut chest gem, and fabric, leather, gold and skin have fine surface detail
+
 ## 11
 
+- **11.98** (2026-12-25) Smaller talons in Kestrel's red mark for a kill
+- **11.97** (2026-12-25) Kestrel's red mark for a kill is four hooked talons, in place of the daggers
+- **11.96** (2026-12-25) Kestrel's mouth opens with her voice as she jumps: a little for the breath from the ground, wider for the shout of a double jump
+- **11.95** (2026-12-25) Joints and cracks in stone and wood have real depth, and corners and tunnels are softly shaded. Banks of drifting fog, far castles and flocks of birds lie beyond the walls. Hunters, towers and trees out of view or behind walls are no longer drawn. Kestrel's kill marker is made of sharp daggers
 - **11.94** (2026-12-25) Kestrel's mouth opens with her cries of pain, wider for a heavy hit, and shuts as her voice dies away
 - **11.93** (2026-12-25) Tusk jumps into his boar: he crouches, springs off with his arms thrown ahead, changes in the air and lands on his front legs. On the way back he hops up onto his feet
 - **11.92** (2026-12-25) Kestrel opens her mouth with her whole jaw, and her teeth are two smooth white bands. Her lips part while her voice strains to charge a spell

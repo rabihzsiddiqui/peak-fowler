@@ -123,9 +123,13 @@ function faceTexture(cloth?: number): THREE.Texture {
 /** How much of the eye its picture covers from side to side. */
 const EYE = 43;
 
-/** Both eyes, side by side, as seen from the front. The picture of each is centred on its iris. */
-function eyeTexture(): THREE.Texture {
-  return painted(1024, 512, (c) => {
+/** The upper lid of her bird form, which opens its eyes wider. It matches tools/bird-eyes.mjs. */
+const BIRD_UPPER: Points = [[18.5, 7.4], [22, 2.5], [26, -1.8], [30, -5], [34.5, -7], [40, -7.8], [46, -7.4], [51, -6.2], [55.5, -4.3]];
+
+/** Both eyes, side by side, as seen from the front. The picture of each is centred on its iris, which can be larger than hers, and so can its pupil. */
+function eyeTexture(upper: Points, large = 1, pupil = 2.2, width = 1024): THREE.Texture {
+  return painted(width, width / 2, (c) => {
+    c.scale(width / 1024, width / 1024);
     c.fillStyle = '#e6dad5';
     c.fillRect(0, 0, 1024, 512);
     for (const side of [-1, 1]) {
@@ -149,6 +153,8 @@ function eyeTexture(): THREE.Texture {
       };
       glow(-side * 18, 7.4, 8, '206 120 108 / 0.95');
       glow(side * 19, -3, 7, '190 108 84 / 0.8');
+      c.save();
+      c.scale(large, large);
       const iris = c.createRadialGradient(0, 2.6, 1, 0, 0, 8.4);
       iris.addColorStop(0, '#a6e0fa');
       iris.addColorStop(0.5, '#62b2e8');
@@ -160,12 +166,13 @@ function eyeTexture(): THREE.Texture {
       for (let i = 0; i < 44; i++) {
         const a = (i / 44) * Math.PI * 2;
         c.beginPath();
-        c.moveTo(Math.cos(a) * 3.2, Math.sin(a) * 3.2);
+        c.moveTo(Math.cos(a) * (pupil + 1), Math.sin(a) * (pupil + 1));
         c.lineTo(Math.cos(a) * (6 + (i % 3) * 0.5), Math.sin(a) * (6 + (i % 3) * 0.5));
         c.stroke();
       }
-      glow(0, 0, 4, '14 34 74 / 0.9');
-      disc(2.2, '#05070f');
+      glow(0, 0, pupil * 1.2 + 1.36, '14 34 74 / 0.9');
+      disc(pupil, '#05070f');
+      c.restore();
       // The upper lid and its lashes shade the eye.
       c.save();
       c.scale(side, 1);
@@ -173,15 +180,28 @@ function eyeTexture(): THREE.Texture {
       c.strokeStyle = 'rgb(16 18 44 / 0.055)';
       for (let i = 0; i < 20; i++) {
         c.lineWidth = 1 + i * 0.5;
-        c.stroke(new Path2D(through(UPPER)));
+        c.stroke(new Path2D(through(upper)));
       }
       c.restore();
+      c.scale(large, large);
       disc(0.85, '#ffffff', 1.6, -1.8);
       disc(0.4, 'rgb(255 255 255 / 0.55)', -2.2, 2.8);
       c.restore();
     }
   });
 }
+
+/** Wet, and with a little light of their own to stay readable in the shade. */
+function eyeLook(map: THREE.Texture): THREE.MeshStandardMaterial {
+  const look = surface(0xffffff, { map, roughness: 0.12, rim: 0 });
+  look.emissive.set(0xffffff);
+  look.emissiveMap = map;
+  look.emissiveIntensity = 0.3;
+  return look;
+}
+
+/** Her eyes in her bird form, with the wide dark pupils of a real kestrel. */
+export const birdEyeLook = () => eyeLook(eyeTexture(BIRD_UPPER, 1.18, 6, 512));
 
 /** Puts on her face, and returns the parts of it that move with her expressions. */
 export function wearFace(body: Body, cloth?: number): { face: THREE.Mesh; lashes: THREE.Mesh } {
@@ -201,11 +221,7 @@ export function wearFace(body: Body, cloth?: number): { face: THREE.Mesh; lashes
     const [cx, cy] = eyes[x < 0 ? 0 : 1]!;
     return [(x < 0 ? 0.75 : 0.25) - (x - cx) / (EYE * UNIT * 2), 0.5 + (y - cy) / (EYE * UNIT)];
   });
-  const look = surface(0xffffff, { map: eyeTexture(), roughness: 0.12, rim: 0 });
-  look.emissive.set(0xffffff);
-  look.emissiveMap = look.map;
-  look.emissiveIntensity = 0.3;
-  body.wear(balls, look);
+  body.wear(balls, eyeLook(eyeTexture(UPPER)));
   const lashes = body.wear(body.geometry('lashes'), surface(0x0c0c1e, { doubleSided: true, rim: 0 }));
   return { face, lashes };
 }

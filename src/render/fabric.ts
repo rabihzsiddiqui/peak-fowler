@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Point } from './needlework';
 
 /*
  * Cloth that hangs from a body. One sheet of a few hundred points moves as cloth does: it has weight, catches the air and
@@ -28,10 +29,16 @@ export interface Cut {
   surface(column: number, row: number, out: THREE.Vector3): void;
   /** The way out of the body at a column, level with the ground. */
   outwards(column: number, out: THREE.Vector3): void;
-  /** How far out the body comes at a height, for the part of the sheet that lies on it. Zero further down. */
+  /** How far out the body comes at a height. Zero below the part that the sheet lies on. */
   body(column: number, height: number): number;
+  /** The parts of the body that the top edge is sewn to, for a body that bends there. Otherwise it stays in place on the anchor. */
+  sewn?(column: number): Hold[];
+  /** How much the threads of the first rows can give where a limb pushes them out, as a multiple of their length. The rest hardly do. */
+  gives?: readonly number[];
   /** How much the air moves it. */
   air: number;
+  /** The most of its weight that a fall can take off it. */
+  lift: number;
 }
 
 /** What moves a sheet in one frame. */
@@ -42,6 +49,8 @@ export interface Flow {
   /** Where the part it hangs from has moved since it was at rest. */
   anchor: THREE.Matrix4;
   limbs: Rod[];
+  /** Where the parts that its top edge is sewn to have moved. */
+  parts?: THREE.Matrix4[];
 }
 
 /** A bone that something hangs from, and how much of it. */
@@ -52,6 +61,8 @@ export interface Piece {
   around: number;
   along: number;
   place(u: number, v: number): readonly [column: number, row: number, lift: number];
+  /** Where that is on its picture, if not at u and v themselves. */
+  picture?(u: number, v: number): Point;
 }
 
 /** How strongly cloth is drawn to the way it hangs at rest, in metres per second squared, much like gravity. */
@@ -76,6 +87,8 @@ const LONGEST = 1.1;
 const TENT = 0.36;
 /** How much of the way the swinging cloth goes to where it was laid, in a sixtieth of a second. */
 const CARRIED = 0.2;
+/** The heights at which the body under a sheet is measured, in metres. */
+const LEVELS = { from: 0.85, step: 0.025, count: 25 };
 
 /** Bones that are written to directly. */
 class Threads extends THREE.Skeleton {
@@ -114,9 +127,10 @@ export class Sheet {
   /** Distances to the point above and to the next column. */
   private long: Float32Array;
   private wide: Float32Array;
-  /** The way out for each column, and how far out the body comes at each point. */
+  /** The way out for each column, and how far out the body comes there at each level. */
   private out: Float32Array;
   private floor: Float32Array;
+  private sewn: Hold[][] | undefined;
   private flutter = 0;
   private before?: { step: number; x: number; y: number; z: number };
 
@@ -134,7 +148,7 @@ export class Sheet {
     this.long = new Float32Array(count);
     this.wide = new Float32Array(count);
     this.out = new Float32Array(columns * 3);
-    this.floor = new Float32Array(count);
+    this.floor = new Float32Array(columns * LEVELS.count);
     const point = new THREE.Vector3();
     for (let c = 0; c < columns; c++) {
       cut.outwards(c, point);
@@ -142,9 +156,10 @@ export class Sheet {
       for (let r = 0; r < rows; r++) {
         cut.surface(c, r, point);
         point.toArray(this.rest, (r * columns + c) * 3);
-        this.floor[r * columns + c] = cut.body(c, point.y);
       }
+      for (let i = 0; i < LEVELS.count; i++) this.floor[c * LEVELS.count + i] = cut.body(c, LEVELS.from + i * LEVELS.step);
     }
+    if (cut.sewn) this.sewn = Array.from({ length: columns }, (_, c) => cut.sewn!(c));
     this.at = this.rest.slice();
     this.was = this.rest.slice();
     this.lain = this.rest.slice();
@@ -212,18 +227,18 @@ export class Sheet {
   /** Makes a mesh of pieces that share a material. */
   sew(pieces: Piece[], material: THREE.Material): THREE.SkinnedMesh {
     const pattern = new Pattern(), point = new THREE.Vector3();
-    for (const { around, along, place } of pieces) {
+    for (const { around, along, place, picture } of pieces) {
       pattern.grid(around, along, (u, v) => {
         const [column, row, lift] = place(u, v);
-        return { point: this.lie(column, row, lift, point), holds: this.hold(column, row) };
+        return { point: this.lie(column, row, lift, point), holds: this.hold(column, row), at: picture?.(u, v) };
       });
     }
     return pattern.mesh(material, this.threads);
   }
 
   /** Moves the cloth on. `under` is a sheet beneath this one, which it stays on top of. */
-  move({ dt, drift, anchor, limbs }: Flow, under?: Sheet): void {
-    const { columns, rows, air } = this.cut, { at, was, rest, long, out } = this;
+  move({ dt, drift, anchor, limbs, parts }: Flow, under?: Sheet): void {
+    const { columns, rows, air, lift } = this.cut, { at, was, rest, long, out } = this;
     // Two frames can come at the same moment, and then it moves on by a thousandth of a second.
     const time = Math.max(dt, 0.001), steps = Math.max(1, Math.round(time * 60)), h = time / steps;
     const a = anchor.elements as unknown as number[];
@@ -234,7 +249,7 @@ export class Sheet {
     // It is left behind a little when they set off, and carries on when they stop.
     const lagX = (drift.x - last.x) * 0.25 * last.step, lagY = (drift.y - last.y) * 0.1 * last.step, lagZ = (drift.z - last.z) * 0.25 * last.step;
     if (lagX || lagY || lagZ) for (let i = columns * 3; i < was.length; i += 3) was[i]! += lagX, was[i + 1]! += lagY, was[i + 2]! += lagZ;
-    const speed = Math.hypot(drift.x, drift.y, drift.z);
+    const speed = Math.hypot(drift.x, drift.y, drift.z), ahead = Math.hypot(drift.x, drift.z);
 
     // For each column, the way out from the body, and from each limb as it lies now.
     const outX = OUT.x, outY = OUT.y, outZ = OUT.z, rods = limbs.length;
@@ -244,7 +259,7 @@ export class Sheet {
       outY[c] = a[1]! * x + a[5]! * y + a[9]! * z;
       outZ[c] = a[2]! * x + a[6]! * y + a[10]! * z;
       // The body is in the way of air that would press the cloth onto it.
-      BREEZE[c] = air * (1 + SHELTER * Math.min(0, -(outX[c]! * drift.x + outZ[c]! * drift.z) / (speed || 1)));
+      BREEZE[c] = air * (1 + SHELTER * Math.min(0, -(outX[c]! * drift.x + outZ[c]! * drift.z) / (ahead || 1)));
       for (let k = 0; k < rods; k++) {
         const { from, to } = limbs[k]!, n = (c * rods + k) * 3;
         const lx = to.x - from.x, ly = to.y - from.y, lz = to.z - from.z, squared = lx * lx + ly * ly + lz * lz;
@@ -270,9 +285,11 @@ export class Sheet {
     for (let c = 0; c < columns; c++) {
       const i = c * 3, x = rest[i]!, y = rest[i + 1]!, z = rest[i + 2]!;
       was[i] = at[i]!, was[i + 1] = at[i + 1]!, was[i + 2] = at[i + 2]!;
-      at[i] = a[0]! * x + a[4]! * y + a[8]! * z + a[12]!;
-      at[i + 1] = a[1]! * x + a[5]! * y + a[9]! * z + a[13]!;
-      at[i + 2] = a[2]! * x + a[6]! * y + a[10]! * z + a[14]!;
+      at[i] = at[i + 1] = at[i + 2] = 0;
+      for (const [part, share] of parts && this.sewn ? this.sewn[c]! : ANCHORED) {
+        const m = parts && this.sewn ? parts[part]!.elements : a;
+        for (let e = 0; e < 3; e++) at[i + e]! += (m[e]! * x + m[4 + e]! * y + m[8 + e]! * z + m[12 + e]!) * share;
+      }
     }
 
     let ran = last.step;
@@ -298,7 +315,7 @@ export class Sheet {
           const wave = Math.sin(this.flutter - r * 0.5 + c * 0.7) * wild, aside = Math.sin(this.flutter * 0.63 + c * 1.9 - r * 0.4) * wild * 0.6;
           const fx = (goalX - x) * pull - drift.x * breeze + outX[c]! * wave - outZ[c]! * aside + ((at[up]! - was[up]!) / h) * calm;
           // Falling lifts it, but never over their head.
-          const fy = (goalY - y) * pull + Math.min(WEIGHT * 0.7, -drift.y * air) + ((at[up + 1]! - was[up + 1]!) / h) * calm;
+          const fy = (goalY - y) * pull + Math.min(WEIGHT * lift, -drift.y * air) * (breeze / air) + ((at[up + 1]! - was[up + 1]!) / h) * calm;
           const fz = (goalZ - z) * pull - drift.z * breeze + outZ[c]! * wave + outX[c]! * aside + ((at[up + 2]! - was[up + 2]!) / h) * calm;
           at[n] = x + ((x - was[n]!) / ran + fx * h) * slow * h;
           at[n + 1] = y + ((y - was[n + 1]!) / ran + fy * h) * slow * h;
@@ -322,12 +339,12 @@ export class Sheet {
    * a quick leg can't shake it up, and whatever is laid over a limb falls from there once the limb has gone.
    */
   private drape(dt: number, a: number[], rods: number, under?: Sheet): void {
-    const { columns, rows, closed } = this.cut, { at, was, lain, rest, long, wide, floor } = this;
+    const { columns, rows, closed, gives } = this.cut, { at, was, lain, long, wide, floor } = this;
     const outX = OUT.x, outY = OUT.y, outZ = OUT.z, across = closed ? columns : columns - 1;
     const offered = under ? under.offer() : 0;
     lain.set(at.subarray(0, columns * 3));
     for (let r = 1; r < rows; r++) {
-      const row = r * columns;
+      const row = r * columns, longest = gives?.[r - 1] ?? LONGEST, slides = gives && r === 1 ? SLIDE * 0.75 : SLIDE;
       for (let c = 0; c < columns; c++) {
         const i = row + c, n = i * 3, up = n - columns * 3;
         let x = at[n]! - at[up]!, y = at[n + 1]! - at[up + 1]!, z = at[n + 2]! - at[up + 2]!;
@@ -348,13 +365,17 @@ export class Sheet {
           lain[m]! -= dx * half, lain[m + 1]! -= dy * half, lain[m + 2]! -= dz * half;
         }
         for (let c = 0; c < columns; c++) {
-          const i = row + c, n = i * 3, up = n - columns * 3, upX = lain[up]!, upY = lain[up + 1]!, upZ = lain[up + 2]!, body = floor[i]!;
+          const i = row + c, n = i * 3, up = n - columns * 3, upX = lain[up]!, upY = lain[up + 1]!, upZ = lain[up + 2]!;
           let dx = lain[n]! - upX, dy = lain[n + 1]! - upY, dz = lain[n + 2]! - upZ;
           const fit = long[i]! / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1);
           let x = (lain[n] = upX + dx * fit), y = (lain[n + 1] = upY + dy * fit), z = (lain[n + 2] = upZ + dz * fit);
-          if (body) {
-            const height = rest[n + 1]!, mx = a[4]! * height + a[12]!, my = a[5]! * height + a[13]!, mz = a[6]! * height + a[14]!;
-            const short = body - ((x - mx) * outX[c]! + (y - my) * outY[c]! + (z - mz) * outZ[c]!);
+          // Her body is as wide as it is at the height where the cloth is now, which can be above where it hangs from.
+          const height = a[4]! * (x - a[12]!) + a[5]! * (y - a[13]!) + a[6]! * (z - a[14]!), level = (height - LEVELS.from) / LEVELS.step, l0 = Math.floor(level);
+          if (level >= 0 && l0 < LEVELS.count - 1) {
+            const low = floor[c * LEVELS.count + l0]!, body = low && low + (floor[c * LEVELS.count + l0 + 1]! - low) * (level - l0);
+            const flipped = a[4]! * (x - upX) + a[5]! * (y - upY) + a[6]! * (z - upZ) > 0 ? MARGIN : 0;
+            const mx = a[4]! * height + a[12]!, my = a[5]! * height + a[13]!, mz = a[6]! * height + a[14]!;
+            const short = body && body + flipped - ((x - mx) * outX[c]! + (y - my) * outY[c]! + (z - mz) * outZ[c]!);
             if (short > 0) x += outX[c]! * short, y += outY[c]! * short, z += outZ[c]! * short;
           }
           for (let k = 0; k < rods; k++) {
@@ -366,7 +387,9 @@ export class Sheet {
             const end = t < 0.15 ? 1 - t / 0.15 : t > 0.85 ? (t - 0.85) / 0.15 : 0;
             t = t < 0 ? 0 : t > 1 ? 1 : t;
             if (end) {
-              const e = Math.min(1, end);
+              // Where the limb itself points outwards, that would be into it at its near end.
+              const into = t > 0.5 ? 0 : Math.max(0, outX[c]! * LIMB[l + 3]! + outY[c]! * LIMB[l + 4]! + outZ[c]! * LIMB[l + 5]!) * Math.sqrt(LIMB[l + 6]!);
+              const e = Math.min(1, end) * (1 - into);
               wx += (outX[c]! - wx) * e, wy += (outY[c]! - wy) * e, wz += (outZ[c]! - wz) * e;
               const size = 1 / (Math.sqrt(wx * wx + wy * wy + wz * wz) || 1);
               wx *= size, wy *= size, wz *= size;
@@ -374,11 +397,11 @@ export class Sheet {
             dx -= LIMB[l + 3]! * t, dy -= LIMB[l + 4]! * t, dz -= LIMB[l + 5]! * t;
             const size = LIMB[l + 7]! + LIMB[l + 8]! * t, clear = dx * wx + dy * wy + dz * wz, room = size * size - (dx * dx + dy * dy + dz * dz - clear * clear);
             if (room <= 0) continue;
-            // However far a quick leg has gone through it, the cloth comes out on the outside.
-            const push = Math.min(0.3, Math.sqrt(room) - clear);
+            // However far a quick leg has gone through it, the cloth comes out on the outside. What lies past the leg's end only has to stay clear of it.
+            const push = Math.min(0.3, Math.sqrt(room) - (clear < 0 ? clear * smoothstep(room / (size * size), 0.35, 0.75) : clear));
             if (push <= 0) continue;
             // It also slides outwards along the limb, so that a thread lies down on it instead of bunching up.
-            const slide = push * SLIDE, straight = push - slide * (outX[c]! * wx + outY[c]! * wy + outZ[c]! * wz);
+            const slide = push * slides, straight = push - slide * (outX[c]! * wx + outY[c]! * wy + outZ[c]! * wz);
             x += wx * straight + outX[c]! * slide, y += wy * straight + outY[c]! * slide, z += wz * straight + outZ[c]! * slide;
           }
           if (under && r > 2) {
@@ -403,7 +426,7 @@ export class Sheet {
             if (more > 0) x += (tx / drawn) * more, y += (ty / drawn) * more, z += (tz / drawn) * more;
           }
           x += lain[n]!, y += lain[n + 1]!, z += lain[n + 2]!;
-          const up = n - columns * 3, dx = x - lain[up]!, dy = y - lain[up + 1]!, dz = z - lain[up + 2]!, now = Math.sqrt(dx * dx + dy * dy + dz * dz), most = long[row + c]! * LONGEST;
+          const up = n - columns * 3, dx = x - lain[up]!, dy = y - lain[up + 1]!, dz = z - lain[up + 2]!, now = Math.sqrt(dx * dx + dy * dy + dz * dz), most = long[row + c]! * longest;
           const fit = now > most ? most / now : 1;
           lain[n] = lain[up]! + dx * fit, lain[n + 1] = lain[up + 1]! + dy * fit, lain[n + 2] = lain[up + 2]! + dz * fit;
         }
@@ -443,12 +466,13 @@ export class Sheet {
     for (let i = 0; i < widths.length; i++) {
       const n = i * 3, f = i * 9, k = i * 16;
       let wide = 1;
-      if (i < columns) N.set(frames.subarray(f, f + 9));
+      if (i < columns && !this.sewn) N.set(frames.subarray(f, f + 9));
       else wide = Math.min(1.25, Math.max(0.4, this.frame(seen, i, N, 0) / widths[i]!));
-      // Each way at rest is turned to where it points now. Across, it also closes up with the columns.
-      const x = rest[n]!, y = rest[n + 1]!, z = rest[n + 2]!, top = (i % columns) * 3;
+      // Each way at rest is turned to where it points now. Across, it also closes up with the columns. In a sharp fold the
+      // layers lie closer together too, or the outer ones would come through on the inside.
+      const thick = Math.min(1, wide * wide), x = rest[n]!, y = rest[n + 1]!, z = rest[n + 2]!, top = (i % columns) * 3;
       for (let e = 0; e < 3; e++) {
-        const ax = N[e]! * wide, dx = N[3 + e]!, nx = N[6 + e]!;
+        const ax = N[e]! * wide, dx = N[3 + e]!, nx = N[6 + e]! * thick;
         const p = ax * frames[f]! + dx * frames[f + 3]! + nx * frames[f + 6]!, q = ax * frames[f + 1]! + dx * frames[f + 4]! + nx * frames[f + 7]!, s = ax * frames[f + 2]! + dx * frames[f + 5]! + nx * frames[f + 8]!;
         if (i < firm) bones[again + k + e] = p, bones[again + k + 4 + e] = q, bones[again + k + 8 + e] = s, bones[again + k + 12 + e] = seen[n + e]! - p * x - q * y - s * z;
         bones[k + e] = p * left, bones[k + 4 + e] = q * left, bones[k + 8 + e] = s * left;
@@ -461,12 +485,13 @@ export class Sheet {
 
 /** How far apart one sheet stays from another it lies on, which is more than what is sewn onto it. */
 const LAYERS = 0.06;
+const ANCHORED: Hold[] = [[0, 1]];
 const PUSH = new Float32Array(32 * 3), BEHIND = new Float32Array(32 * 16 * 3);
 const ACROSS = new THREE.Vector3(), DOWN = new THREE.Vector3(), BACK = new THREE.Matrix4(), NOW = new Float32Array(9);
 const OUT = { x: new Float32Array(32), y: new Float32Array(32), z: new Float32Array(32) };
 const BREEZE = new Float32Array(32), AWAY = new Float32Array(32 * 8 * 3), LIMB = new Float32Array(8 * 9);
 
-/** Collects grids of points that bend with bones, and makes them into one mesh. */
+/** Collects points that bend with bones, and makes them into one mesh. */
 export class Pattern {
   private positions: number[] = [];
   private uvs: number[] = [];
@@ -475,24 +500,39 @@ export class Pattern {
   private shares: number[] = [];
 
   /** The front faces outwards when u runs left to right seen from outside. */
-  grid(around: number, along: number, place: (u: number, v: number) => { point: THREE.Vector3; holds: Hold[] }): void {
+  grid(around: number, along: number, place: (u: number, v: number) => { point: THREE.Vector3; holds: Hold[]; at?: Point }): void {
     const first = this.positions.length / 3;
     for (let r = 0; r <= along; r++) {
       for (let c = 0; c <= around; c++) {
-        const u = c / around, v = r / along, { point, holds } = place(u, v);
-        this.positions.push(point.x, point.y, point.z);
-        this.uvs.push(u, v);
-        // A point can hang from four bones at most.
-        const most = holds.sort((a, b) => b[1] - a[1]).slice(0, 4), total = most.reduce((sum, [, share]) => sum + share, 0);
-        for (let k = 0; k < 4; k++) this.bones.push(most[k]?.[0] ?? 0), this.shares.push((most[k]?.[1] ?? 0) / total);
+        const u = c / around, v = r / along, { point, holds, at = [u, v] } = place(u, v);
+        this.add(point, holds, ...at);
         if (r === along || c === around) continue;
         const a = first + r * (around + 1) + c, b = a + around + 1;
-        this.index.push(a, b, a + 1, b, b + 1, a + 1);
+        this.join(a, b, a + 1, b, b + 1, a + 1);
       }
     }
   }
 
+  /** Adds one point, and returns its number. */
+  add(point: THREE.Vector3, holds: Hold[], u: number, v: number): number {
+    this.positions.push(point.x, point.y, point.z);
+    this.uvs.push(u, v);
+    // A point can hang from four bones at most.
+    const most = holds.sort((a, b) => b[1] - a[1]).slice(0, 4), total = most.reduce((sum, [, share]) => sum + share, 0);
+    for (let k = 0; k < 4; k++) this.bones.push(most[k]?.[0] ?? 0), this.shares.push((most[k]?.[1] ?? 0) / total);
+    return this.positions.length / 3 - 1;
+  }
+
+  /** Joins points into triangles, three at a time. */
+  join(...points: number[]): void {
+    this.index.push(...points);
+  }
+
   mesh(material: THREE.Material, bones: THREE.Skeleton): THREE.SkinnedMesh {
+    return hang(this.geometry(), material, bones);
+  }
+
+  geometry(): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
@@ -500,15 +540,20 @@ export class Pattern {
     geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.shares, 4));
     geometry.setIndex(this.index);
     geometry.computeVertexNormals();
-    const mesh = new THREE.SkinnedMesh(geometry, material);
-    // The bones are in the mesh's own space, so it can hang from a part of the body.
-    mesh.bindMode = THREE.DetachedBindMode;
-    mesh.bind(bones, new THREE.Matrix4());
-    mesh.castShadow = mesh.receiveShadow = true;
-    // It is only used to draw things in order, because cloth can go anywhere around the body.
     geometry.computeBoundingSphere();
-    mesh.boundingSphere = geometry.boundingSphere;
-    mesh.frustumCulled = false;
-    return mesh;
+    return geometry;
   }
+}
+
+/** Makes a mesh of a pattern's shape that bends with the points of a sheet. */
+export function hang(geometry: THREE.BufferGeometry, material: THREE.Material, bones: THREE.Skeleton): THREE.SkinnedMesh {
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  // The bones are in the mesh's own space, so it can hang from a part of the body.
+  mesh.bindMode = THREE.DetachedBindMode;
+  mesh.bind(bones, new THREE.Matrix4());
+  mesh.castShadow = mesh.receiveShadow = true;
+  // It is only used to draw things in order, because cloth can go anywhere around the body.
+  mesh.boundingSphere = geometry.boundingSphere;
+  mesh.frustumCulled = false;
+  return mesh;
 }

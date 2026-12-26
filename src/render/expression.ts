@@ -65,13 +65,16 @@ const SMIRK = 0.55, WINCE = [0.16, 0.4] as const;
 const SHOUT = { short: 0.3, long: 0.68, from: 0.5, least: 0.5, most: 0.85 };
 /** How far the mouth opens, and how quickly, while they can be heard straining to charge a spell. */
 const STRAIN = { wide: 0.3, pace: 16 };
+/** How quickly the mouth follows the call of a jump, which is over in a moment. */
+const CALL = 45;
 /** Seconds between blinks, how often one is followed by another at once, and how long the eyes take to shut and to open. */
 const BLINK = { least: 2, most: 5.5, twice: 0.15, shut: 0.06, open: 0.11 };
 
-/** What can be heard from them right now: their voice straining to charge a spell, and how far a cry of pain opens the mouth, from 0 to 1. */
+/** What can be heard from them right now: their voice straining to charge a spell, and how far a cry of pain or the call of a jump opens the mouth, from 0 to 1. */
 export interface Heard {
   straining?: boolean;
   crying?: number;
+  calling?: number;
 }
 
 /** What decides how they look. */
@@ -115,7 +118,7 @@ export class Expression {
     this.wide = strongest ? 1 : lerp(SHOUT.least, SHOUT.most, smoothstep(charge, SHOUT.from, 1));
   }
 
-  update({ charge, over, health, grounded, vel }: Mood, dt: number, { straining = false, crying = 0 }: Heard = {}): void {
+  update({ charge, over, health, grounded, vel }: Mood, dt: number, { straining = false, crying = 0, calling = 0 }: Heard = {}): void {
     const lost = (this.health ?? health) - health;
     this.health = health;
     if (lost > 0) {
@@ -134,6 +137,7 @@ export class Expression {
     go('smirk', this.smirking > 0 ? 1 : 0);
     // The mouth closes a little as the breath runs out.
     if (this.shouting > 0 && health > 0) go('shout', this.wide * lerp(0.7, 1, this.shouting / this.breath));
+    else if (calling > 0 && health > 0) go('shout', calling, CALL);
     else if (straining && health > 0) go('shout', STRAIN.wide, STRAIN.pace);
     else go('shout', 0);
     this.wincing -= dt;

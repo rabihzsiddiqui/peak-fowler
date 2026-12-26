@@ -51,7 +51,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/music.ts` loops the menu and match music. The files in `src/assets/music` end with their own opening mixed under the last notes, so the repeat is seamless.
 - `src/glyphs.ts` holds the icons, and `src/style.css` the look of everything outside the 3D scene.
 - `src/render` draws the game with Three.js.
-    - `hero.ts` and `tusk.ts` build the two hunters. `fighter.ts` moves them both: the fighting stance, running in every direction and a casting move for each spell, with a `STYLE` for each hunter. Bodies and bones load in `body.ts` and arms are posed in `limbs.ts`, with her face in `face.ts`, hair in `hair.ts` and clothes in `outfit.ts`. `expression.ts` decides what their faces show, from the looks in `kestrelLooks.ts` and `tuskLooks.ts`, and `mouth.ts` cuts the sculpted heads open between the lips and puts teeth and a tongue behind them.
+    - `hero.ts` and `tusk.ts` build the two hunters. `fighter.ts` moves them both: the fighting stance, running in every direction and a casting move for each spell, with a `STYLE` for each hunter. Bodies and bones load in `body.ts` and arms are posed in `limbs.ts`, with her face in `face.ts`, hair in `hair.ts`, skin in `skin.ts` and clothes in `outfit.ts`. Her skirt is in `skirt.ts`: `needlework.ts` cuts and trims its panels, and `fabric.ts` moves the cloth. Her cape is cut and painted in `cape.ts`. `expression.ts` decides what their faces show, from the looks in `kestrelLooks.ts` and `tuskLooks.ts`, and `mouth.ts` cuts the sculpted heads open between the lips and puts teeth and a tongue behind them.
     - `bird.ts` has her bird form, which always flies, tilting away from walls that come close, and only runs with its wings tucked in inside tunnels, and `palette.ts` the colours they share. Hawk, her alternate look, has every blue turned to russet.
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. `boarMoves.ts` is how that boar gallops, turns, jumps, charges and stands about. Ivory, his alternate look, has a pale hide and green straps.
     - `change.ts` has the move between hunter and animal, and `tuskChange.ts` how Tusk jumps into his boar and out of it. They go the way the player is moving, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
@@ -77,7 +77,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `tools/cut-voice.mjs` cuts Kestrel's voice out of longer recordings, which are not in the repository, and evens out how loud the takes are. It also turns them into Tusk's voice, which needs an ffmpeg with `rubberband`.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`. The top of the file says where to get its source files.
 - `tools/export-kestrel` saves her as `kestrel_export.glb`, with her bones, face shapes and moves, for Blender or Unreal. Run `npm run dev`, open `/tools/export-kestrel/` at the address it prints and press the button. It is not part of the game.
-- `tools/bake-bird.mjs` builds her bird, feather by feather. It needs no source files.
+- `tools/bake-bird.mjs` builds her bird, feather by feather. `bird-eyes.mjs` gives it her eyes and `gilding.mjs` its gold trim. They need no source files.
 - `tools/bake-tusk.mjs` builds Tusk from the same source files. `clay.mjs` is the sculpting kit, `sculpt-boar.mjs` the boar, `tusk-parts.mjs` their fur, horn and metal, and `mesh.mjs` what all the body tools share.
 
 ## Credits

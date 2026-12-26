@@ -30,6 +30,13 @@ describe('voices volume', () => {
 describe('graphics settings', () => {
   afterEach(() => void vi.unstubAllGlobals());
 
+  it('keeps the surfaces light for saves from before they could be chosen, if the graphics were turned down', () => {
+    stored({ graphics: { shadows: 'off' } });
+    expect(loadSettings(false).graphics.surfaces).toBe('simple');
+    stored({ graphics: { shadows: 'sharp' } });
+    expect(loadSettings(false).graphics.surfaces).toBe('deep');
+  });
+
   it('starts lighter on a phone', () => {
     stored({});
     expect(loadSettings(false).graphics).toEqual(PRESETS.high);
