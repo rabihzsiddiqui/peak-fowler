@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 12
 
+- **12.70** (2026-12-27) Ground fog has a higher setting, Interactive: it lies lower and thicker, swirls, parts around everyone who runs through it, and is blown aside by jumps, spells and blasts before it slowly closes again
 - **12.60** (2026-12-26) Charging Bolt looks like gathering a spell from outside: threads of light stream in and wind up into a ball that lights up its caster. Kestrel sweeps it together between both hands with the wind in her cape, and Tusk scoops it up from the ground and winds it up by his hip
 - **12.51** (2026-12-26) The camera button for the third person views is smaller, sits next to the main buttons, and becomes a small stick while held, which turns the camera
 - **12.50** (2026-12-26) Touch controls can be moved and resized, all together or one by one, with a layout each for a phone held sideways and upright. A debug setting brings the third person views to touchscreens, with a button to switch, turn and zoom them

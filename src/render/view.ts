@@ -32,6 +32,7 @@ import { LAYERS, reveal, Sight } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { Splashes } from './splash';
+import { Stirring } from './stirring';
 import { Tusk } from './tusk';
 import { WARD_LIGHT, wardOf } from './ward';
 
@@ -86,7 +87,7 @@ const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
 /** The share of the screen's own resolution that each setting starts from. */
 const SHARPNESS: Record<Graphics['resolution'], number> = { low: 0.6, medium: 0.8, high: 1 };
-const MIST: Record<Graphics['mist'], number> = { off: 0, light: 0.13, full: 0.26 };
+const MIST: Record<Graphics['mist'], number> = { off: 0, light: 0.13, full: 0.26, interactive: 0.8 };
 
 interface Avatar {
   hunter: Figure;
@@ -132,6 +133,7 @@ export class View {
   private skyGlow: THREE.HemisphereLight[] = [];
   private fill = new THREE.DirectionalLight();
   private air = new NightAir();
+  private stirring = new Stirring();
   private theme: Theme = 'castle';
   private reflections = new Map<Theme, THREE.Texture>();
   private scenery!: Scenery;
@@ -211,6 +213,7 @@ export class View {
     this.sinceScale = 0;
     this.applyLight();
     this.scenery.adjust(graphics);
+    this.stirring.adjust(graphics);
     this.resize();
   }
 
@@ -256,6 +259,8 @@ export class View {
     this.scenery = buildScenery(game.room);
     this.scenery.adjust(this.graphics);
     this.world.add(this.scenery.group);
+    this.stirring.enter(game.room);
+    this.stirring.adjust(this.graphics);
     this.sight = new Sight(game.room, SKIES[this.theme].from.clone().normalize());
     // Anything outside the shadows' reach would be lit through the walls.
     const { max } = game.room.solids.find((s) => s.style === 'floor')!;
@@ -430,6 +435,7 @@ export class View {
 
   /** Shows what happened in a tick. */
   handle(game: Game): void {
+    this.stirring.handle(game);
     /** Where quick Bolts landed. One that strikes you is too close to your eyes for that much light, and only leaves a puff. */
     const quick = new Set(game.events.flatMap((e) => (e.type === 'burst' && !e.charge && (this.outside || new THREE.Vector3().copy(e.pos).distanceTo(this.camera.position) > 1) ? [e.pos] : [])));
     for (const e of game.events) {
@@ -611,6 +617,7 @@ export class View {
     this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
+    this.stirring.update(game, at, step);
     for (const ray of this.rays) ray.update(step);
     for (const puff of this.puffs) {
       puff.age += step;

@@ -54,3 +54,13 @@ describe('graphics settings', () => {
     expect(PRESETS.high.shadows).toBe('sharp');
   });
 });
+
+describe('interactive ground fog', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('is only on for players who chose it', () => {
+    expect(Object.values(PRESETS).map((preset) => preset.mist)).not.toContain('interactive');
+    stored({ graphics: { mist: 'interactive' } });
+    expect(loadSettings(false).graphics.mist).toBe('interactive');
+  });
+});

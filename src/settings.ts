@@ -18,7 +18,8 @@ export const GRAPHICS = {
   resolution: ['low', 'medium', 'high'],
   shadows: ['off', 'soft', 'sharp'],
   surfaces: ['simple', 'deep'],
-  mist: ['off', 'light', 'full'],
+  /** `interactive` is mist that hunters and spells stir. No preset picks it, because it asks the most. */
+  mist: ['off', 'light', 'full', 'interactive'],
   castle: ['off', 'simple', 'full'],
   reflections: ['off', 'on'],
 } as const;

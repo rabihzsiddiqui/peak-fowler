@@ -1558,6 +1558,15 @@ p {
   border-left: 0;
 }
 
+/* With four choices, each is as wide as its name needs. */
+.row:has(:nth-child(4)) {
+  grid-auto-columns: auto;
+}
+
+.row:has(:nth-child(4)) button {
+  padding-inline: 4px;
+}
+
 #hunter button {
   display: grid;
   grid-template-columns: 46px 1fr;

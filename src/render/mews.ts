@@ -27,7 +27,7 @@ export function mewsOrnaments(top: number) {
   return {
     group,
     /** The beams are light caught in the mist, so they go with it. */
-    adjust: ({ mist }: Graphics) => beams.strengthen({ off: 0, light: 0.65, full: 1 }[mist]),
+    adjust: ({ mist }: Graphics) => beams.strengthen({ off: 0, light: 0.65, full: 1, interactive: 1 }[mist]),
     update(time: number, eye: THREE.Vector3) {
       beams.update(time, eye);
       fires.update(time);

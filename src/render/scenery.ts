@@ -185,7 +185,7 @@ function castleFires(floor: Solid, top: number): Fire[] {
   );
 }
 
-/** Slow banks of mist lying on the ground. */
+/** Slow banks of mist lying on the ground. Mist that can be stirred goes without them, because they would lie still in it. */
 function lowMist(floor: Solid, colours: [number, number]) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
