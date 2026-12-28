@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 13
 
+- **13.20** (2026-12-28) Ember hurts its own caster only a little, the same for both hunters and slightly more from Tusk's charged one
 - **13.10** (2026-12-28) Ember hurts whoever casts it half as much as before, a quarter of what it does to opponents, and Tusk's charged Ember no longer sets him on fire
 - **13.00** (2026-12-28) Rocket jumps with Ember: its blast throws whoever cast it, high enough to reach a balcony when aimed at the feet in mid-jump, and steering keeps the speed. Tusk's charged Ember throws him higher and further, for more of his health
 

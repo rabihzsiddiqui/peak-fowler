@@ -31,10 +31,10 @@ export const OVERCHARGE = { time: 0.4, damage: 72, size: 0.6 };
 export const PULL = { cone: 0.08, turn: 0.4, giveUp: 0.35 };
 export const EMBER = {
   speed: 24, lift: 3, gravity: 16, life: 4, radius: 2.8, size: 0.12,
-  selfDamage: 0.25, // share of the damage that the caster takes from their own blast
+  selfDamage: 6, // what the caster takes from their own blast, whoever they are
   launch: 11, // how fast their own blast throws the caster, in metres a second, for a blast jump
   // Only Tusk, whose own spell it is, can charge it.
-  chargeTime: 1, chargedDamage: 46, chargedRadius: 3.8, chargedSize: 0.34, chargedLaunch: 15,
+  chargeTime: 1, chargedDamage: 46, chargedRadius: 3.8, chargedSize: 0.34, chargedLaunch: 15, chargedSelfDamage: 9,
 };
 /** Set off by a charged Ember. A partial charge burns for a shorter time. */
 export const BURN = { time: 3, interval: 0.5, damage: 2 };

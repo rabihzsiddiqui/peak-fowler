@@ -381,9 +381,10 @@ describe('spells', () => {
     }
     expect(charged.top).toBeGreaterThan(tusk.top + 2);
     expect(tusk.health).toBeLessThan(MAX_HEALTH);
-    // At most the caster's share of the blast, with no burn after it.
+    expect(kestrel.health).toBeCloseTo(tusk.health);
+    // Slightly more, with no burn after it.
     expect(charged.health).toBeLessThan(tusk.health);
-    expect(charged.health).toBeGreaterThanOrEqual(MAX_HEALTH - EMBER.chargedDamage * OWN_SPELL_BONUS * EMBER.selfDamage);
+    expect(charged.health).toBeGreaterThanOrEqual(MAX_HEALTH - EMBER.chargedSelfDamage);
   });
 
   it('keeps the speed of a blast jump while steering along, and still lets them turn back', () => {
