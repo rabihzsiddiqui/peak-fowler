@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Player } from '../sim/game';
 import type { Vec3 } from '../sim/vec';
 
 // Spells light up what is around them: walls, floors, hunters and your own hand. Three.js needs new shaders whenever the
@@ -30,11 +31,27 @@ const FLYING = {
 const LANDED = { quick: { strength: 17, reach: 7 }, full: { strength: 42, reach: 11 }, gold: { strength: 80, reach: 15 }, body: 0.5 };
 /** One of the bird's seeds as it lies waiting, from the start to the moment it bursts, and the burst for each metre that it hurts. */
 const SEED = { fresh: { strength: 5, reach: 4 }, ripe: { strength: 15, reach: 6 }, burst: { strength: 27, reach: 5.2, seconds: 0.6 } };
+/** The light of a charge in the hand, from its first glimmer to a full one, on the way to gold, and once it is gold. It stays about as bright as the spell is in flight. */
+const HELD = {
+  bolt: { start: { strength: 3, reach: 3.5 }, full: { strength: 21, reach: 8.5 }, brimming: { strength: 25, reach: 9 }, gold: { strength: 37, reach: 11 } },
+  ember: { start: { strength: 4, reach: 4 }, full: { strength: 23, reach: 8.5 }, peak: { strength: 30, reach: 10 } },
+};
+/** Below this much charge there is no light yet, so that quick shots don't make the hand flicker. */
+const GLIMMER = 0.08;
 /** Ray lights up everything along its beam, most of all where it strikes. */
 export const RAY_LIGHT: { beam: Flash; mark: Flash } = { beam: { strength: 26, reach: 8, seconds: 0.32 }, mark: { strength: 42, reach: 10, seconds: 0.4 } };
 
 export const flightLight = ({ kind, charge, over, burn }: { kind: 'bolt' | 'ember'; charge: number; over: boolean; burn: number }): Shine =>
   kind === 'ember' ? mix(FLYING.ember, FLYING.charged, burn ? charge : 0) : over ? FLYING.gold : mix(FLYING.quick, FLYING.full, charge);
+
+/** What a hand gives off while it charges a spell, if it does. */
+export function chargeLight({ spell, charge, over }: Pick<Player, 'spell' | 'charge' | 'over'>): Shine | undefined {
+  if (spell === 'ray' || charge < GLIMMER) return undefined;
+  const { start, full } = HELD[spell], grown = (charge - GLIMMER) / (1 - GLIMMER);
+  if (charge < 1) return mix(start, full, grown);
+  if (spell === 'ember') return HELD.ember.peak;
+  return over < 1 ? mix(full, HELD.bolt.brimming, over) : HELD.bolt.gold;
+}
 
 export function landingLight({ charge, over, body }: { charge: number; over: boolean; body: boolean }): Flash {
   const { strength, reach } = over ? LANDED.gold : mix(LANDED.quick, LANDED.full, charge);

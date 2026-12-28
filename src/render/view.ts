@@ -20,7 +20,7 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { glowSprite, GOLD, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
+import { glowSprite, GOLD, magicColour, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
 import { forceOf, RELEASE, releaseOf } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
@@ -31,7 +31,7 @@ import { buildStands, type Stands } from './stands';
 import { LAYERS, reveal, Sight } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
-import { flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
+import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
 import { Tusk } from './tusk';
@@ -101,6 +101,8 @@ interface Avatar {
   /** A charged Bolt that has been cast but is still in the hand, as it winds up. `left` is in seconds. */
   loosing: { left: number; charge: number; over: number };
   change: Change;
+  /** The light that their hand casts on the arena as they charge. It follows the charge a moment late, so it never jumps. */
+  gleam: { strength: number; reach: number; color: THREE.Color };
   /** Set from the final blow until they come back. */
   fall?: Fall;
 }
@@ -304,7 +306,7 @@ export class View {
       const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(skin), new Boar(skin)] : [new Hero(skin.dye), new Bird(skin.dye)];
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield: 0, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
+      return { hunter, form, shield: 0, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, gleam: { strength: 0, reach: 1, color: new THREE.Color() }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(buildTarget(TARGET_RADIUS));
@@ -636,6 +638,7 @@ export class View {
     this.world.updateMatrixWorld();
     for (const { by, to } of this.rayCasts.splice(0)) this.showRay(game, this.handOf(game.players[by]!), to);
     this.updateShots(game, alpha, step);
+    if (!this.showcase) for (const p of game.players) this.gleam(p, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
     this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
     this.scenery.update(this.time, this.camera.position);
@@ -814,6 +817,20 @@ export class View {
       // Attacking gives it up early, and it flies off.
       for (const { pos: middle } of bodySpheres(p)) this.sparks.spray(9, middle, SHED);
     }
+  }
+
+  /** A spell that is being charged lights up the place around the hand. */
+  private gleam(p: Player, dt: number): void {
+    const { gleam } = this.avatars[p.id]!, seen = this.seenAs(p), light = p.health > 0 && !p.inForm ? chargeLight(seen) : undefined;
+    const soon = 1 - Math.exp(-dt * 14);
+    gleam.strength += ((light?.strength ?? 0) - gleam.strength) * soon;
+    if (light) {
+      gleam.reach = light.reach;
+      magicColour(seen, gleam.color);
+    }
+    if (gleam.strength < 0.1) return;
+    const alive = 1 + 0.07 * Math.sin(this.time * 19 + p.id * 2) + 0.05 * Math.sin(this.time * 31 + p.id);
+    this.spellLights.shine(this.handOf(p), gleam.color, { strength: gleam.strength * alive, reach: gleam.reach });
   }
 
   /** Seconds that a shot stays out of sight at first, because the hand hasn't let go of it yet. */

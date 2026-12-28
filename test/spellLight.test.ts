@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { shelterOf } from '../src/render/shelter';
-import { choose, flightLight, landingLight, MOST, seedLight, SpellLights } from '../src/render/spellLight';
+import { chargeLight, choose, flightLight, landingLight, MOST, seedLight, SpellLights } from '../src/render/spellLight';
 import { arena } from '../src/sim/room';
 
 const bolt = (charge: number, over = false) => ({ kind: 'bolt' as const, charge, over, burn: 0 });
@@ -20,6 +20,15 @@ describe('light from spells', () => {
         expect(lights[i]!.strength).toBeGreaterThan(lights[i - 1]!.strength);
         expect(lights[i]!.reach).toBeGreaterThan(lights[i - 1]!.reach);
       }
+    }
+  });
+
+  it('grows in the hand with the charge, and is not there for a tap or for Ray', () => {
+    const held = (spell: 'bolt' | 'ember' | 'ray', charge: number, over = 0) => chargeLight({ spell, charge, over });
+    expect(held('bolt', 0.05)).toBeUndefined();
+    expect(held('ray', 1)).toBeUndefined();
+    for (const lights of [[held('bolt', 0.2), held('bolt', 0.9), held('bolt', 1, 0.5), held('bolt', 1, 1)], [held('ember', 0.2), held('ember', 0.9), held('ember', 1)]]) {
+      for (let i = 1; i < lights.length; i++) expect(lights[i]!.strength).toBeGreaterThan(lights[i - 1]!.strength);
     }
   });
 
