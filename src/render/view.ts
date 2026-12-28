@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { EMBER, HUNTERS, MINE, type HunterId } from '../sim/arsenal';
+import { EMBER, HUNTERS, MINE, RAM, type HunterId } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
-import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player, type Shot } from '../sim/game';
+import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type GameEvent, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import type { Theme } from '../sim/room';
 import type { Graphics } from '../settings';
@@ -15,12 +15,13 @@ import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
 import type { Heard } from './expression';
 import { type Figure, openHand } from './figure';
-import { Eruptions } from './eruption';
+import { Dust } from './dust';
+import { Eruptions, faceNear } from './eruption';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { glowSprite, GOLD, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
+import { glowSprite, GOLD, magicColour, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
 import { forceOf, RELEASE, releaseOf } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
@@ -31,9 +32,11 @@ import { buildStands, type Stands } from './stands';
 import { LAYERS, reveal, Sight } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
+import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
 import { Tusk } from './tusk';
+import { Wind } from './wind';
 import { WARD_LIGHT, wardOf } from './ward';
 
 const VERTICAL_FOV = 68;
@@ -83,6 +86,14 @@ const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5,
 /** How far a blast shakes the view, as a multiple of its size, and by how much: metres, radians and how fast it settles. */
 const QUAKE = { reach: 3.2, shift: 0.035, tilt: 0.022, fade: 6 };
 
+/** The boar's blow shakes the view harder, for him and for whoever he hits. Others feel it up to this many metres away. */
+const THUD = { shake: 1.7, others: 0.8, reach: 9 };
+/** What flies off where the boar hits, besides dust and earth: a glint that is gone at once, and grit thrown on ahead of him. */
+const JOLT: Spray = { color: 0xffc890, spread: 0, speed: 0, life: 0.13, size: 1.5, weight: 0 };
+const GRIT: Spray = { color: 0xffb066, spread: 0.3, speed: 7, life: 0.45, size: 0.1, weight: 9 };
+/** The boar's dash: degrees that the view widens by, and how fast the wind picks up and dies down. */
+const DASH = { wide: 11, rise: 26, fall: 5.5 };
+
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
 /** The share of the screen's own resolution that each setting starts from. */
@@ -100,6 +111,8 @@ interface Avatar {
   /** A charged Bolt that has been cast but is still in the hand, as it winds up. `left` is in seconds. */
   loosing: { left: number; charge: number; over: number };
   change: Change;
+  /** The light that their hand casts on the arena as they charge. It follows the charge a moment late, so it never jumps. */
+  gleam: { strength: number; reach: number; color: THREE.Color };
   /** Set from the final blow until they come back. */
   fall?: Fall;
 }
@@ -134,6 +147,7 @@ export class View {
   private fill = new THREE.DirectionalLight();
   private air = new NightAir();
   private stirring = new Stirring();
+  private spellLights = new SpellLights();
   private theme: Theme = 'castle';
   private reflections = new Map<Theme, THREE.Texture>();
   private scenery!: Scenery;
@@ -145,6 +159,7 @@ export class View {
   private puffs: { mesh: Glow; age: number }[] = [];
   private flurry!: Flurry;
   private sparks!: Sparks;
+  private dust!: Dust;
   /** Where each shot in the air left its caster's hand, where it really was then, and the seconds until it is let go. */
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3; held: number }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
@@ -169,6 +184,8 @@ export class View {
   private carry!: Carry; // how your body carries the hand and the view along
   private time = 0;
   private quake = 0; // how hard the ground shakes, from 0 to 1
+  private wind = new Wind();
+  private rush = 0; // how hard the wind of your boar's dash blows, from 0 to 1
   private still = matchMedia('(prefers-reduced-motion: reduce)');
   private scale = 0;
   private frameTime = 1 / 60;
@@ -200,7 +217,7 @@ export class View {
     const armWarmth = new THREE.DirectionalLight(0xffd9c4, 1.5);
     armWarmth.position.set(-3, 5, 6);
     this.armScene.add(armWarmth);
-    this.scene.add(this.world);
+    this.scene.add(this.world, this.wind.mesh);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -225,6 +242,7 @@ export class View {
     this.air.color.set(haze.color);
     this.air.haze = haze.thickness;
     this.air.mist = MIST[mist];
+    this.spellLights.on = this.graphics.spellLight === 'on';
     if (mirrored === 'on' && !this.reflections.has(this.theme)) this.reflections.set(this.theme, reflections(this.renderer, this.theme));
     for (const scene of [this.scene, this.armScene]) scene.environment = mirrored === 'on' ? this.reflections.get(this.theme)! : null;
     for (const sky of this.skyGlow) {
@@ -301,7 +319,7 @@ export class View {
       const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(skin), new Boar(skin)] : [new Hero(skin.dye), new Bird(skin.dye)];
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield: 0, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
+      return { hunter, form, shield: 0, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, gleam: { strength: 0, reach: 1, color: new THREE.Color() }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(buildTarget(TARGET_RADIUS));
@@ -338,13 +356,16 @@ export class View {
     add(this.flurry.mesh);
     this.sparks = new Sparks();
     add(this.sparks.points);
+    this.dust = new Dust();
+    add(this.dust.points);
     this.launches.clear();
+    this.spellLights.clear();
     this.rayCasts = [];
 
     if (this.arm) this.armScene.remove(this.arm.group);
     this.arm = new CastingArm(game.players[0]!.hunter);
     this.armScene.add(this.arm.group);
-    this.formBlend = this.through = this.lowered = 0;
+    this.formBlend = this.through = this.lowered = this.rush = this.quake = 0;
     this.carry = new Carry(game.players[0]!.hunter);
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
@@ -455,6 +476,7 @@ export class View {
       if (e.type === 'blast' && e.seed) {
         const { deep, light } = skinOf(game.players[e.by]!);
         this.blooms.burst(e.pos, e.radius, e.by);
+        this.spellLights.flash(this.clearOf(e.pos, game), deep.clone().lerp(light, 0.5), seedBurst(e.radius));
         this.sparks.spray(1, e.pos, { ...FLASH, color: light.getHex(), size: 3.2 });
         this.sparks.spray(16, e.pos, { ...STARDUST, color: light.getHex() });
         this.sparks.spray(14, e.pos, { ...STARDUST, color: deep.getHex(), size: 0.2 });
@@ -465,12 +487,14 @@ export class View {
         const away = new THREE.Vector3().copy(e.pos).distanceTo(this.camera.position) / (e.radius * QUAKE.reach);
         this.quake = Math.max(this.quake, Math.max(0, 1 - away) * (e.burning ? 1 : 0.7));
       }
+      if (e.type === 'slam') this.slam(e, game);
       // From outside, a flash tells everyone that Tusk's fire is ready.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
         const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
         this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
         this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
       }
+      if (e.type === 'burst') this.spellLights.flash(e.body ? e.pos : this.clearOf(e.pos, game, eyeOf(game.players[e.by]!)), e.over ? OVERCHARGED : SPELL_COLOURS.bolt, landingLight(e));
       if (e.type === 'burst' && quick.has(e.pos)) {
         this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), e.body ? SPLASH.struck : SPLASH.quick, SPELL_COLOURS.bolt, e.body, true);
         this.sparks.spray(3, e.pos, { ...SPRINKLE, speed: 2.4, life: 0.4, size: 0.09 });
@@ -540,7 +564,20 @@ export class View {
     return hand.sub(this.camera.position).setLength(HAND_DEPTH).add(this.camera.position);
   }
 
-  private showRay(from: THREE.Vector3, to: Vec3): void {
+  /**
+   * A place a little off the surface that something landed on, as a light right on a wall would only graze it. It also
+   * moves back the way the spell came, which is always clear, even where the surface is hard to tell.
+   */
+  private clearOf(pos: Vec3, game: Game, cameFrom?: Vec3): THREE.Vector3 {
+    const place = new THREE.Vector3().copy(pos), back = new THREE.Vector3();
+    if (cameFrom) back.copy(cameFrom).sub(place).setLength(0.35);
+    return place.addScaledVector(faceNear(pos, game.room.solids)?.normal ?? UP, 0.45).add(back);
+  }
+
+  private showRay(game: Game, from: THREE.Vector3, to: Vec3): void {
+    const mark = this.clearOf(to, game, from);
+    this.spellLights.flash(from, SPELL_COLOURS.ray, RAY_LIGHT.beam, mark);
+    this.spellLights.flash(mark, SPELL_COLOURS.ray, RAY_LIGHT.mark);
     this.rays.reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to));
     // Where the light lands, it scatters.
     this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
@@ -553,6 +590,17 @@ export class View {
     const color = lightOf(p), feet = { ...p.pos, y: p.pos.y + 0.12 };
     this.sparks.spray(1, feet, { ...FLASH, color, size: 1.5, life: 0.22 });
     this.sparks.spray(14, feet, { ...KICKED, color });
+  }
+
+  /** The boar's weight lands on someone: dust bursts open around the blow, earth and grit fly on ahead of him, and the view shakes. */
+  private slam({ by, victim, pos, dir }: Extract<GameEvent, { type: 'slam' }>, game: Game): void {
+    const at = new THREE.Vector3().copy(pos), ahead = new THREE.Vector3().copy(dir);
+    this.dust.burst(pos, dir, game.players[by]!.pos.y);
+    this.sparks.spray(1, pos, JOLT);
+    this.sparks.spray(22, pos, GRIT, ahead.clone().multiplyScalar(0.8));
+    this.flurry.burst(new THREE.Vector3(pos.x, game.players[by]!.pos.y + 0.25, pos.z), 'tusk', ahead.multiplyScalar(14));
+    const near = Math.max(0, 1 - at.distanceTo(this.camera.position) / THUD.reach);
+    this.quake = Math.max(this.quake, by === 0 || victim === 0 ? THUD.shake : THUD.others * near);
   }
 
   private puff(pos: Vec3, size: number, color: number): void {
@@ -577,11 +625,15 @@ export class View {
     const at = game.players.map((p, i) => new THREE.Vector3().copy(previous[i]!).lerp(new THREE.Vector3().copy(p.pos), alpha));
     const you = game.players[0]!;
     this.frame++;
+    // Against a wall, or once he has hit someone, there is less wind or none.
+    const dashing = !this.showcase && you.inForm && you.health > 0 && you.ramTime > 0 ? Math.min(1, Math.hypot(you.vel.x, you.vel.z) / RAM.speed) : 0;
+    this.rush += (dashing - this.rush) * (1 - Math.exp(-step * (dashing > this.rush ? DASH.rise : DASH.fall)));
     this.placeCamera(game, at[0]!, yaw, pitch, step);
     this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
     if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
     this.sight.look(this.camera);
+    this.wind.blow(this.showcase ? 0 : this.rush * (this.still.matches ? 0.4 : 1), you.ramDir, this.camera, step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
@@ -598,6 +650,10 @@ export class View {
     });
     this.stands.update(this.time);
     this.blooms.update(step, game.mines, MINE.fuse);
+    for (const { owner, pos, fuse } of game.mines) {
+      const { deep, light } = skinOf(game.players[owner]!);
+      this.spellLights.shine({ ...pos, y: pos.y + 0.45 }, deep.clone().lerp(light, 0.4), seedLight(1 - Math.max(0, fuse) / MINE.fuse));
+    }
     this.eruptions.update(step);
     this.splashes.update(step);
     this.downfalls.update(step);
@@ -611,10 +667,13 @@ export class View {
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
     this.world.updateMatrixWorld();
-    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(this.handOf(game.players[by]!), to);
+    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(game, this.handOf(game.players[by]!), to);
     this.updateShots(game, alpha, step);
+    if (!this.showcase) for (const p of game.players) this.gleam(p, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
-    this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
+    const focal = this.focalLength * this.renderer.getPixelRatio();
+    this.sparks.update(step, focal);
+    this.dust.update(step, focal);
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
     this.stirring.update(game, at, step);
@@ -626,6 +685,8 @@ export class View {
       puff.mesh.scale.setScalar((0.5 + t) * (puff.mesh.userData.size ?? 1));
       puff.mesh.material.opacity = 0.85 * (1 - t);
     }
+
+    this.spellLights.update(this.camera, step);
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -683,7 +744,7 @@ export class View {
     this.formBlend = THREE.MathUtils.clamp(this.formBlend + (outside ? dt / FLIGHT.out : -dt / this.landing), 0, 1);
     // It bursts out of your eyes and settles behind the animal, then falls back into them faster and faster.
     const pulled = 1 - (1 - this.formBlend) ** 2;
-    const wider = this.still.matches || this.posing ? 0 : FLIGHT.wide * Math.sin(Math.PI * Math.sqrt(this.formBlend));
+    const wider = this.still.matches || this.posing ? 0 : FLIGHT.wide * Math.sin(Math.PI * Math.sqrt(this.formBlend)) + DASH.wide * this.rush;
     if (Math.abs(this.camera.fov - this.fov - wider) > 0.01) {
       this.camera.fov = this.fov + wider;
       this.camera.updateProjectionMatrix();
@@ -791,6 +852,20 @@ export class View {
     }
   }
 
+  /** A spell that is being charged lights up the place around the hand. */
+  private gleam(p: Player, dt: number): void {
+    const { gleam } = this.avatars[p.id]!, seen = this.seenAs(p), light = p.health > 0 && !p.inForm ? chargeLight(seen) : undefined;
+    const soon = 1 - Math.exp(-dt * 14);
+    gleam.strength += ((light?.strength ?? 0) - gleam.strength) * soon;
+    if (light) {
+      gleam.reach = light.reach;
+      magicColour(seen, gleam.color);
+    }
+    if (gleam.strength < 0.1) return;
+    const alive = 1 + 0.07 * Math.sin(this.time * 19 + p.id * 2) + 0.05 * Math.sin(this.time * 31 + p.id);
+    this.spellLights.shine(this.handOf(p), gleam.color, { strength: gleam.strength * alive, reach: gleam.reach });
+  }
+
   /** Seconds that a shot stays out of sight at first, because the hand hasn't let go of it yet. */
   private holds(shot: Shot): number {
     if (shot.kind === 'ember') return LOB.release;
@@ -838,6 +913,9 @@ export class View {
       const size = (shot.kind === 'ember' ? 0.8 + (1.4 * shot.size) / EMBER.size + Math.sin(this.time * 40 + i) * 0.3 : 0.6 + shot.size * 7) * grown;
       core.scale.set(size, size, shot.kind === 'ember' ? size : size + 3 * joined);
       glow.scale.setScalar(size * 0.7);
+      // Your own hand would be bleached by a spell that has only just left it.
+      const { strength, reach } = flightLight(shot);
+      this.spellLights.shine(place, color, { strength: strength * (0.35 + 0.65 * Math.min(1, joined * 3)), reach });
     });
   }
 }

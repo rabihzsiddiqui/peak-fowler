@@ -127,6 +127,8 @@ export class Stirring {
         return grid.burst({ at: e.pos, radius: e.radius * 1.4, speed: e.seed ? 5 : 9, spin: e.seed ? 2.5 : 0, clear: 0.95 });
       case 'burst':
         return grid.burst({ at: e.pos, radius: 0.8 + e.charge * 1.2 + (e.over ? 0.6 : 0), speed: 2.5 + e.charge * 4, clear: 0.35 + e.charge * 0.5 });
+      case 'slam':
+        return grid.burst({ at: e.pos, radius: 2.4, speed: 6, clear: 0.7 });
       case 'destroyed':
         return grid.burst({ at: e.pos, radius: 2.2, speed: 3, spin: 2, clear: 0.6 });
     }

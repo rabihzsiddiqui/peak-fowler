@@ -382,7 +382,7 @@ body {
   --display: Grenze, Georgia, serif;
 }
 
-[data-hunter='tusk'] :is(#score b, #spells strong, #message strong) {
+[data-hunter='tusk'] :is(#score b, #spells strong, #message strong, #eliminated strong) {
   font-weight: 700;
 }
 
@@ -535,6 +535,54 @@ body {
 #feed .mine {
   color: #ffdf9e;
   font-weight: 700;
+}
+
+/* Names whoever you have just eliminated, below the furthest of Ember's lines. */
+#eliminated {
+  position: absolute;
+  inset: 64% 0 auto;
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  font-size: clamp(17px, 3vmin, 27px);
+  line-height: 1.15;
+}
+
+/* Right above the words about your own defeat. */
+#hud:has(#message:not([hidden])) #eliminated {
+  inset: auto 0 45%;
+}
+
+#eliminated div {
+  padding: 2px 56px 4px;
+  color: #f3dcae;
+  background: linear-gradient(90deg, transparent, rgb(8 5 14 / 0.6) 35% 65%, transparent);
+  animation: eliminated 2.6s both;
+}
+
+#eliminated strong {
+  margin-left: 0.2em;
+  font: 600 1.5em/1 var(--display);
+  color: #ff5a62;
+}
+
+@keyframes eliminated {
+  0% {
+    opacity: 0;
+    transform: scale(1.5);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  8%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 #message {

@@ -148,6 +148,8 @@ export function weathered(kind: ReliefKind, tint: number, { damp = 0 } = {}): TH
     color: tint, map: colour, normalMap: normal, roughnessMap: detail, roughness: 1, metalness: 1,
     normalScale: new THREE.Vector2(STEEP, STEEP), envMapIntensity: 1.35,
   });
+  // Walls keep the light of spells from what is behind them.
+  material.defines!['SPELL_SHADE(way)'] = 'reached(vPlace, normalize(vWay), way * mat3(viewMatrix))';
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       weather: { value: weatherMap() }, carvedDepth: depth, sunFrom: sun,

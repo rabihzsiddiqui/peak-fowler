@@ -79,4 +79,8 @@ export const HUNTERS: Record<HunterId, Hunter> = {
 };
 
 export const MINE = { fuse: 1, max: 3, interval: 0.35, damage: 35, radius: 2.4 };
-export const RAM = { speed: 21, time: 0.35, cooldown: 1.2, damage: 50, reach: 0.9 };
+/**
+ * The boar's charge. Whoever it hits is thrown ahead of him at `push` and up at `lift`, in metres a second, and he keeps
+ * the share `after` of his speed, so that they fly clear of him.
+ */
+export const RAM = { speed: 21, time: 0.35, cooldown: 1.2, damage: 50, reach: 0.9, push: 13, lift: 5, after: 0.4 };

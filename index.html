@@ -93,6 +93,7 @@
       <div id="fps"></div>
       <div id="feed"></div>
       <div id="crosshair"></div>
+      <div id="eliminated"></div>
       <div id="message" hidden><strong id="defeated-by"></strong><span id="back-in"></span></div>
       <div id="spells"></div>
     </div>
@@ -205,6 +206,7 @@
             <input id="effects" type="range" min="0" max="1" step="0.05" />
             <label for="voices">Voices volume <output id="voices-value"></output></label>
             <input id="voices" type="range" min="0" max="1" step="0.05" />
+            <label class="check">Elimination text <input id="kill-text" type="checkbox" /></label>
             <label class="check">Optimize before matches <input id="optimize-always" type="checkbox" /></label>
             <label class="check touch-help">Third person views (debug) <input id="debug-views" type="checkbox" /></label>
             <p id="debug-note" class="touch-help">In a match, tap the camera button to see yourself from behind, from the front, or not at all. Hold it and it becomes a small stick that turns the camera around you. Pinch on the right half to zoom.</p>

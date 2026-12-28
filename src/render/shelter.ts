@@ -16,6 +16,8 @@ export interface Shelter {
   from: [number, number, number];
   /** How much of the space around each place is stone, from 0 to 255. Goes along x first, then y, then z. */
   stone: Uint8Array;
+  /** The same for just the cell itself, so that walls stay sharp. */
+  solid: Uint8Array;
 }
 
 export function shelterOf({ solids }: Pick<Room, 'solids'>): Shelter {
@@ -43,6 +45,7 @@ export function shelterOf({ solids }: Pick<Room, 'solids'>): Shelter {
       }
     }
   }
+  const solid = Uint8Array.from(field, (x) => x * 255);
   // Blurred twice along each axis, which looks around about a metre.
   for (let round = 0; round < 2; round++) {
     for (const step of [1, w, w * h]) {
@@ -55,7 +58,7 @@ export function shelterOf({ solids }: Pick<Room, 'solids'>): Shelter {
       field = next;
     }
   }
-  return { size, from, stone: Uint8Array.from(field, (x) => x * 255) };
+  return { size, from, stone: Uint8Array.from(field, (x) => x * 255), solid };
 }
 
 const kept = new WeakMap<Room, THREE.Data3DTexture>();
@@ -66,9 +69,14 @@ export const SHELTER = { stone: { value: null as THREE.Data3DTexture | null }, f
 export function shelter(room: Room): void {
   let texture = kept.get(room);
   if (!texture) {
-    const { size, from, stone } = shelterOf(room);
-    texture = new THREE.Data3DTexture(stone, ...size);
-    texture.format = THREE.RedFormat;
+    const { size, from, stone, solid } = shelterOf(room);
+    const both = new Uint8Array(stone.length * 2);
+    for (let i = 0; i < stone.length; i++) {
+      both[i * 2] = stone[i]!;
+      both[i * 2 + 1] = solid[i]!;
+    }
+    texture = new THREE.Data3DTexture(both, ...size);
+    texture.format = THREE.RGFormat;
     texture.minFilter = texture.magFilter = THREE.LinearFilter;
     texture.unpackAlignment = 1;
     texture.needsUpdate = true;
@@ -87,4 +95,19 @@ uniform vec3 shelterFrom, shelterSpan;
 float openness(vec3 place, vec3 way) {
   float stone = texture(shelterStone, (place + way * ${AHEAD.toFixed(2)} - shelterFrom) / shelterSpan).r;
   return 1.0 - 0.78 * smoothstep(0.2, 0.72, stone);
+}
+/** How much light gets to a place from a light that lies \`way\` from it: 0 behind a wall, 1 in the open. */
+float reached(vec3 place, vec3 facing, vec3 way) {
+  // It starts a little off the surface, or the stone would shade itself.
+  place += facing * 0.3;
+  way -= facing * 0.3;
+  float steps = floor(clamp(length(way) / 0.6, 2.0, 14.0)), blocked = 0.0;
+  // Neighbouring pixels look in slightly different places, which softens the edge of the shade.
+  float shift = 0.2 + 0.6 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  for (float i = 0.0; i < steps; i++) {
+    vec3 at = place + way * ((i + shift) / steps) * 0.94;
+    blocked = max(blocked, textureLod(shelterStone, (at - shelterFrom) / shelterSpan, 0.0).g);
+    if (blocked > 0.8) return 0.0;
+  }
+  return 1.0 - smoothstep(0.45, 0.8, blocked);
 }`;
