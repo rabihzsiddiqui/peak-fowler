@@ -91,8 +91,8 @@ const THUD = { shake: 1.7, others: 0.8, reach: 9 };
 /** What flies off where the boar hits, besides dust and earth: a glint that is gone at once, and grit thrown on ahead of him. */
 const JOLT: Spray = { color: 0xffc890, spread: 0, speed: 0, life: 0.13, size: 1.5, weight: 0 };
 const GRIT: Spray = { color: 0xffb066, spread: 0.3, speed: 7, life: 0.45, size: 0.1, weight: 9 };
-/** The boar's dash: degrees that the view widens by, and how fast the wind picks up and dies down. */
-const DASH = { wide: 11, rise: 26, fall: 5.5 };
+/** The boar's dash: degrees that the view widens by, and how fast that and the wind come and go. The wind is gone well before the view has settled. */
+const DASH = { wide: 11, rise: 26, fall: 5.5, still: 18 };
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
@@ -185,7 +185,8 @@ export class View {
   private time = 0;
   private quake = 0; // how hard the ground shakes, from 0 to 1
   private wind = new Wind();
-  private rush = 0; // how hard the wind of your boar's dash blows, from 0 to 1
+  private rush = 0; // how much your boar's dash widens the view, from 0 to 1
+  private gust = 0; // how hard its wind blows, from 0 to 1
   private still = matchMedia('(prefers-reduced-motion: reduce)');
   private scale = 0;
   private frameTime = 1 / 60;
@@ -365,7 +366,7 @@ export class View {
     if (this.arm) this.armScene.remove(this.arm.group);
     this.arm = new CastingArm(game.players[0]!.hunter);
     this.armScene.add(this.arm.group);
-    this.formBlend = this.through = this.lowered = this.rush = this.quake = 0;
+    this.formBlend = this.through = this.lowered = this.rush = this.gust = this.quake = 0;
     this.carry = new Carry(game.players[0]!.hunter);
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
@@ -628,12 +629,13 @@ export class View {
     // Against a wall, or once he has hit someone, there is less wind or none.
     const dashing = !this.showcase && you.inForm && you.health > 0 && you.ramTime > 0 ? Math.min(1, Math.hypot(you.vel.x, you.vel.z) / RAM.speed) : 0;
     this.rush += (dashing - this.rush) * (1 - Math.exp(-step * (dashing > this.rush ? DASH.rise : DASH.fall)));
+    this.gust += (dashing - this.gust) * (1 - Math.exp(-step * (dashing > this.gust ? DASH.rise : DASH.still)));
     this.placeCamera(game, at[0]!, yaw, pitch, step);
     this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
     if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
     this.sight.look(this.camera);
-    this.wind.blow(this.showcase ? 0 : this.rush * (this.still.matches ? 0.4 : 1), you.ramDir, this.camera, step);
+    this.wind.blow(this.showcase ? 0 : this.gust * (this.still.matches ? 0.4 : 1), you.ramDir, this.camera, step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 

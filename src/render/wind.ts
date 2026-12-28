@@ -7,7 +7,7 @@ import type { Vec3 } from '../sim/vec';
  */
 
 /** How fast the streaks rush by, and how bright they get. */
-const PACE = 2.6, BRIGHT = 0.48;
+const PACE = 2.6, BRIGHT = 0.28;
 const COLOUR = new THREE.Color(0xd5e4ff);
 
 const VERTEX = `
