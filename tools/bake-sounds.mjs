@@ -494,6 +494,19 @@ const SOUNDS = [
       [surge(0.25, tear(260 * root, 80, 0.5), 9, swell(0.002, 0.25)), 0.7])),
       (t) => t < 0.07 ? 1 + 0.5 * Math.exp(-t / 0.02) : 1.03 / (1 + ((t - 0.07) / 0.1) ** 2) - 0.02);
   }],
+  // The boar's shockwave: stone struck hard and cracking, a deep blow that rolls away, and rubble coming down after it.
+  ['shock', 3, -36.5, () => {
+    const root = between(0.93, 1.07);
+    return echo(press(clear(mix(1.3,
+      [air(0.04, 'low', slide(3200 * root, 900), 0.6, swell(0.0006, 0.04)), 2.6],
+      [thud(0.6, 150 * root, 40, 0.06), 1.4],
+      [air(0.5, 'low', slide(900 * root, 160), 0.6, swell(0.001, 0.5)), 4.5],
+      [air(1.2, 'low', slide(190 * root, 55), 0.7, swell(0.004, 1.3)), 8],
+      [surge(0.4, tear(210 * root, 60, 0.5), 9, swell(0.002, 0.4)), 0.7],
+      [crackle(0.25, 90, 900, 3200, 0.006, 1), 0.7, 0.01],
+      [crackle(0.9, 26, 400, 1900, 0.01, 1), 0.55, 0.16])),
+      (t) => 1 + 0.4 * Math.exp(-t / 0.03)), 0.3, 0.7);
+  }],
   // The bird's seed: a breath of magic let go, which starts to wind itself up.
   ['mine', 2, -45, () => echo(mix(0.7,
     [thud(0.14, between(140, 155), 70, 0.03), 0.5],

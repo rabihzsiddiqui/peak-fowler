@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
-import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, RAM, SPELLS, type HunterId } from '../src/sim/arsenal';
+import { BURN, CRASH, EMBER, OVERCHARGE, OWN_SPELL_BONUS, POUND, RAM, SPELLS, type HunterId } from '../src/sim/arsenal';
 import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, lineUp, KILLS_TO_WIN, ranking, MAX_HEALTH, stepGame, TICK, type Command, type Game, type GameEvent, type Player } from '../src/sim/game';
 import { arena, mews, testRoom, type Room, type Solid } from '../src/sim/room';
 
@@ -459,6 +459,94 @@ describe('movement forms', () => {
       expect(game.events.some((e) => e.type === 'slam')).toBe(false);
     }
     expect(victim.pos.z).toBeCloseTo(9);
+    expect(victim.health).toBe(MAX_HEALTH);
+  });
+
+  type Shock = Extract<GameEvent, { type: 'shock' }>;
+  const DEGREE = Math.PI / 180;
+  /** The boar charges from a place, facing north unless `yaw` turns him, with a wall behind him at z = 16. Returns the shockwaves of a second. */
+  function charge(game: Game, from: { x: number; y: number; z: number }, cmd: Partial<Command>): Shock[] {
+    const shocks: Shock[] = [], boar = game.players[0]!;
+    Object.assign(boar, { pos: { ...from }, grounded: from.y === 0, shield: 0, vel: { x: 0, y: 0, z: 0 }, ramCooldown: 0 });
+    for (let i = 0; i < 60; i++) {
+      stepGame(game, [{ ...idle, ...cmd, fire: i === 0 }, idle]);
+      shocks.push(...game.events.filter((e) => e.type === 'shock'));
+    }
+    return shocks;
+  }
+
+  it('sends out a shockwave from a wall that the boar hits nearly head-on, and only then', () => {
+    const slanted = (degrees: number, from = { x: 4, y: 0, z: 12.5 }) => charge(faceOff(), from, { yaw: Math.PI + degrees * DEGREE });
+    for (const degrees of [0, 10, -10, 30, -30]) expect(slanted(degrees), `${degrees}`).toHaveLength(1);
+    for (const degrees of [40, -40, 60, 80, 90, -90]) expect(slanted(degrees), `${degrees}`).toHaveLength(0);
+    // Along the wall, touching it and turned into it a little.
+    for (const degrees of [85, 90, -85]) expect(slanted(degrees, { x: 0, y: 0, z: 16 - PLAYER_RADIUS }), `${degrees}`).toHaveLength(0);
+    // Without a run-up there is no force in it, and out in the open there is nothing to hit.
+    expect(slanted(0, { x: 4, y: 0, z: 16 - PLAYER_RADIUS - 0.3 })).toHaveLength(0);
+    expect(slanted(0, { x: 4, y: 0, z: 2 })).toHaveLength(0);
+  });
+
+  it('hurts whoever is near that wall less than a direct hit would, and throws them away from it', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    Object.assign(victim, { pos: { x: 6, y: 0, z: 15 } });
+    expect(charge(game, { x: 4, y: 0, z: 12.5 }, { yaw: Math.PI })).toHaveLength(1);
+    const lost = MAX_HEALTH - victim.health;
+    expect(lost).toBeGreaterThan(8);
+    expect(lost).toBeLessThanOrEqual(CRASH.damage);
+    expect(CRASH.damage).toBeLessThan(RAM.damage);
+    expect(victim.pos.x).toBeGreaterThan(7);
+    expect(game.players[0]!.health).toBe(MAX_HEALTH);
+    const far = faceOff();
+    Object.assign(far.players[1]!, { pos: { x: 9, y: 0, z: 15 } });
+    charge(far, { x: 4, y: 0, z: 12.5 }, { yaw: Math.PI });
+    expect(far.players[1]!.health).toBe(MAX_HEALTH);
+  });
+
+  it('adds no shockwave to a direct hit', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    Object.assign(victim, { pos: { x: 4, y: 0, z: 14.8 } });
+    expect(charge(game, { x: 4, y: 0, z: 12.5 }, { yaw: Math.PI })).toHaveLength(0);
+    expect(victim.health).toBe(MAX_HEALTH - RAM.damage);
+  });
+
+  it('dives at the ground when he aims down in the air, harder and wider from higher up', () => {
+    const down = { yaw: 0, pitch: -80 * DEGREE };
+    const waves = [1.2, 3, 6].map((y) => {
+      const game = faceOff(), victim = game.players[1]!;
+      Object.assign(victim, { pos: { x: 5.8, y: 0, z: 12 } });
+      const [shock, ...more] = charge(game, { x: 4, y, z: 12 }, down);
+      expect(more).toHaveLength(0);
+      expect(shock!.pos.y).toBeCloseTo(0);
+      return { radius: shock!.radius, lost: MAX_HEALTH - victim.health };
+    });
+    for (const key of ['radius', 'lost'] as const) {
+      expect(waves[1]![key]).toBeGreaterThan(waves[0]![key]);
+      expect(waves[2]![key]).toBeGreaterThan(waves[1]![key]);
+    }
+    expect(waves[2]!.radius).toBeCloseTo(POUND.most.radius);
+    expect(waves[2]!.lost).toBeLessThan(RAM.damage);
+  });
+
+  it('charges as ever on the ground, off a low step, or without aiming far enough down', () => {
+    const dives = (y: number, degrees: number) => charge(faceOff(), { x: 4, y, z: 12 }, { pitch: -degrees * DEGREE }).length;
+    expect(dives(0, 80)).toBe(0);
+    expect(dives(0.3, 80)).toBe(0);
+    expect(dives(3, 25)).toBe(0);
+    expect(dives(3, 40)).toBe(1);
+  });
+
+  it('hits someone he dives onto once, not again with the shockwave', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    Object.assign(victim, { pos: { x: 4, y: 0, z: 12 } });
+    expect(charge(game, { x: 4, y: 5, z: 12 }, { pitch: -85 * DEGREE })).toHaveLength(1);
+    expect(victim.health).toBe(MAX_HEALTH - RAM.damage);
+  });
+
+  it('leaves someone behind cover alone', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    // The crate is between them.
+    Object.assign(victim, { pos: { x: -8, y: 0, z: 2.4 } });
+    expect(charge(game, { x: -8, y: 0, z: 8.5 }, { yaw: 0 })).toHaveLength(1);
     expect(victim.health).toBe(MAX_HEALTH);
   });
 });

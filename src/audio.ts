@@ -212,6 +212,10 @@ export class Sound {
           if (e.victim === 0) this.loudness = 1;
           this.play('thud');
           break;
+        case 'shock':
+          this.loudness *= 0.65 + 0.35 * e.force;
+          this.play('shock', 1.12 - 0.22 * e.force);
+          break;
         case 'mine': this.play('mine'); break;
         case 'pickup': if (yours) this.play('pickup'); break;
         case 'switch': if (yours) this.play('switch'); break;

@@ -1,9 +1,9 @@
 import {
-  BOLT, BURN, EMBER, HUNTERS, MINE, OVERCHARGE, OWN_SPELL_BONUS, PULL, RAM, RAY, SPELL_ORDER, SPELLS, type HunterId, type SpellId,
+  BOLT, BURN, CRASH, EMBER, HUNTERS, MINE, OVERCHARGE, OWN_SPELL_BONUS, POUND, PULL, RAM, RAY, SPELL_ORDER, SPELLS, type HunterId, type SpellId,
 } from './arsenal';
-import { fitsAt, firstSolidHit, moveBody, segmentVsSphere, type Body } from './collision';
+import { fitsAt, firstSolidHit, moveBody, PLAYER_RADIUS, segmentVsSphere, type Body } from './collision';
 import type { Room } from './room';
-import { lookDirection, vec, type Vec3 } from './vec';
+import { clamp, lookDirection, vec, type Vec3 } from './vec';
 
 // The rules of the game. Nothing in src/sim may touch the browser or the renderer,
 // so the same code can later run on a server.
@@ -101,6 +101,8 @@ export interface Player extends Body {
   ramHits: string[];
   /** The way the latest charge goes. */
   ramDir: Vec3;
+  /** While the boar dives at the ground, the height he set out from. */
+  dive: number | null;
   fireHeld: boolean;
   /** A press waiting for the spell to be ready, so fast tapping never loses a shot. */
   fireQueued: boolean;
@@ -166,6 +168,11 @@ export type GameEvent =
   | { type: 'ray'; by: number; from: Vec3; to: Vec3 }
   /** The boar has run into someone, or into a practice orb if there is no `victim`. `dir` is the way he was going. */
   | { type: 'slam'; by: number; pos: Vec3; dir: Vec3; victim?: number }
+  /**
+   * The boar has run into a wall or dived into the ground, which hurts everyone within `radius`. `normal` is the way that
+   * surface faces, and `force` how strong it is, from 0 to 1.
+   */
+  | { type: 'shock'; by: number; pos: Vec3; normal: Vec3; radius: number; force: number }
   /** `seed` is one of the bird's going off, not an Ember. */
   | { type: 'blast'; by: number; pos: Vec3; radius: number; burning: boolean; seed: boolean }
   | { type: 'impact'; by: number; pos: Vec3 }
@@ -208,7 +215,7 @@ function createPlayer(id: number, { name, hunter, alternate = false }: Entrant):
     pos: vec(), vel: vec(), height: STAND_HEIGHT, grounded: true,
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
-    yaw: 0, pitch: 0, charge: 0, over: 0, burn: null, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], ramDir: vec(), fireHeld: false, fireQueued: false,
+    yaw: 0, pitch: 0, charge: 0, over: 0, burn: null, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], ramDir: vec(), dive: null, fireHeld: false, fireQueued: false,
     jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0, thrown: null,
   };
 }
@@ -276,8 +283,9 @@ export function stepGame(game: Game, commands: Command[]): void {
     p.ramCooldown = Math.max(0, p.ramCooldown - TICK);
     switchForm(game, p, cmd);
     switchSpell(game, p, cmd);
+    const before = { ...p.vel };
     movePlayer(game, p, cmd);
-    if (p.inForm) formAttack(game, p, cmd);
+    if (p.inForm) formAttack(game, p, cmd, before);
     else useSpell(game, p, cmd);
     p.fireHeld = cmd.fire;
   }
@@ -315,6 +323,7 @@ function switchForm(game: Game, p: Player, cmd: Command): void {
   p.height = p.inForm ? HUNTERS[p.hunter].form.height : STAND_HEIGHT;
   p.charge = p.over = 0;
   p.ramTime = 0;
+  p.dive = null;
   game.events.push({ type: 'form', by: p.id });
 }
 
@@ -358,6 +367,8 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
     const scale = Math.min(1, maxChange / (Math.hypot(dx, dz) || 1));
     p.vel.x += dx * scale;
     p.vel.z += dz * scale;
+  } else if (p.dive !== null) {
+    p.vel = { x: p.ramDir.x * POUND.speed, y: p.ramDir.y * POUND.speed, z: p.ramDir.z * POUND.speed };
   }
 
   p.jumpBuffer = cmd.jump && !p.jumpHeld ? JUMP_BUFFER : p.jumpBuffer - TICK;
@@ -367,7 +378,7 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
 
   // Jumps are counted across a change of form, so changing in the air never gives any back.
   const airJump = p.airJumps < jumpsOf(p) - 1;
-  if (p.jumpBuffer > 0 && (p.coyote > 0 || airJump)) {
+  if (p.jumpBuffer > 0 && p.dive === null && (p.coyote > 0 || airJump)) {
     const air = p.coyote <= 0;
     if (!air) {
       p.vel.y = JUMP_SPEED;
@@ -383,7 +394,7 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
 
   const wasGrounded = p.grounded;
   for (const pad of game.room.pads) {
-    if (!p.grounded || distance(pad.pos, p.pos) > PAD_REACH) continue;
+    if (!p.grounded || p.dive !== null || distance(pad.pos, p.pos) > PAD_REACH) continue;
     p.vel = { ...pad.vel };
     p.grounded = false;
     p.thrown = pad.vel;
@@ -531,7 +542,16 @@ function fireRay(game: Game, p: Player, from: Vec3, dir: Vec3, damage: number): 
   }
 }
 
-function formAttack(game: Game, p: Player, cmd: Command): void {
+/** Whether the boar's next charge would be a dive: he is in the air and aims far enough down. */
+export const aimsDown = (p: Player) => p.inForm && !p.grounded && HUNTERS[p.hunter].form.attack === 'ram' && p.pitch <= -POUND.aim;
+
+/** Whether there is nothing right below someone, so that coming down a step while looking down is no dive. */
+function highUp(game: Game, { pos }: Player): boolean {
+  return firstSolidHit(pos, { x: pos.x, y: pos.y - POUND.clear, z: pos.z }, game.room.solids) === null;
+}
+
+/** `before` is how fast they were before this tick's move, which a wall may have stopped. */
+function formAttack(game: Game, p: Player, cmd: Command, before: Vec3): void {
   p.cooldown = Math.max(0, p.cooldown - TICK);
 
   if (HUNTERS[p.hunter].form.attack === 'mine') {
@@ -549,13 +569,27 @@ function formAttack(game: Game, p: Player, cmd: Command): void {
     p.ramCooldown = RAM.cooldown;
     p.ramHits = [];
     p.thrown = null;
-    p.ramDir = lookDirection(p.yaw, 0);
-    p.vel.x = p.ramDir.x * RAM.speed;
-    p.vel.z = p.ramDir.z * RAM.speed;
+    if (aimsDown(p) && highUp(game, p)) {
+      p.dive = p.pos.y;
+      p.ramTime = POUND.time;
+      p.ramDir = lookDirection(p.yaw, p.pitch);
+    } else {
+      p.ramDir = lookDirection(p.yaw, 0);
+      p.vel.x = p.ramDir.x * RAM.speed;
+      p.vel.z = p.ramDir.z * RAM.speed;
+    }
     game.events.push({ type: 'ram', by: p.id });
   }
   if (p.ramTime <= 0) return;
   p.ramTime -= TICK;
+  strike(game, p);
+  if (p.dive === null) crash(game, p, before);
+  else if (p.grounded) pound(game, p, p.dive);
+  if (p.ramTime <= 0) p.dive = null;
+}
+
+/** The charge hits whoever is in its way. */
+function strike(game: Game, p: Player): void {
   const centre = centreOf(p);
   for (const victim of victims(game, p.id)) {
     if (p.ramHits.includes(victim.key)) continue;
@@ -569,17 +603,75 @@ function formAttack(game: Game, p: Player, cmd: Command): void {
 
 /** The boar's whole weight lands on someone: it throws them ahead of him and takes most of his own speed. */
 function slam(game: Game, p: Player, { player, target }: Victim): void {
-  const dir = p.ramDir, from = centreOf(p), to = player ? centreOf(player) : target!.pos;
+  const flat = Math.hypot(p.ramDir.x, p.ramDir.z);
+  // Right from above there is no way ahead, so it is the way he looks.
+  const dir = flat > 0.05 ? vec(p.ramDir.x / flat, 0, p.ramDir.z / flat) : lookDirection(p.yaw, 0);
+  const from = centreOf(p), to = player ? centreOf(player) : target!.pos;
   const pos = { x: between(from.x, to.x, 0.6), y: between(from.y, to.y, 0.6), z: between(from.z, to.z, 0.6) };
   game.events.push({ type: 'slam', by: p.id, pos, dir, victim: player?.id });
   if (!player) return;
   player.vel = { x: dir.x * RAM.push, y: Math.max(player.vel.y, RAM.lift), z: dir.z * RAM.push };
   player.thrown = { ...player.vel };
   player.ramTime = 0;
+  player.dive = null;
   player.grounded = false;
   player.coyote = 0;
+  if (p.dive !== null) {
+    // The rest of the way he drops straight down.
+    p.ramDir = vec(0, -1, 0);
+    return;
+  }
   p.vel.x = dir.x * RAM.speed * RAM.after;
   p.vel.z = dir.z * RAM.speed * RAM.after;
+}
+
+/** Ends a charge that has run head-on into a wall: a shockwave spreads from there, and he bounces back. */
+function crash(game: Game, p: Player, before: Vec3): void {
+  // Once he has hit someone, or a jump pad has caught him, most of the force is gone.
+  if (p.ramHits.length || p.thrown || (RAM.time - p.ramTime) * RAM.speed < CRASH.runUp) return;
+  const axis = (['x', 'z'] as const).find((a) => before[a] && !p.vel[a] && Math.abs(p.ramDir[a]) >= Math.cos(CRASH.angle));
+  if (!axis) return;
+  const normal = vec();
+  normal[axis] = -Math.sign(p.ramDir[axis]);
+  const pos = centreOf(p);
+  pos[axis] -= normal[axis] * PLAYER_RADIUS;
+  shock(game, p, pos, normal, CRASH, 0.5);
+  p.ramTime = 0;
+  p.vel = { x: normal.x * CRASH.back, y: CRASH.hop, z: normal.z * CRASH.back };
+  p.grounded = false;
+  p.coyote = 0;
+}
+
+/** Ends a dive: the further down he came, the stronger the shockwave. */
+function pound(game: Game, p: Player, from: number): void {
+  const { low, high, least, most } = POUND, force = clamp((from - p.pos.y - low) / (high - low), 0, 1);
+  const grown = (key: keyof typeof least) => between(least[key], most[key], force);
+  const wave = { damage: grown('damage'), radius: grown('radius'), push: grown('push'), lift: grown('lift') };
+  shock(game, p, { ...p.pos }, vec(0, 1, 0), wave, force);
+  p.ramTime = 0;
+  p.vel = vec();
+}
+
+/** Hurts and throws back everyone around a place, weaker towards the edge. It spares him, and whoever this charge has already hit. */
+function shock(game: Game, p: Player, pos: Vec3, normal: Vec3, wave: { damage: number; radius: number; push: number; lift: number }, force: number): void {
+  const { damage, radius, push, lift } = wave;
+  game.events.push({ type: 'shock', by: p.id, pos, normal, radius, force });
+  for (const victim of victims(game, p.id)) {
+    if (p.ramHits.includes(victim.key)) continue;
+    const gap = gapTo(game, victim, pos);
+    if (gap >= radius) continue;
+    const { player } = victim, left = 1 - 0.6 * (gap / radius);
+    if (player && !player.shield) {
+      const x = player.pos.x - pos.x, z = player.pos.z - pos.z, away = Math.hypot(x, z) || 1;
+      player.vel = { x: (x / away) * push * left, y: Math.max(player.vel.y, lift * left), z: (z / away) * push * left };
+      player.thrown = { ...player.vel };
+      player.ramTime = 0;
+      player.dive = null;
+      player.grounded = false;
+      player.coyote = 0;
+    }
+    hurt(game, p.id, victim, damage * left, victim.spheres[0]!.pos);
+  }
 }
 
 function stepShots(game: Game): void {
@@ -726,10 +818,7 @@ function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: num
   let hit = false;
   for (const victim of victims(game, self ? undefined : owner)) {
     const mine = victim.player?.id === owner;
-    const gaps = victim.spheres
-      .filter((s) => canReach(game, s.pos, pos))
-      .map((s) => Math.max(0, distance(pos, s.pos) - s.radius));
-    const gap = Math.min(Infinity, ...gaps);
+    const gap = gapTo(game, victim, pos);
     if (gap >= radius) continue;
     if (!mine) hit = true;
     const body = victim.player ?? victim.target!;
@@ -737,6 +826,11 @@ function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: num
     hurt(game, owner, victim, damage * (mine ? self : 1) * (1 - 0.6 * (gap / radius)), victim.spheres[0]!.pos);
   }
   return hit;
+}
+
+/** How far someone's body is from a blast, or infinitely far if something solid shields all of it. */
+function gapTo(game: Game, { spheres }: Victim, pos: Vec3): number {
+  return Math.min(Infinity, ...spheres.filter((s) => canReach(game, s.pos, pos)).map((s) => Math.max(0, distance(pos, s.pos) - s.radius)));
 }
 
 function pushAway(game: Game, p: Player, pos: Vec3, radius: number): void {

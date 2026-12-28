@@ -4,10 +4,12 @@ import { NOISE } from './eruption';
 
 /*
  * The dust that the boar's blow knocks up: a ring that bursts open around the place where he hits, pushed on the way he was
- * going, and a low cloud that rolls out over the ground and settles.
+ * going, and a low cloud that rolls out over the ground and settles. His shockwaves drive such a cloud before them.
  */
 
-const COUNT = 96, RING = 20, GROUND = 12;
+const COUNT = 160, RING = 20, GROUND = 12;
+/** How quickly the air stops it. */
+const DRAG = 6.5;
 const COLOUR = new THREE.Color(0xa3958a);
 
 interface Puff {
@@ -84,6 +86,24 @@ export class Dust {
     for (let i = 0; i < GROUND; i++) add(true, ((i + Math.random() * 0.6) / GROUND) * Math.PI * 2);
   }
 
+  /** A shockwave drives it out low over the ground, all around or away from a wall, as far as `radius`. */
+  roll(pos: Vec3, normal: Vec3, ground: number, radius: number): void {
+    const amount = Math.round(16 + radius * 6), upright = normal.y < 0.5, facing = Math.atan2(normal.z, normal.x);
+    for (let i = 0; i < amount; i++) {
+      const puff = this.puffs[this.next]!, share = (i + Math.random() * 0.8) / amount;
+      this.next = (this.next + 1) % COUNT;
+      const turn = upright ? facing + (share - 0.5) * Math.PI * 0.95 : share * Math.PI * 2;
+      const out = new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn));
+      puff.place.set(pos.x, ground + 0.2, pos.z).addScaledVector(out, 0.4);
+      // The air stops it just short of the edge.
+      puff.speed.copy(out).multiplyScalar(DRAG * (radius - 0.6) * (0.6 + 0.4 * Math.random())).setY(0.5 + Math.random() * 1.6);
+      puff.age = 0;
+      puff.life = 0.55 + 0.4 * Math.random();
+      puff.size = (0.45 + radius * 0.11) * (0.75 + 0.5 * Math.random());
+      puff.seed = Math.random();
+    }
+  }
+
   /** `focal` turns metres into pixels on the screen. */
   update(dt: number, focal: number): void {
     const { position, puff: about } = this.points.geometry.attributes as Record<string, THREE.BufferAttribute>;
@@ -95,7 +115,7 @@ export class Dust {
       if (gone < 1) {
         any = true;
         // The air stops it almost at once.
-        puff.speed.multiplyScalar(Math.exp(-dt * 6.5));
+        puff.speed.multiplyScalar(Math.exp(-dt * DRAG));
         puff.place.addScaledVector(puff.speed, dt);
       }
       position!.setXYZ(i, puff.place.x, puff.place.y, puff.place.z);

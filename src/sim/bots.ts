@@ -1,4 +1,4 @@
-import { HUNTERS, EMBER, BOLT, SPELLS, type SpellId } from './arsenal';
+import { HUNTERS, EMBER, BOLT, POUND, SPELLS, type SpellId } from './arsenal';
 import { firstSolidHit } from './collision';
 import { carries, centreOf, eyeOf, IDLE, TICK, wants, type Command, type Game, type Player } from './game';
 import { findPath, navFor, type Nav, type Step } from './nav';
@@ -55,6 +55,7 @@ export class Bot {
   private strafe = { side: 1, timer: 0 };
   private wantsForm = false;
   private formTimer = 0;
+  private pounces = false; // jumps to dive at someone instead of charging along the ground
 
   constructor(game: Game, private id: number, skill: Skill, private seed: number) {
     this.nav = navFor(game.room);
@@ -268,6 +269,7 @@ export class Bot {
       const charge = visible && range < 6 && me.ramCooldown <= 0 && this.random() < this.skill.trigger * 0.45;
       this.wantsForm = charge;
       if (charge) this.formTimer = 0.9;
+      this.pounces = charge && range < 3.5 && this.random() < 0.4;
     } else {
       // Skim over long distances, and past anyone who gets very close.
       this.wantsForm = !jumping && ((!visible && this.path.length > 9) || (visible && range < 3 && this.random() < 0.4));
@@ -303,6 +305,19 @@ export class Bot {
 
   private attack(me: Player, cmd: Command, range: number, aim: Vec3): void {
     const off = Math.abs(wrap(yawTo(eyeOf(me), aim) - this.yaw));
+    if (me.inForm && HUNTERS[me.hunter].form.attack === 'ram') {
+      const high = me.pos.y - this.enemy!.pos.y;
+      if (me.grounded && this.pounces && me.ramCooldown <= 0) {
+        cmd.jump = true;
+        return;
+      }
+      if (!me.grounded && high > 0.9 && me.vel.y < 1.5 && range < high / Math.tan(POUND.aim) + POUND.least.radius) {
+        this.pounces = false;
+        cmd.pitch = -Math.max(POUND.aim + 0.02, Math.atan2(high, range));
+        cmd.fire = off < 0.5;
+        return;
+      }
+    }
     if (me.inForm) {
       cmd.fire = HUNTERS[me.hunter].form.attack === 'ram' ? range < 7 && off < 0.25 : range < 2.5;
       return;

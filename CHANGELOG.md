@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 12
 
+- **12.95** (2026-12-28) Tusk's boar sends out shockwaves: from a wall he charges into nearly head-on, and from the ground when he aims down and charges in the air, wider and harder the higher he dives from. Both hurt less than a direct hit and throw everyone nearby back
 - **12.94** (2026-12-28) Fewer and thinner speed lines in the boar's dash
 - **12.93** (2026-12-28) The speed lines of the boar's dash are more see-through, and gone almost as soon as the dash is over
 - **12.92** (2026-12-28) The wind of the boar's dash is lighter: thinner, fainter and fewer streaks
