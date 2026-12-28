@@ -380,8 +380,10 @@ describe('spells', () => {
       expect(top).toBeLessThan(5);
     }
     expect(charged.top).toBeGreaterThan(tusk.top + 2);
-    expect(charged.health).toBeLessThan(tusk.health);
     expect(tusk.health).toBeLessThan(MAX_HEALTH);
+    // At most the caster's share of the blast, with no burn after it.
+    expect(charged.health).toBeLessThan(tusk.health);
+    expect(charged.health).toBeGreaterThanOrEqual(MAX_HEALTH - EMBER.chargedDamage * OWN_SPELL_BONUS * EMBER.selfDamage);
   });
 
   it('keeps the speed of a blast jump while steering along, and still lets them turn back', () => {
@@ -678,15 +680,16 @@ describe('matches', () => {
     expect(b.hits).toBe(0);
   });
 
-  it('burns the caster with their own charged ember, and gives nobody the point', () => {
+  it('hurts the caster with their own charged ember without burning them, and gives nobody the point', () => {
     const game = duel();
     const b = game.players[1]!;
     b.health = 60;
     // The first cast comes with the press and the second with the release.
     castAtFloor(game, 2);
-    expect(b.burn?.by).toBe(1);
+    expect(b.health).toBeLessThan(60);
+    expect(b.burn).toBeNull();
     b.health = 1;
-    for (let i = 0; i < 60; i++) stepGame(game, [idle, idle]);
+    castAtFloor(game, 2);
     expect(b).toMatchObject({ deaths: 1, kills: 0, burn: null });
     expect(game.players[0]!.kills).toBe(0);
   });
