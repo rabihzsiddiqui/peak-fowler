@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type { Vec3 } from '../sim/vec';
 
 /*
- * The wind that streams past as your boar dashes. Pale streaks rush from the point he is heading for out over the edges
- * of the screen, and the middle stays clear for aiming. It is one plane over the whole picture, drawn only while it blows.
+ * The wind that streams past as your boar dashes. Pale streaks rush from the middle of the screen out over its edges,
+ * and the middle stays clear for aiming. They belong to the screen like the HUD, so they stay in place however the view turns.
+ * It is one plane over the whole picture, drawn only while it blows.
  */
 
 /** How fast the streaks rush by, and how bright they get. */
@@ -18,7 +18,6 @@ const VERTEX = `
   }`;
 const FRAGMENT = `
   uniform float strength, clock, aspect;
-  uniform vec2 source;
   uniform vec3 color;
   varying vec2 at;
   float luck(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -36,7 +35,7 @@ const FRAGMENT = `
     return shown * body * smoothstep(width, width * 0.15, abs(side - drift)) * mix(0.45, 1.0, seed);
   }
   void main() {
-    vec2 out2 = (at - source) * vec2(aspect, 1.0);
+    vec2 out2 = at * vec2(aspect, 1.0);
     float turn = atan(out2.y, out2.x) / 6.2831853 + 0.5, far = log(max(length(out2), 0.02)) * 2.2;
     float light = streaks(turn, far, 46.0, ${PACE.toFixed(2)}, 1.0) + 0.7 * streaks(turn, far, 83.0, ${(PACE * 1.5).toFixed(2)}, 2.0);
     // Only around the edges: the hunter, the crosshair and whoever is ahead stay in the clear.
@@ -45,21 +44,23 @@ const FRAGMENT = `
     #include <colorspace_fragment>
   }`;
 
-/** Where on the screen a direction leads to, from -1 to 1, or where it comes from if it leads away behind the camera. */
-export function leadsTo(dir: Vec3, camera: THREE.Camera): { x: number; y: number; ahead: boolean } {
-  const seen = new THREE.Vector3().copy(dir).transformDirection(camera.matrixWorldInverse), ahead = seen.z < 0;
-  if (!ahead) seen.negate();
-  // Straight to the side there is no such point, so it stays a little way outside the picture.
-  seen.z = Math.min(seen.z, -0.25);
-  seen.applyMatrix4(camera.projectionMatrix);
-  return { x: THREE.MathUtils.clamp(seen.x, -2, 2), y: THREE.MathUtils.clamp(seen.y, -1.5, 1.5), ahead };
+/** Seconds of easing in and out, as rates: the wind picks up fast, and dies down almost as fast once a dash runs out. */
+const RISE = 26, FALL = 18;
+/** Below this share of his full speed something has stopped him, though the dash itself isn't over. */
+const STOPPED = 0.25;
+
+/** How hard it blows next, from 0 to 1. `speed` is his share of a full dash, or null when he isn't dashing. Once he is stopped, it is gone at once. */
+export function nextGust(gust: number, speed: number | null, dt: number): number {
+  if (speed !== null && speed < STOPPED) return 0;
+  const goal = speed ?? 0;
+  return gust + (goal - gust) * (1 - Math.exp(-dt * (goal > gust ? RISE : FALL)));
 }
 
 export class Wind {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 
   constructor() {
-    const uniforms = { strength: { value: 0 }, clock: { value: 0 }, aspect: { value: 1 }, source: { value: new THREE.Vector2() }, color: { value: COLOUR } };
+    const uniforms = { strength: { value: 0 }, clock: { value: 0 }, aspect: { value: 1 }, color: { value: COLOUR } };
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false }),
@@ -69,15 +70,13 @@ export class Wind {
     this.mesh.visible = false;
   }
 
-  /** `strength` is from 0 to 1, and `dir` the way he dashes. */
-  blow(strength: number, dir: Vec3, camera: THREE.PerspectiveCamera, dt: number): void {
+  /** `strength` is from 0 to 1, and `aspect` how much wider than high the screen is. */
+  blow(strength: number, aspect: number, dt: number): void {
     this.mesh.visible = strength > 0.02;
     if (!this.mesh.visible) return;
-    const { uniforms } = this.mesh.material, { x, y, ahead } = leadsTo(dir, camera);
+    const { uniforms } = this.mesh.material;
     uniforms.strength!.value = strength * BRIGHT;
-    // Seen from in front, the wind goes the other way.
-    uniforms.clock!.value += ahead ? dt : -dt;
-    uniforms.aspect!.value = camera.aspect;
-    (uniforms.source!.value as THREE.Vector2).set(x, y);
+    uniforms.clock!.value += dt;
+    uniforms.aspect!.value = aspect;
   }
 }
