@@ -705,7 +705,8 @@ function stepShots(game: Game): void {
     if (hit) {
       if (shot.kind === 'ember') {
         const launch = between(EMBER.launch, EMBER.chargedLaunch, shot.charge);
-        if (blast(game, shot.owner, hit.pos, shot.radius, shot.damage, EMBER.selfDamage, shot.burn, false, launch)) game.players[shot.owner]!.hits++;
+        const self = between(EMBER.selfDamage, EMBER.chargedSelfDamage, shot.charge);
+        if (blast(game, shot.owner, hit.pos, shot.radius, shot.damage, self, shot.burn, false, launch)) game.players[shot.owner]!.hits++;
       } else if (hit.victim) {
         game.players[shot.owner]!.hits++;
         hurt(game, shot.owner, hit.victim, shot.damage, hit.pos);
@@ -825,7 +826,7 @@ function trace(game: Game, owner: number, from: Vec3, to: Vec3, size: number): {
 }
 
 /**
- * Damages victims in range, weaker towards the edge, and pushes players. `self` is the share of it that the owner takes,
+ * Damages victims in range, weaker towards the edge, and pushes players. `self` is the damage that the owner takes,
  * `burn` how long everyone else it hurts goes on burning, and `launch` how fast it throws the owner, if not just like anyone else. Returns whether it damaged anyone else.
  */
 function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: number, self = 0, burn = 0, seed = false, launch = 0): boolean {
@@ -845,7 +846,7 @@ function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: num
     if (!mine) hit = true;
     const body = victim.player ?? victim.target!;
     if (burn && !mine && !victim.player?.shield) body.burn = { by: owner, left: burn, next: BURN.interval };
-    hurt(game, owner, victim, damage * (mine ? self : 1) * (1 - 0.6 * (gap / radius)), victim.spheres[0]!.pos);
+    hurt(game, owner, victim, (mine ? self : damage) * (1 - 0.6 * (gap / radius)), victim.spheres[0]!.pos);
   }
   return hit;
 }
