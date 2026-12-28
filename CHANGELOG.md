@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 12
 
+- **12.91** (2026-12-28) A Bolt or Ember that is being charged lights up the arena around the hand, more and more as it grows, as part of the light from spells
 - **12.90** (2026-12-28) Tusk's boar hits like he weighs something: a deep thud, dust and earth flying, a hard shake of the view for both, and whoever he rams is thrown ahead of him while he loses most of his speed. Wind streams past the edges of the screen as he dashes, and the view widens
 - **12.80** (2026-12-28) Spells and the bird's seeds light up the walls, floors and hunters around them, more for the stronger ones, with a graphics setting to turn it off. A line under the crosshair names whoever you eliminate, which can be turned off in Settings
 - **12.70** (2026-12-27) Ground fog has a higher setting, Interactive: it lies lower and thicker, swirls, parts around everyone who runs through it, and is blown aside by jumps, spells and blasts before it slowly closes again
