@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 12
 
+- **12.94** (2026-12-28) Fewer and thinner speed lines in the boar's dash
 - **12.93** (2026-12-28) The speed lines of the boar's dash are more see-through, and gone almost as soon as the dash is over
 - **12.92** (2026-12-28) The wind of the boar's dash is lighter: thinner, fainter and fewer streaks
 - **12.91** (2026-12-28) A Bolt or Ember that is being charged lights up the arena around the hand, more and more as it grows, as part of the light from spells

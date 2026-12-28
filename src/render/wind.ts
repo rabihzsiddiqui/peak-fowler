@@ -28,11 +28,11 @@ const FRAGMENT = `
     float seed = luck(vec2(own, layer)), other = luck(vec2(own, layer + 7.0));
     // Even steps in the logarithm grow with the distance, as things do that come towards you.
     float along = far * mix(0.55, 0.95, other) - clock * pace * mix(0.7, 1.3, seed) + seed * 17.0;
-    float cell = floor(along), way = fract(along), shown = step(0.58, luck(vec2(own + cell * 13.0, layer + 3.0)));
+    float cell = floor(along), way = fract(along), shown = step(0.76, luck(vec2(own + cell * 13.0, layer + 3.0)));
     // A sharp head in front with a long tail behind it, and never quite straight.
     float body = smoothstep(0.0, 0.75, way) * smoothstep(1.0, 0.9, way);
     float drift = (seed - 0.5) * 0.4 + 0.12 * sin(far * 5.0 + seed * 40.0);
-    float width = mix(0.045, 0.13, other) * (0.35 + 0.65 * way);
+    float width = mix(0.035, 0.085, other) * (0.35 + 0.65 * way);
     return shown * body * smoothstep(width, width * 0.15, abs(side - drift)) * mix(0.45, 1.0, seed);
   }
   void main() {
