@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { EMBER, HUNTERS, MINE, type HunterId } from '../sim/arsenal';
+import { EMBER, HUNTERS, MINE, RAM, type HunterId } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
-import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type Player, type Shot } from '../sim/game';
+import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type GameEvent, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import type { Theme } from '../sim/room';
 import type { Graphics } from '../settings';
@@ -15,6 +15,7 @@ import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
 import type { Heard } from './expression';
 import { type Figure, openHand } from './figure';
+import { Dust } from './dust';
 import { Eruptions, faceNear } from './eruption';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
@@ -35,6 +36,7 @@ import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
 import { Tusk } from './tusk';
+import { Wind } from './wind';
 import { WARD_LIGHT, wardOf } from './ward';
 
 const VERTICAL_FOV = 68;
@@ -83,6 +85,14 @@ const FLASH: Spray = { color: 0xffffff, spread: 0, speed: 0, life: 0.3, size: 5,
 
 /** How far a blast shakes the view, as a multiple of its size, and by how much: metres, radians and how fast it settles. */
 const QUAKE = { reach: 3.2, shift: 0.035, tilt: 0.022, fade: 6 };
+
+/** The boar's blow shakes the view harder, for him and for whoever he hits. Others feel it up to this many metres away. */
+const THUD = { shake: 1.7, others: 0.8, reach: 9 };
+/** What flies off where the boar hits, besides dust and earth: a glint that is gone at once, and grit thrown on ahead of him. */
+const JOLT: Spray = { color: 0xffc890, spread: 0, speed: 0, life: 0.13, size: 1.5, weight: 0 };
+const GRIT: Spray = { color: 0xffb066, spread: 0.3, speed: 7, life: 0.45, size: 0.1, weight: 9 };
+/** The boar's dash: degrees that the view widens by, and how fast the wind picks up and dies down. */
+const DASH = { wide: 11, rise: 26, fall: 5.5 };
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
@@ -149,6 +159,7 @@ export class View {
   private puffs: { mesh: Glow; age: number }[] = [];
   private flurry!: Flurry;
   private sparks!: Sparks;
+  private dust!: Dust;
   /** Where each shot in the air left its caster's hand, where it really was then, and the seconds until it is let go. */
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3; held: number }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
@@ -173,6 +184,8 @@ export class View {
   private carry!: Carry; // how your body carries the hand and the view along
   private time = 0;
   private quake = 0; // how hard the ground shakes, from 0 to 1
+  private wind = new Wind();
+  private rush = 0; // how hard the wind of your boar's dash blows, from 0 to 1
   private still = matchMedia('(prefers-reduced-motion: reduce)');
   private scale = 0;
   private frameTime = 1 / 60;
@@ -204,7 +217,7 @@ export class View {
     const armWarmth = new THREE.DirectionalLight(0xffd9c4, 1.5);
     armWarmth.position.set(-3, 5, 6);
     this.armScene.add(armWarmth);
-    this.scene.add(this.world);
+    this.scene.add(this.world, this.wind.mesh);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -343,6 +356,8 @@ export class View {
     add(this.flurry.mesh);
     this.sparks = new Sparks();
     add(this.sparks.points);
+    this.dust = new Dust();
+    add(this.dust.points);
     this.launches.clear();
     this.spellLights.clear();
     this.rayCasts = [];
@@ -350,7 +365,7 @@ export class View {
     if (this.arm) this.armScene.remove(this.arm.group);
     this.arm = new CastingArm(game.players[0]!.hunter);
     this.armScene.add(this.arm.group);
-    this.formBlend = this.through = this.lowered = 0;
+    this.formBlend = this.through = this.lowered = this.rush = this.quake = 0;
     this.carry = new Carry(game.players[0]!.hunter);
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
@@ -472,6 +487,7 @@ export class View {
         const away = new THREE.Vector3().copy(e.pos).distanceTo(this.camera.position) / (e.radius * QUAKE.reach);
         this.quake = Math.max(this.quake, Math.max(0, 1 - away) * (e.burning ? 1 : 0.7));
       }
+      if (e.type === 'slam') this.slam(e, game);
       // From outside, a flash tells everyone that Tusk's fire is ready.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
         const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
@@ -576,6 +592,17 @@ export class View {
     this.sparks.spray(14, feet, { ...KICKED, color });
   }
 
+  /** The boar's weight lands on someone: dust bursts open around the blow, earth and grit fly on ahead of him, and the view shakes. */
+  private slam({ by, victim, pos, dir }: Extract<GameEvent, { type: 'slam' }>, game: Game): void {
+    const at = new THREE.Vector3().copy(pos), ahead = new THREE.Vector3().copy(dir);
+    this.dust.burst(pos, dir, game.players[by]!.pos.y);
+    this.sparks.spray(1, pos, JOLT);
+    this.sparks.spray(22, pos, GRIT, ahead.clone().multiplyScalar(0.8));
+    this.flurry.burst(new THREE.Vector3(pos.x, game.players[by]!.pos.y + 0.25, pos.z), 'tusk', ahead.multiplyScalar(14));
+    const near = Math.max(0, 1 - at.distanceTo(this.camera.position) / THUD.reach);
+    this.quake = Math.max(this.quake, by === 0 || victim === 0 ? THUD.shake : THUD.others * near);
+  }
+
   private puff(pos: Vec3, size: number, color: number): void {
     const oldest = this.puffs.reduce((a, b) => (b.age > a.age ? b : a));
     oldest.age = 0;
@@ -598,11 +625,15 @@ export class View {
     const at = game.players.map((p, i) => new THREE.Vector3().copy(previous[i]!).lerp(new THREE.Vector3().copy(p.pos), alpha));
     const you = game.players[0]!;
     this.frame++;
+    // Against a wall, or once he has hit someone, there is less wind or none.
+    const dashing = !this.showcase && you.inForm && you.health > 0 && you.ramTime > 0 ? Math.min(1, Math.hypot(you.vel.x, you.vel.z) / RAM.speed) : 0;
+    this.rush += (dashing - this.rush) * (1 - Math.exp(-step * (dashing > this.rush ? DASH.rise : DASH.fall)));
     this.placeCamera(game, at[0]!, yaw, pitch, step);
     this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
     if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
     this.sight.look(this.camera);
+    this.wind.blow(this.showcase ? 0 : this.rush * (this.still.matches ? 0.4 : 1), you.ramDir, this.camera, step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
@@ -640,7 +671,9 @@ export class View {
     this.updateShots(game, alpha, step);
     if (!this.showcase) for (const p of game.players) this.gleam(p, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
-    this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
+    const focal = this.focalLength * this.renderer.getPixelRatio();
+    this.sparks.update(step, focal);
+    this.dust.update(step, focal);
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
     this.stirring.update(game, at, step);
@@ -711,7 +744,7 @@ export class View {
     this.formBlend = THREE.MathUtils.clamp(this.formBlend + (outside ? dt / FLIGHT.out : -dt / this.landing), 0, 1);
     // It bursts out of your eyes and settles behind the animal, then falls back into them faster and faster.
     const pulled = 1 - (1 - this.formBlend) ** 2;
-    const wider = this.still.matches || this.posing ? 0 : FLIGHT.wide * Math.sin(Math.PI * Math.sqrt(this.formBlend));
+    const wider = this.still.matches || this.posing ? 0 : FLIGHT.wide * Math.sin(Math.PI * Math.sqrt(this.formBlend)) + DASH.wide * this.rush;
     if (Math.abs(this.camera.fov - this.fov - wider) > 0.01) {
       this.camera.fov = this.fov + wider;
       this.camera.updateProjectionMatrix();

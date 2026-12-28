@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
 import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, RAM, SPELLS, type HunterId } from '../src/sim/arsenal';
-import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, lineUp, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
+import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, lineUp, KILLS_TO_WIN, ranking, MAX_HEALTH, stepGame, TICK, type Command, type Game, type GameEvent, type Player } from '../src/sim/game';
 import { arena, mews, testRoom, type Room, type Solid } from '../src/sim/room';
 
 const idle: Command = IDLE;
@@ -419,6 +419,47 @@ describe('movement forms', () => {
     run(game, 0.6, { fire: true });
     expect(game.targets[0]!.health).toBe(10);
     expect(game.players[0]!.pos.z).toBeLessThan(9);
+  });
+
+  /** Tusk and Kestrel on open ground, with her three metres ahead of him. */
+  function faceOff(): Game {
+    const game = create(testRoom, [{ name: 'You', hunter: 'tusk' }, { name: 'Kestrel', hunter: 'kestrel' }]);
+    game.targets = [];
+    Object.assign(game.players[0]!, { pos: { x: 4, y: 0, z: 12 }, yaw: 0, shield: 0 });
+    Object.assign(game.players[1]!, { pos: { x: 4, y: 0, z: 9 }, shield: 0 });
+    stepGame(game, [{ ...idle, form: true }, idle]);
+    return game;
+  }
+
+  it('throws whoever the boar hits ahead of him, and slows him down', () => {
+    const game = faceOff(), [boar, victim] = game.players as [Player, Player];
+    const slams: GameEvent[] = [];
+    let top = 0, fastest = 0;
+    for (let i = 0; i < 60; i++) {
+      stepGame(game, [{ ...idle, fire: i === 0 }, idle]);
+      slams.push(...game.events.filter((e) => e.type === 'slam'));
+      if (slams.length) fastest = Math.max(fastest, Math.hypot(boar.vel.x, boar.vel.z));
+      top = Math.max(top, victim.pos.y);
+    }
+    expect(slams).toHaveLength(1);
+    expect(slams[0]).toMatchObject({ by: 0, victim: 1 });
+    expect(victim.health).toBe(MAX_HEALTH - RAM.damage);
+    expect(top).toBeGreaterThan(0.4);
+    expect(9 - victim.pos.z).toBeGreaterThan(4);
+    // They fly clear of him instead of being run through.
+    expect(victim.pos.z).toBeLessThan(boar.pos.z - 1);
+    expect(fastest).toBeLessThan(RAM.push);
+  });
+
+  it('neither hurts nor throws someone who has only just come back', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    victim.shield = 5;
+    for (let i = 0; i < 30; i++) {
+      stepGame(game, [{ ...idle, fire: i === 0 }, idle]);
+      expect(game.events.some((e) => e.type === 'slam')).toBe(false);
+    }
+    expect(victim.pos.z).toBeCloseTo(9);
+    expect(victim.health).toBe(MAX_HEALTH);
   });
 });
 

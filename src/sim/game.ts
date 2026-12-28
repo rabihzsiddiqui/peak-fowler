@@ -99,6 +99,8 @@ export interface Player extends Body {
   ramTime: number;
   ramCooldown: number;
   ramHits: string[];
+  /** The way the latest charge goes. */
+  ramDir: Vec3;
   fireHeld: boolean;
   /** A press waiting for the spell to be ready, so fast tapping never loses a shot. */
   fireQueued: boolean;
@@ -108,7 +110,7 @@ export interface Player extends Body {
   coyote: number;
   /** Jumps made in the air since last touching the ground. */
   airJumps: number;
-  /** How a jump pad threw them, until they land. */
+  /** How a jump pad or a boar threw them, until they land. */
   thrown: Vec3 | null;
 }
 
@@ -162,6 +164,8 @@ export type GameEvent =
   /** A hunter's own spell has reached its strongest charge. */
   | { type: 'charged'; by: number; spell: SpellId }
   | { type: 'ray'; by: number; from: Vec3; to: Vec3 }
+  /** The boar has run into someone, or into a practice orb if there is no `victim`. `dir` is the way he was going. */
+  | { type: 'slam'; by: number; pos: Vec3; dir: Vec3; victim?: number }
   /** `seed` is one of the bird's going off, not an Ember. */
   | { type: 'blast'; by: number; pos: Vec3; radius: number; burning: boolean; seed: boolean }
   | { type: 'impact'; by: number; pos: Vec3 }
@@ -204,7 +208,7 @@ function createPlayer(id: number, { name, hunter, alternate = false }: Entrant):
     pos: vec(), vel: vec(), height: STAND_HEIGHT, grounded: true,
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
-    yaw: 0, pitch: 0, charge: 0, over: 0, burn: null, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], fireHeld: false, fireQueued: false,
+    yaw: 0, pitch: 0, charge: 0, over: 0, burn: null, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], ramDir: vec(), fireHeld: false, fireQueued: false,
     jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0, thrown: null,
   };
 }
@@ -346,7 +350,7 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
     const right = (cmd.moveX / length) * top;
     const forward = (cmd.moveY / length) * top;
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
-    // A jump pad carries whoever it threw all the way, unless they steer.
+    // A jump pad or a boar carries whoever it threw all the way, unless they steer.
     const carried = cmd.moveX || cmd.moveY ? null : p.thrown;
     const dx = (carried?.x ?? right * cos - forward * sin) - p.vel.x;
     const dz = (carried?.z ?? -right * sin - forward * cos) - p.vel.z;
@@ -545,8 +549,9 @@ function formAttack(game: Game, p: Player, cmd: Command): void {
     p.ramCooldown = RAM.cooldown;
     p.ramHits = [];
     p.thrown = null;
-    p.vel.x = -Math.sin(p.yaw) * RAM.speed;
-    p.vel.z = -Math.cos(p.yaw) * RAM.speed;
+    p.ramDir = lookDirection(p.yaw, 0);
+    p.vel.x = p.ramDir.x * RAM.speed;
+    p.vel.z = p.ramDir.z * RAM.speed;
     game.events.push({ type: 'ram', by: p.id });
   }
   if (p.ramTime <= 0) return;
@@ -556,8 +561,25 @@ function formAttack(game: Game, p: Player, cmd: Command): void {
     if (p.ramHits.includes(victim.key)) continue;
     if (!victim.spheres.some((s) => distance(centre, s.pos) < RAM.reach + s.radius)) continue;
     p.ramHits.push(victim.key);
+    // Someone who can't be hurt yet can't be thrown either.
+    if (!victim.player?.shield) slam(game, p, victim);
     hurt(game, p.id, victim, RAM.damage, victim.spheres[0]!.pos);
   }
+}
+
+/** The boar's whole weight lands on someone: it throws them ahead of him and takes most of his own speed. */
+function slam(game: Game, p: Player, { player, target }: Victim): void {
+  const dir = p.ramDir, from = centreOf(p), to = player ? centreOf(player) : target!.pos;
+  const pos = { x: between(from.x, to.x, 0.6), y: between(from.y, to.y, 0.6), z: between(from.z, to.z, 0.6) };
+  game.events.push({ type: 'slam', by: p.id, pos, dir, victim: player?.id });
+  if (!player) return;
+  player.vel = { x: dir.x * RAM.push, y: Math.max(player.vel.y, RAM.lift), z: dir.z * RAM.push };
+  player.thrown = { ...player.vel };
+  player.ramTime = 0;
+  player.grounded = false;
+  player.coyote = 0;
+  p.vel.x = dir.x * RAM.speed * RAM.after;
+  p.vel.z = dir.z * RAM.speed * RAM.after;
 }
 
 function stepShots(game: Game): void {

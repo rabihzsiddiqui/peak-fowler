@@ -482,6 +482,18 @@ const SOUNDS = [
     [air(0.6, 'band', slide(300, 1100), 0.9, swell(0.12, 0.42)), 1.3],
     ...[0, 0.11, 0.21, 0.3].map((at) => [thud(0.13, 130, 66, 0.02), 0.6, at]),
     [crackle(0.6, 30, 500, 2200, 0.007, 1), 0.45]), 0.3, 0.6)],
+  // The boar running into a body: all of his weight in one dull thud, deep and dry, with hide and bone in the first moment
+  // and a short shudder of the ground after it.
+  ['thud', 3, -37.5, () => {
+    const root = between(0.93, 1.07);
+    return press(clear(mix(0.8,
+      [air(0.03, 'low', slide(2600 * root, 800), 0.6, swell(0.0006, 0.03)), 2.6],
+      [air(0.26, 'low', slide(1300 * root, 230), 0.6, swell(0.001, 0.26)), 5],
+      [thud(0.4, 165 * root, 58, 0.05), 1.3],
+      [air(0.8, 'low', slide(165 * root, 60), 0.7, swell(0.002, 0.9)), 7],
+      [surge(0.25, tear(260 * root, 80, 0.5), 9, swell(0.002, 0.25)), 0.7])),
+      (t) => t < 0.07 ? 1 + 0.5 * Math.exp(-t / 0.02) : 1.03 / (1 + ((t - 0.07) / 0.1) ** 2) - 0.02);
+  }],
   // The bird's seed: a breath of magic let go, which starts to wind itself up.
   ['mine', 2, -45, () => echo(mix(0.7,
     [thud(0.14, between(140, 155), 70, 0.03), 0.5],
