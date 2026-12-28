@@ -35,6 +35,8 @@ const HEALTH_PICKUP = 50;
 const PAD_REACH = 1;
 
 const BLAST_PUSH = 8.5;
+/** The share of a jump's speed that a blast jump adds to. All of it would throw a hunter far above the arena. */
+const JUMP_INTO_BLAST = 0.5;
 const TARGET_RESPAWN = 2.5;
 const PICKUP_REACH = 1.2;
 const PICKUP_RESPAWN = 8;
@@ -114,6 +116,8 @@ export interface Player extends Body {
   airJumps: number;
   /** How a jump pad or a boar threw them, until they land. */
   thrown: Vec3 | null;
+  /** Whether that was their own Ember. Steering then turns their flight without slowing it down. */
+  blastJump: boolean;
 }
 
 export interface Shot {
@@ -216,7 +220,7 @@ function createPlayer(id: number, { name, hunter, alternate = false }: Entrant):
     health: 0, respawn: 0, shield: 0, kills: 0, deaths: 0, shots: 0, hits: 0,
     inForm: false, spell: HUNTERS[hunter].spell, ammo: {},
     yaw: 0, pitch: 0, charge: 0, over: 0, burn: null, cooldown: 0, ramTime: 0, ramCooldown: 0, ramHits: [], ramDir: vec(), dive: null, fireHeld: false, fireQueued: false,
-    jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0, thrown: null,
+    jumpHeld: false, formHeld: false, jumpBuffer: 0, coyote: 0, airJumps: 0, thrown: null, blastJump: false,
   };
 }
 
@@ -355,10 +359,16 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
 
   if (p.ramTime <= 0) {
     const length = Math.max(1, Math.hypot(cmd.moveX, cmd.moveY));
-    const top = p.inForm ? form.speed : speed;
+    const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
+    let top = p.inForm ? form.speed : speed;
+    if (p.blastJump) {
+      // Whatever speed they already have the way they steer is theirs to keep.
+      const steer = Math.hypot(cmd.moveX, cmd.moveY) || 1;
+      const x = (cmd.moveX * cos - cmd.moveY * sin) / steer, z = (-cmd.moveX * sin - cmd.moveY * cos) / steer;
+      top = Math.max(top, p.vel.x * x + p.vel.z * z);
+    }
     const right = (cmd.moveX / length) * top;
     const forward = (cmd.moveY / length) * top;
-    const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
     // A jump pad or a boar carries whoever it threw all the way, unless they steer.
     const carried = cmd.moveX || cmd.moveY ? null : p.thrown;
     const dx = (carried?.x ?? right * cos - forward * sin) - p.vel.x;
@@ -398,13 +408,17 @@ function movePlayer(game: Game, p: Player, cmd: Command): void {
     p.vel = { ...pad.vel };
     p.grounded = false;
     p.thrown = pad.vel;
+    p.blastJump = false;
     p.coyote = 0;
     game.events.push({ type: 'pad', by: p.id });
   }
 
   p.vel.y -= GRAVITY * TICK;
   moveBody(p, game.room.solids, TICK);
-  if (p.grounded) p.thrown = null;
+  if (p.grounded) {
+    p.thrown = null;
+    p.blastJump = false;
+  }
   if (p.grounded && !wasGrounded) game.events.push({ type: 'land', by: p.id });
 }
 
@@ -569,6 +583,7 @@ function formAttack(game: Game, p: Player, cmd: Command, before: Vec3): void {
     p.ramCooldown = RAM.cooldown;
     p.ramHits = [];
     p.thrown = null;
+    p.blastJump = false;
     if (aimsDown(p) && highUp(game, p)) {
       p.dive = p.pos.y;
       p.ramTime = POUND.time;
@@ -612,6 +627,7 @@ function slam(game: Game, p: Player, { player, target }: Victim): void {
   if (!player) return;
   player.vel = { x: dir.x * RAM.push, y: Math.max(player.vel.y, RAM.lift), z: dir.z * RAM.push };
   player.thrown = { ...player.vel };
+  player.blastJump = false;
   player.ramTime = 0;
   player.dive = null;
   player.grounded = false;
@@ -665,6 +681,7 @@ function shock(game: Game, p: Player, pos: Vec3, normal: Vec3, wave: { damage: n
       const x = player.pos.x - pos.x, z = player.pos.z - pos.z, away = Math.hypot(x, z) || 1;
       player.vel = { x: (x / away) * push * left, y: Math.max(player.vel.y, lift * left), z: (z / away) * push * left };
       player.thrown = { ...player.vel };
+      player.blastJump = false;
       player.ramTime = 0;
       player.dive = null;
       player.grounded = false;
@@ -687,7 +704,8 @@ function stepShots(game: Game): void {
     const hit = trace(game, shot.owner, from, to, shot.size);
     if (hit) {
       if (shot.kind === 'ember') {
-        if (blast(game, shot.owner, hit.pos, shot.radius, shot.damage, EMBER.selfDamage, shot.burn)) game.players[shot.owner]!.hits++;
+        const launch = between(EMBER.launch, EMBER.chargedLaunch, shot.charge);
+        if (blast(game, shot.owner, hit.pos, shot.radius, shot.damage, EMBER.selfDamage, shot.burn, false, launch)) game.players[shot.owner]!.hits++;
       } else if (hit.victim) {
         game.players[shot.owner]!.hits++;
         hurt(game, shot.owner, hit.victim, shot.damage, hit.pos);
@@ -808,12 +826,16 @@ function trace(game: Game, owner: number, from: Vec3, to: Vec3, size: number): {
 
 /**
  * Damages victims in range, weaker towards the edge, and pushes players. `self` is the share of it that the owner takes,
- * and `burn` how long everyone hurt goes on burning. Returns whether it damaged anyone else.
+ * `burn` how long everyone else it hurts goes on burning, and `launch` how fast it throws the owner, if not just like anyone else. Returns whether it damaged anyone else.
  */
-function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: number, self = 0, burn = 0, seed = false): boolean {
+function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: number, self = 0, burn = 0, seed = false, launch = 0): boolean {
   game.events.push({ type: 'blast', by: owner, pos, radius, burning: burn > 0, seed });
   // Mines never hurt their owner, so they double as a way to climb. Embers do too, at a price.
-  for (const p of game.players) if (p.health > 0) pushAway(game, p, pos, radius);
+  for (const p of game.players) {
+    if (p.health <= 0) continue;
+    if (launch && p.id === owner) blastJump(game, p, pos, radius, launch);
+    else pushAway(game, p, pos, radius);
+  }
 
   let hit = false;
   for (const victim of victims(game, self ? undefined : owner)) {
@@ -822,7 +844,7 @@ function blast(game: Game, owner: number, pos: Vec3, radius: number, damage: num
     if (gap >= radius) continue;
     if (!mine) hit = true;
     const body = victim.player ?? victim.target!;
-    if (burn && !victim.player?.shield) body.burn = { by: owner, left: burn, next: BURN.interval };
+    if (burn && !mine && !victim.player?.shield) body.burn = { by: owner, left: burn, next: BURN.interval };
     hurt(game, owner, victim, damage * (mine ? self : 1) * (1 - 0.6 * (gap / radius)), victim.spheres[0]!.pos);
   }
   return hit;
@@ -842,6 +864,21 @@ function pushAway(game: Game, p: Player, pos: Vec3, radius: number): void {
   p.vel.x += ((centre.x - pos.x) / away) * push * 0.6;
   p.vel.z += ((centre.z - pos.z) / away) * push * 0.6;
   p.vel.y = Math.max(p.vel.y, push);
+  p.grounded = false;
+  p.coyote = 0;
+}
+
+/** Throws a caster straight away from their own Ember, on top of the way they were already going. Weaker towards the edge. */
+function blastJump(game: Game, p: Player, pos: Vec3, radius: number, launch: number): void {
+  const gap = gapTo(game, { key: '', spheres: bodySpheres(p) }, pos);
+  // A boar who is already charging has too much force of his own.
+  if (gap >= radius || p.ramTime > 0) return;
+  const centre = centreOf(p), away = Math.max(distance(pos, centre), 0.4), push = launch * (1 - 0.4 * (gap / radius));
+  p.vel.x += ((centre.x - pos.x) / away) * push;
+  p.vel.y = Math.max(0, p.vel.y) * JUMP_INTO_BLAST + ((centre.y - pos.y) / away) * push;
+  p.vel.z += ((centre.z - pos.z) / away) * push;
+  p.thrown = { ...p.vel };
+  p.blastJump = true;
   p.grounded = false;
   p.coyote = 0;
 }

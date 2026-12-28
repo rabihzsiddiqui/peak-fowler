@@ -359,6 +359,51 @@ describe('spells', () => {
     expect(target.burn).toBeNull();
   });
 
+  /** The height and distance of a blast jump: a run ahead if there is a `pace`, then an Ember straight down in mid-jump. */
+  function blastJump(hunter: HunterId, charge: number, pace = 0) {
+    const game = createGame({ ...arena, solids: [arena.solids[0]!], pads: [], pickups: [] }, hunter), p = game.players[0]!;
+    p.pos = { x: 0, y: 0, z: 15 };
+    p.spell = 'ember';
+    p.ammo.ember = 1;
+    const cmd = { pitch: -1.5, moveY: pace };
+    if (charge) run(game, charge, { pitch: -1.5, charge: true });
+    run(game, 0.05, { ...cmd, jump: true, charge: charge > 0 });
+    let top = 0;
+    run(game, 3, { ...cmd, fire: !charge }, () => (top = p.grounded ? top : Math.max(top, p.pos.y)));
+    return { top, health: p.health };
+  }
+
+  it('throws its caster onto a balcony, and a charged one throws tusk further', () => {
+    const kestrel = blastJump('kestrel', 0), tusk = blastJump('tusk', 0), charged = blastJump('tusk', EMBER.chargeTime + 0.1);
+    for (const { top } of [kestrel, tusk]) {
+      expect(top).toBeGreaterThan(3.8);
+      expect(top).toBeLessThan(5);
+    }
+    expect(charged.top).toBeGreaterThan(tusk.top + 2);
+    expect(tusk.health).toBeLessThan(MAX_HEALTH);
+    // At most the caster's share of the blast, with no burn after it.
+    expect(charged.health).toBeLessThan(tusk.health);
+    expect(charged.health).toBeGreaterThanOrEqual(MAX_HEALTH - EMBER.chargedDamage * OWN_SPELL_BONUS * EMBER.selfDamage);
+  });
+
+  it('keeps the speed of a blast jump while steering along, and still lets them turn back', () => {
+    const fly = (moveY: number) => {
+      const game = at(0, 0, 14), p = game.players[0]!;
+      run(game, 0.2, { moveY: 1 });
+      // From a blast behind them.
+      game.shots.push({ id: 1, owner: 0, kind: 'ember', pos: { x: 0, y: 0.1, z: p.pos.z + 1 }, vel: { x: 0, y: -20, z: 0 }, life: 1, damage: 1, size: 0.1, radius: EMBER.radius, burn: 0, charge: 0, over: false });
+      run(game, 0.05, { moveY });
+      const speed = -p.vel.z;
+      run(game, 0.3, { moveY });
+      expect(p.grounded).toBe(false);
+      return { speed, after: -p.vel.z };
+    };
+    const along = fly(1), against = fly(-1);
+    expect(along.speed).toBeGreaterThan(8.5);
+    expect(along.after).toBeGreaterThanOrEqual(along.speed - 0.01);
+    expect(against.after).toBeLessThan(against.speed - 5);
+  });
+
   it('hits instantly with the ray', () => {
     const game = createGame(testRoom);
     game.players[0]!.ammo.ray = 1;
@@ -635,15 +680,16 @@ describe('matches', () => {
     expect(b.hits).toBe(0);
   });
 
-  it('burns the caster with their own charged ember, and gives nobody the point', () => {
+  it('hurts the caster with their own charged ember without burning them, and gives nobody the point', () => {
     const game = duel();
     const b = game.players[1]!;
     b.health = 60;
     // The first cast comes with the press and the second with the release.
     castAtFloor(game, 2);
-    expect(b.burn?.by).toBe(1);
+    expect(b.health).toBeLessThan(60);
+    expect(b.burn).toBeNull();
     b.health = 1;
-    for (let i = 0; i < 60; i++) stepGame(game, [idle, idle]);
+    castAtFloor(game, 2);
     expect(b).toMatchObject({ deaths: 1, kills: 0, burn: null });
     expect(game.players[0]!.kills).toBe(0);
   });
