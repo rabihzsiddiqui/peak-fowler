@@ -615,7 +615,7 @@ export class View {
   private shock({ by, pos, normal, radius, force }: Extract<GameEvent, { type: 'shock' }>, game: Game): void {
     const { solids } = game.room, away = new THREE.Vector3().copy(normal);
     this.shockwaves.burst(pos, normal, radius);
-    this.dust.roll(pos, normal, groundOf(pos, normal, solids)?.at.y ?? pos.y, radius);
+    this.dust.roll(pos, normal, groundOf(pos, normal, solids)?.at.y ?? pos.y, radius, solids);
     const place = new THREE.Vector3().copy(pos).addScaledVector(away, 0.25);
     this.sparks.spray(Math.round(14 + 20 * force), place, GRIT, away.clone().multiplyScalar(0.5));
     for (let i = 0; i < (force > 0.6 ? 2 : 1); i++) this.flurry.burst(place, 'tusk', away.clone().multiplyScalar(8 + 6 * force));

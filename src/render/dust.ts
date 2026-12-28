@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { firstSolidHit } from '../sim/collision';
+import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 import { NOISE } from './eruption';
 
@@ -8,6 +10,8 @@ import { NOISE } from './eruption';
  */
 
 const COUNT = 160, RING = 20, GROUND = 12;
+/** Puffs that a shockwave drives up a wall. */
+const CLIMB = 16;
 /** How quickly the air stops it. */
 const DRAG = 6.5;
 const COLOUR = new THREE.Color(0xa3958a);
@@ -86,21 +90,32 @@ export class Dust {
     for (let i = 0; i < GROUND; i++) add(true, ((i + Math.random() * 0.6) / GROUND) * Math.PI * 2);
   }
 
-  /** A shockwave drives it out low over the ground, all around or away from a wall, as far as `radius`. */
-  roll(pos: Vec3, normal: Vec3, ground: number, radius: number): void {
-    const amount = Math.round(16 + radius * 6), upright = normal.y < 0.5, facing = Math.atan2(normal.z, normal.x);
-    for (let i = 0; i < amount; i++) {
-      const puff = this.puffs[this.next]!, share = (i + Math.random() * 0.8) / amount;
+  /** A shockwave drives it out low over the ground, as far as `radius`, and from a wall also up and across that wall. It stops short of anything solid. */
+  roll(pos: Vec3, normal: Vec3, ground: number, radius: number, solids: Solid[]): void {
+    const upright = normal.y < 0.5, facing = Math.atan2(normal.z, normal.x), size = 0.45 + radius * 0.11;
+    const heart = new THREE.Vector3().copy(pos).addScaledVector(normal as THREE.Vector3, upright ? size * 0.7 : 0);
+    const add = (out: THREE.Vector3, height: number, lift: number) => {
+      const puff = this.puffs[this.next]!, far = radius - 0.6;
       this.next = (this.next + 1) % COUNT;
-      const turn = upright ? facing + (share - 0.5) * Math.PI * 0.95 : share * Math.PI * 2;
-      const out = new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn));
-      puff.place.set(pos.x, ground + 0.2, pos.z).addScaledVector(out, 0.4);
+      puff.place.copy(heart).setY(height).addScaledVector(out, 0.3);
+      const free = (firstSolidHit(puff.place, new THREE.Vector3().copy(puff.place).addScaledVector(out, far + size), solids) ?? 1) * (far + size) - size;
       // The air stops it just short of the edge.
-      puff.speed.copy(out).multiplyScalar(DRAG * (radius - 0.6) * (0.6 + 0.4 * Math.random())).setY(0.5 + Math.random() * 1.6);
+      puff.speed.copy(out).multiplyScalar(DRAG * Math.max(0, Math.min(far, free)) * (0.6 + 0.4 * Math.random()));
+      puff.speed.y += lift;
       puff.age = 0;
       puff.life = 0.55 + 0.4 * Math.random();
-      puff.size = (0.45 + radius * 0.11) * (0.75 + 0.5 * Math.random());
+      puff.size = size * (0.75 + 0.5 * Math.random());
       puff.seed = Math.random();
+    };
+    const amount = Math.round(16 + radius * 6);
+    for (let i = 0; i < amount; i++) {
+      const share = (i + Math.random() * 0.8) / amount, turn = upright ? facing + (share - 0.5) * Math.PI * 0.85 : share * Math.PI * 2;
+      add(new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn)), ground + 0.2, 0.5 + Math.random() * 1.6);
+    }
+    if (!upright) return;
+    for (let i = 0; i < CLIMB; i++) {
+      const turn = ((i + Math.random() * 0.8) / CLIMB) * Math.PI;
+      add(new THREE.Vector3(-normal.z * Math.cos(turn), Math.sin(turn), normal.x * Math.cos(turn)), pos.y + 0.2, 0);
     }
   }
 

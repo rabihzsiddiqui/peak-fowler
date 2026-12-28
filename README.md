@@ -71,7 +71,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `flick.ts` is the cast of a quick Bolt in first person: the arm, the wrist and each finger, and how one shot flows into the next.
     - `downfall.ts` is what is seen when someone is defeated.
     - `splash.ts` is a charged Bolt landing: a flash, splinters of light, and threads of it that fork over the surface it struck.
-    - `shockwave.ts` is the wave that runs over the ground when the boar charges into a wall or dives at the ground, and the cracks he leaves. `dust.ts` is the dust that his blows knock up, and `wind.ts` the wind that streams past the edges of the screen as he dashes.
+    - `shockwave.ts` is the wave that runs over the ground, up walls and around corners when the boar charges into a wall or dives at the ground, and the cracks he leaves. `dust.ts` is the dust that his blows knock up, and `wind.ts` the wind that streams past the edges of the screen as he dashes.
     - `eruption.ts` is Ember's blast: fire that turns to smoke, a wave as wide as the damage, a flash of light and a scorch mark.
     - `bloom.ts` draws the bird's seeds and the burst they open into, and `beam.ts` draws Ray.
     - `morph.ts` makes a hunter and their animal grow into each other: head to head, arm to wing or front leg, each part moves, turns and resizes until the two match.
