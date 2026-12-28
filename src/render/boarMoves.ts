@@ -71,6 +71,10 @@ export interface BoarState {
   grounded: boolean;
   /** Seconds until he can ram again. */
   cooldown: number;
+  /** Whether he rams right now. A wall can stop him early. */
+  ramming?: boolean;
+  /** How steeply he dives at the ground, in radians. */
+  dive?: number;
 }
 
 /** Where in a full stride each foot lands. At a trot, opposite feet go together. */
@@ -156,6 +160,8 @@ export class BoarMoves {
   private flight = new Spring(19, 0.8);
   private jolt = { left: 0, hard: 0 };
   private rammed = 99;
+  private charging = false;
+  private plunge = new Spring(26, 0.8);
   /** The side he tosses his head to. */
   private side = 1;
   private nod = new Spring(16, 0.5);
@@ -193,6 +199,11 @@ export class BoarMoves {
       this.rammed = 0;
       this.side = -this.side;
     } else this.rammed += dt;
+    // He keeps his tusks down for as long as he dives, and tosses them up as soon as something stops him.
+    if (state.dive) this.rammed = min(this.rammed, RAM.time - 0.02);
+    else if (this.charging && !state.ramming) this.rammed = max(this.rammed, RAM.time - 0.02);
+    this.charging = state.ramming === true;
+    const plunge = this.plunge.follow(state.dive ?? 0, dt);
     const [ramLow, ramPitch, ramHead, ramLong, ramming] = follow(RAMS, this.rammed) as [number, number, number, number, number];
     const toss = smooth(this.rammed, RAM.time, RAM.time + 0.1) * (1 - smooth(this.rammed, RAM.time + 0.15, RAM.time + 0.45));
 
@@ -252,7 +263,7 @@ export class BoarMoves {
     pose.heading = heading * whole;
     const bob = wave(0.93) * 0.042 * gallop * going + wave(0.2, 2) * 0.02 * trot;
     pose.height = (bob - 0.035 * going * mix(0.4, 1, gallop) - ramLow + (fore + hind) / 2 - 0.012 * calm - paw[3] * 0.012 - played * 0.03 - pivot * 0.02) * whole;
-    pose.pitch = (wave(0.2) * 0.085 * gallop * going + ramPitch + (fore - hind) / 0.62 + climbing * 0.42 - falling * 0.3 + paw[3] * 0.02 - sniffing * 0.05) * whole;
+    pose.pitch = (wave(0.2) * 0.085 * gallop * going + ramPitch + (fore - hind) / 0.62 + climbing * 0.42 - falling * 0.3 - plunge * 0.75 + paw[3] * 0.02 - sniffing * 0.05) * whole;
     pose.roll = (lean + wave(0.33) * 0.045 * gallop * going + wave(0.27) * 0.05 * trot + sin(time * 0.63) * 0.012 * calm + rattle * 0.1) * whole;
     const stretch = -gathered * 0.5 + climbing * 0.9 - hanging * 0.6;
     pose.long = (ramLong + stretch * 0.03 + surge * 0.015) * whole;

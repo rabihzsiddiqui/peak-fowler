@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { gathered } from './render/figure';
 import { atPeak, magicColour, skinOf } from './render/palette';
 import { EMBER, HUNTERS, MINE, RAM, type HunterId } from './sim/arsenal';
-import { jumpsLeft, TICK, type Mine, type Player } from './sim/game';
+import { aimsDown, jumpsLeft, TICK, type Mine, type Player } from './sim/game';
 import { n, svg } from './svg';
 
 /** One of the three floating lines, placed around the middle of the screen. Sizes are in pixels. */
@@ -83,7 +83,9 @@ function beastShape(p: Player): Shape {
   }
   // The arrows run ahead of him as he charges.
   const rush = p.ramTime > 0 ? 1 : 0;
-  const arrow = (i: number): Line => ({ angle: i === 2 ? -270 : 90, distance: 9 - i * (9 + rush * 5) - rush * 9, length: 19 - i * 3.5, width: 3.2 - i * 0.4, turn: 0, bend: 6.5 - i });
+  // They turn over to show that he will dive.
+  const down = aimsDown(p) || p.dive !== null;
+  const arrow = (i: number): Line => ({ angle: i === 2 ? -270 : 90, distance: 9 - i * (9 + rush * 5) - rush * 9, length: 19 - i * 3.5, width: 3.2 - i * 0.4, turn: down ? 180 : 0, bend: 6.5 - i });
   return { ...shared, ring: 14, dot: 0, line: [arrow(0), arrow(1), arrow(2)] };
 }
 

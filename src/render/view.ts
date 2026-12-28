@@ -16,6 +16,7 @@ import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
 import type { Heard } from './expression';
 import { type Figure, openHand } from './figure';
 import { Dust } from './dust';
+import { groundOf, Shockwaves } from './shockwave';
 import { Eruptions, faceNear } from './eruption';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
@@ -36,7 +37,7 @@ import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
 import { Tusk } from './tusk';
-import { Wind } from './wind';
+import { nextGust, Wind } from './wind';
 import { WARD_LIGHT, wardOf } from './ward';
 
 const VERTICAL_FOV = 68;
@@ -88,11 +89,13 @@ const QUAKE = { reach: 3.2, shift: 0.035, tilt: 0.022, fade: 6 };
 
 /** The boar's blow shakes the view harder, for him and for whoever he hits. Others feel it up to this many metres away. */
 const THUD = { shake: 1.7, others: 0.8, reach: 9 };
+/** His shockwave: how much a weak one and a strong one shake his own view, and how far away others feel it, as a multiple of its reach. */
+const SHOCK = { weak: 0.8, strong: 1.7, reach: 2.6 };
 /** What flies off where the boar hits, besides dust and earth: a glint that is gone at once, and grit thrown on ahead of him. */
 const JOLT: Spray = { color: 0xffc890, spread: 0, speed: 0, life: 0.13, size: 1.5, weight: 0 };
 const GRIT: Spray = { color: 0xffb066, spread: 0.3, speed: 7, life: 0.45, size: 0.1, weight: 9 };
-/** The boar's dash: degrees that the view widens by, and how fast that and the wind come and go. The wind is gone well before the view has settled. */
-const DASH = { wide: 11, rise: 26, fall: 5.5, still: 18 };
+/** The boar's dash: degrees that the view widens by, and how fast that comes and goes. The wind is gone well before the view has settled. */
+const DASH = { wide: 11, rise: 26, fall: 5.5 };
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
@@ -160,6 +163,7 @@ export class View {
   private flurry!: Flurry;
   private sparks!: Sparks;
   private dust!: Dust;
+  private shockwaves!: Shockwaves;
   /** Where each shot in the air left its caster's hand, where it really was then, and the seconds until it is let go. */
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3; held: number }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
@@ -359,6 +363,8 @@ export class View {
     add(this.sparks.points);
     this.dust = new Dust();
     add(this.dust.points);
+    this.shockwaves = new Shockwaves(game.room.solids);
+    add(this.shockwaves.group);
     this.launches.clear();
     this.spellLights.clear();
     this.rayCasts = [];
@@ -489,6 +495,9 @@ export class View {
         this.quake = Math.max(this.quake, Math.max(0, 1 - away) * (e.burning ? 1 : 0.7));
       }
       if (e.type === 'slam') this.slam(e, game);
+      if (e.type === 'shock') this.shock(e, game);
+      // What sends out his shockwave has stopped him dead, and the wind with him.
+      if (e.type === 'shock' && e.by === 0) this.gust = 0;
       // From outside, a flash tells everyone that Tusk's fire is ready.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
         const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
@@ -604,6 +613,19 @@ export class View {
     this.quake = Math.max(this.quake, by === 0 || victim === 0 ? THUD.shake : THUD.others * near);
   }
 
+  /** The boar has struck a wall or the ground: it cracks, and a wave of dust runs out from there with earth and grit flying up. */
+  private shock({ by, pos, normal, radius, force }: Extract<GameEvent, { type: 'shock' }>, game: Game): void {
+    const { solids } = game.room, away = new THREE.Vector3().copy(normal);
+    this.shockwaves.burst(pos, normal, radius);
+    this.dust.roll(pos, normal, groundOf(pos, normal, solids)?.at.y ?? pos.y, radius, solids);
+    const place = new THREE.Vector3().copy(pos).addScaledVector(away, 0.25);
+    this.sparks.spray(Math.round(14 + 20 * force), place, GRIT, away.clone().multiplyScalar(0.5));
+    for (let i = 0; i < (force > 0.6 ? 2 : 1); i++) this.flurry.burst(place, 'tusk', away.clone().multiplyScalar(8 + 6 * force));
+    const strength = THREE.MathUtils.lerp(SHOCK.weak, SHOCK.strong, force);
+    const near = Math.max(0, 1 - place.distanceTo(new THREE.Vector3().copy(game.players[0]!.pos)) / (radius * SHOCK.reach));
+    this.quake = Math.max(this.quake, strength * (by === 0 ? 1 : near));
+  }
+
   private puff(pos: Vec3, size: number, color: number): void {
     const oldest = this.puffs.reduce((a, b) => (b.age > a.age ? b : a));
     oldest.age = 0;
@@ -627,15 +649,15 @@ export class View {
     const you = game.players[0]!;
     this.frame++;
     // Against a wall, or once he has hit someone, there is less wind or none.
-    const dashing = !this.showcase && you.inForm && you.health > 0 && you.ramTime > 0 ? Math.min(1, Math.hypot(you.vel.x, you.vel.z) / RAM.speed) : 0;
+    const dashing = !this.showcase && you.inForm && you.health > 0 && you.ramTime > 0 ? Math.min(1, Math.hypot(you.vel.x, you.dive === null ? 0 : you.vel.y, you.vel.z) / RAM.speed) : 0;
     this.rush += (dashing - this.rush) * (1 - Math.exp(-step * (dashing > this.rush ? DASH.rise : DASH.fall)));
-    this.gust += (dashing - this.gust) * (1 - Math.exp(-step * (dashing > this.gust ? DASH.rise : DASH.still)));
+    this.gust = nextGust(this.gust, you.ramTime > 0 ? dashing : null, step);
     this.placeCamera(game, at[0]!, yaw, pitch, step);
     this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
     if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
     this.sight.look(this.camera);
-    this.wind.blow(this.showcase ? 0 : this.gust * (this.still.matches ? 0.4 : 1), you.ramDir, this.camera, step);
+    this.wind.blow(this.showcase ? 0 : this.gust * (this.still.matches ? 0.4 : 1), this.camera.aspect, step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 
@@ -657,6 +679,7 @@ export class View {
       this.spellLights.shine({ ...pos, y: pos.y + 0.45 }, deep.clone().lerp(light, 0.4), seedLight(1 - Math.max(0, fuse) / MINE.fuse));
     }
     this.eruptions.update(step);
+    this.shockwaves.update(step);
     this.splashes.update(step);
     this.downfalls.update(step);
     for (const avatar of this.avatars) {

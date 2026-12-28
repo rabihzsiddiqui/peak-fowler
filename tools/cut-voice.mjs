@@ -1,5 +1,5 @@
 // Cuts Kestrel's voice out of Rabih's recordings, and makes Tusk's from them: node tools/cut-voice.mjs <folder with the MP3s>.
-// Needs ffmpeg with the rubberband filter.
+// To build only some lines, name them after the folder. Needs ffmpeg with the rubberband filter.
 // Every take is as loud to the ear as the others of its kind, measured where it is loudest, because takes differ in length.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -54,6 +54,11 @@ const TUSK = {
   'voice-tusk-strain': [-22.5, 0.4, 1, ['ChargeKestrel3Long', 0.4, 1.28], ['ChargeKestrel4Long', 0.34, 0.97]],
   'voice-tusk-cast': [-19.5, 0.34, 1.05, ['ChargeKestrel', 0.19, 0.6], ['ChargeKestrel', 2.64, 2.95], ['ChargeKestrel2', 2.99, 3.32], ['DoubleJumpKestrel', 0.13, 0.35]],
   'voice-tusk-overcast': [-18, 0.33, 1.1, ['ChargeKestrel3Long', 1.7, 2.56], ['ChargeKestrel4Long', 1.5, 2.42], ['ChargeKestrel', 1.24, 2.1], ['ChargeKestrel2', 1.64, 2.6]],
+  // Setting off as the boar: snarls and grunts that are strong almost at once, because the charge is over in a third of a second.
+  // The first two are him straining to charge a spell, deeper and quicker. The others he says nowhere else. Her breathier
+  // shouts are left out, as they turn into a hiss at his size.
+  'voice-tusk-ram': [-20.5, 0.34, 0.85, ['ChargeKestrel4Long', 0.42, 0.97], ['ChargeKestrel3Long', 0.72, 1.28], ['ChargeKestrel2', 0.24, 0.9],
+    ['DoubleJumpKestrel', 3.225, 3.55], ['DoubleJumpKestrel', 3.99, 4.26]],
   'voice-tusk-light': [-20, 0.4, 1.05, ['heavykestrel', 2.43, 2.77], ['heavykestrel', 4.155, 4.54], ['lightpainkestrel', 3.3, 3.72], ['DoubleJumpKestrel', 2.63, 2.86], ['lightpainkestrel', 2.62, 2.86]],
   'voice-tusk-heavy': [-17.5, 0.4, 1.1, ['heavykestrel', 0.145, 0.66], ['heavykestrel', 1.37, 2.05], ['heavykestrel', 3.02, 3.41], ['TransformKestrel1', 2.275, 2.8]],
   'voice-tusk-death': [-15.5, 0.3, 1.6, ['DeathKestrel1', 0.24, 1], ['DeathKestrel2', 0.38, 1.13]],
@@ -183,13 +188,16 @@ function save(name, sound, target) {
   console.log(name.padEnd(18), `${(sound.length / RATE).toFixed(2)} s, peak ${peak.toFixed(2)}`);
 }
 
+const wanted = (name) => process.argv.length < 4 || process.argv.slice(3).includes(name);
 for (const [name, [target, ...takes]] of Object.entries(LINES)) {
+  if (!wanted(name)) continue;
   takes.forEach(([from, start, end], i) => {
     const take = trim(recording(from).slice(Math.round(start * RATE), Math.round(end * RATE)));
     save(`${name}-${i + 1}`, name === 'voice-strain' ? level(take) : take, target);
   });
 }
 for (const [name, [target, deep, time, ...takes]] of Object.entries(TUSK)) {
+  if (!wanted(name)) continue;
   takes.forEach(([from, start, end], i) => {
     // No two takes are quite as deep.
     const take = trim(giant(recording(from).slice(Math.round(start * RATE), Math.round(end * RATE)), deep * (1 + 0.05 * ((i % 3) - 1)), time));

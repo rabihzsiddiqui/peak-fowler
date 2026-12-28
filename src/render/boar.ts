@@ -98,6 +98,7 @@ export class Boar implements Figure {
     const flight = t > 0 && t < 1 ? flightOf(change, timeOf(change, 'tusk')) : { aloft: false, up: 0 };
     const pose = this.moves.update({
       right: drift.x, up: drift.y + flight.up, ahead: -drift.z, yaw: this.group.rotation.y, pitch, grounded: p.grounded && !flight.aloft, cooldown: p.ramCooldown,
+      ramming: p.ramTime > 0, dive: p.dive === null ? 0 : Math.asin(-p.ramDir.y),
     }, whole, dt);
 
     // He lands heavily: squashed by it, then springing back up past his full height. Before he jumps back up, he crouches.

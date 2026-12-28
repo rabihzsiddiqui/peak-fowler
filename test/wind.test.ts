@@ -1,24 +1,21 @@
-import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { leadsTo } from '../src/render/wind';
+import { nextGust } from '../src/render/wind';
 
 describe('the wind of a dash', () => {
-  const camera = new THREE.PerspectiveCamera(68, 16 / 9);
-  const look = (yaw: number, pitch = 0) => {
-    camera.rotation.set(pitch, yaw, 0, 'YXZ');
-    camera.updateMatrixWorld();
-    return leadsTo({ x: 0, y: 0, z: -1 }, camera);
+  const after = (seconds: number, from: number, speed: number | null) => {
+    let gust = from;
+    for (let t = 0; t < seconds; t += 1 / 60) gust = nextGust(gust, speed, 1 / 60);
+    return gust;
   };
 
-  it('streams from the point he is heading for', () => {
-    const { x, y, ahead } = look(0);
-    expect([x, y, ahead]).toEqual([expect.closeTo(0), expect.closeTo(0), true]);
-    expect(look(0.3).x).toBeGreaterThan(0.2);
-    expect(look(0, -0.3).y).toBeGreaterThan(0.2);
+  it('picks up fast, and dies down when a dash runs out', () => {
+    expect(after(0.15, 0, 1)).toBeGreaterThan(0.9);
+    expect(after(1 / 60, 1, null)).toBeGreaterThan(0.5);
+    expect(after(0.25, 1, null)).toBeLessThan(0.02);
   });
 
-  it('streams the other way when seen from in front, and never from too far off', () => {
-    expect(look(Math.PI)).toMatchObject({ x: expect.closeTo(0), ahead: false });
-    for (let yaw = -3; yaw < 3; yaw += 0.1) expect(Math.abs(look(yaw).x)).toBeLessThanOrEqual(2);
+  it('is gone at once when something stops him', () => {
+    expect(nextGust(1, 0, 1 / 60)).toBe(0);
+    expect(nextGust(1, 0.4, 1 / 60)).toBeGreaterThan(0.4);
   });
 });

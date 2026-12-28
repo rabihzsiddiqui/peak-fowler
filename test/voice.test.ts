@@ -32,6 +32,16 @@ describe('what the hunters say', () => {
     expect(said({ type: 'hit', by: 0, pos, victim: 3, damage: 10 })).toBe('light');
   });
 
+  it('snarls as the boar charges, but not at every charge in a row', () => {
+    expect(said({ type: 'ram', by: 3 })).toBe('ram');
+    const voice = new Voice();
+    voice.speak('change', 5, 0.7);
+    expect(voice.wants('ram', 5.1)).toBe(true);
+    voice.speak('ram', 5.1, 0.5);
+    expect([6.3, 7.5].map((now) => voice.wants('ram', now))).toEqual([false, true]);
+    expect(voice.wants('heavy', 5.2)).toBe(true);
+  });
+
   it('is silent as a bird until she is defeated', () => {
     expect(said({ type: 'hit', by: 0, pos, victim: 2, damage: 48 })).toBeUndefined();
     expect(said({ type: 'destroyed', by: 0, pos, victim: 2 })).toBe('death');

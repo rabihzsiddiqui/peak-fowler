@@ -1,13 +1,19 @@
 import * as THREE from 'three';
+import { firstSolidHit } from '../sim/collision';
+import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 import { NOISE } from './eruption';
 
 /*
  * The dust that the boar's blow knocks up: a ring that bursts open around the place where he hits, pushed on the way he was
- * going, and a low cloud that rolls out over the ground and settles.
+ * going, and a low cloud that rolls out over the ground and settles. His shockwaves drive such a cloud before them.
  */
 
-const COUNT = 96, RING = 20, GROUND = 12;
+const COUNT = 160, RING = 20, GROUND = 12;
+/** Puffs that a shockwave drives up a wall. */
+const CLIMB = 16;
+/** How quickly the air stops it. */
+const DRAG = 6.5;
 const COLOUR = new THREE.Color(0xa3958a);
 
 interface Puff {
@@ -84,6 +90,35 @@ export class Dust {
     for (let i = 0; i < GROUND; i++) add(true, ((i + Math.random() * 0.6) / GROUND) * Math.PI * 2);
   }
 
+  /** A shockwave drives it out low over the ground, as far as `radius`, and from a wall also up and across that wall. It stops short of anything solid. */
+  roll(pos: Vec3, normal: Vec3, ground: number, radius: number, solids: Solid[]): void {
+    const upright = normal.y < 0.5, facing = Math.atan2(normal.z, normal.x), size = 0.45 + radius * 0.11;
+    const heart = new THREE.Vector3().copy(pos).addScaledVector(normal as THREE.Vector3, upright ? size * 0.7 : 0);
+    const add = (out: THREE.Vector3, height: number, lift: number) => {
+      const puff = this.puffs[this.next]!, far = radius - 0.6;
+      this.next = (this.next + 1) % COUNT;
+      puff.place.copy(heart).setY(height).addScaledVector(out, 0.3);
+      const free = (firstSolidHit(puff.place, new THREE.Vector3().copy(puff.place).addScaledVector(out, far + size), solids) ?? 1) * (far + size) - size;
+      // The air stops it just short of the edge.
+      puff.speed.copy(out).multiplyScalar(DRAG * Math.max(0, Math.min(far, free)) * (0.6 + 0.4 * Math.random()));
+      puff.speed.y += lift;
+      puff.age = 0;
+      puff.life = 0.55 + 0.4 * Math.random();
+      puff.size = size * (0.75 + 0.5 * Math.random());
+      puff.seed = Math.random();
+    };
+    const amount = Math.round(16 + radius * 6);
+    for (let i = 0; i < amount; i++) {
+      const share = (i + Math.random() * 0.8) / amount, turn = upright ? facing + (share - 0.5) * Math.PI * 0.85 : share * Math.PI * 2;
+      add(new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn)), ground + 0.2, 0.5 + Math.random() * 1.6);
+    }
+    if (!upright) return;
+    for (let i = 0; i < CLIMB; i++) {
+      const turn = ((i + Math.random() * 0.8) / CLIMB) * Math.PI;
+      add(new THREE.Vector3(-normal.z * Math.cos(turn), Math.sin(turn), normal.x * Math.cos(turn)), pos.y + 0.2, 0);
+    }
+  }
+
   /** `focal` turns metres into pixels on the screen. */
   update(dt: number, focal: number): void {
     const { position, puff: about } = this.points.geometry.attributes as Record<string, THREE.BufferAttribute>;
@@ -95,7 +130,7 @@ export class Dust {
       if (gone < 1) {
         any = true;
         // The air stops it almost at once.
-        puff.speed.multiplyScalar(Math.exp(-dt * 6.5));
+        puff.speed.multiplyScalar(Math.exp(-dt * DRAG));
         puff.place.addScaledVector(puff.speed, dt);
       }
       position!.setXYZ(i, puff.place.x, puff.place.y, puff.place.z);
