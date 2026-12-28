@@ -37,7 +37,7 @@ import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
 import { Tusk } from './tusk';
-import { Wind } from './wind';
+import { nextGust, Wind } from './wind';
 import { WARD_LIGHT, wardOf } from './ward';
 
 const VERTICAL_FOV = 68;
@@ -94,8 +94,8 @@ const SHOCK = { weak: 0.8, strong: 1.7, reach: 2.6 };
 /** What flies off where the boar hits, besides dust and earth: a glint that is gone at once, and grit thrown on ahead of him. */
 const JOLT: Spray = { color: 0xffc890, spread: 0, speed: 0, life: 0.13, size: 1.5, weight: 0 };
 const GRIT: Spray = { color: 0xffb066, spread: 0.3, speed: 7, life: 0.45, size: 0.1, weight: 9 };
-/** The boar's dash: degrees that the view widens by, and how fast that and the wind come and go. The wind is gone well before the view has settled. */
-const DASH = { wide: 11, rise: 26, fall: 5.5, still: 18 };
+/** The boar's dash: degrees that the view widens by, and how fast that comes and goes. The wind is gone well before the view has settled. */
+const DASH = { wide: 11, rise: 26, fall: 5.5 };
 
 const SLOW_FRAME = 1 / 50;
 const SCALES = [1, 0.8, 0.65, 0.5];
@@ -496,6 +496,8 @@ export class View {
       }
       if (e.type === 'slam') this.slam(e, game);
       if (e.type === 'shock') this.shock(e, game);
+      // What sends out his shockwave has stopped him dead, and the wind with him.
+      if (e.type === 'shock' && e.by === 0) this.gust = 0;
       // From outside, a flash tells everyone that Tusk's fire is ready.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
         const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
@@ -649,13 +651,13 @@ export class View {
     // Against a wall, or once he has hit someone, there is less wind or none.
     const dashing = !this.showcase && you.inForm && you.health > 0 && you.ramTime > 0 ? Math.min(1, Math.hypot(you.vel.x, you.dive === null ? 0 : you.vel.y, you.vel.z) / RAM.speed) : 0;
     this.rush += (dashing - this.rush) * (1 - Math.exp(-step * (dashing > this.rush ? DASH.rise : DASH.fall)));
-    this.gust += (dashing - this.gust) * (1 - Math.exp(-step * (dashing > this.gust ? DASH.rise : DASH.still)));
+    this.gust = nextGust(this.gust, you.ramTime > 0 ? dashing : null, step);
     this.placeCamera(game, at[0]!, yaw, pitch, step);
     this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
     if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
     this.sight.look(this.camera);
-    this.wind.blow(this.showcase ? 0 : this.gust * (this.still.matches ? 0.4 : 1), you.ramDir, this.camera, step);
+    this.wind.blow(this.showcase ? 0 : this.gust * (this.still.matches ? 0.4 : 1), this.camera.aspect, step);
     if (this.showcase) this.pose(game, you, step);
     else game.players.forEach((p, i) => this.updateAvatar(game, p, at[i]!, i === 0 ? yaw : p.yaw, i === 0 ? pitch : p.pitch, step));
 

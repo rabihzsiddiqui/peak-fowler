@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 12
 
+- **12.99** (2026-12-28) The speed lines of the boar's dash stay in place on the screen when you turn, and are gone the moment a wall or the ground stops him
 - **12.98** (2026-12-28) The boar's shockwave runs over walls as well as the ground, and around corners from one to the other, instead of passing through them
 - **12.97** (2026-12-28) Tusk snarls and grunts as his boar sets off on a charge
 - **12.96** (2026-12-28) The boar's sounds end cleanly: his shockwave rolls away as an even rumble instead of popping and stopping short, and the pops are gone from the start of his charge and from landings
