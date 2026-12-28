@@ -8,8 +8,8 @@ import type { GameEvent, Player } from './sim/game';
  */
 
 /** `jump` is a breath, `leap` a jump in the air, `change` turning into the animal, `return` turning back, `strain` holding a charge,
- * `cast` a charged shot and `overcast` one at its strongest, which is gold for Kestrel. */
-export type Line = 'jump' | 'leap' | 'change' | 'return' | 'strain' | 'cast' | 'overcast' | 'light' | 'heavy' | 'death';
+ * `ram` the boar setting off on a charge, `cast` a charged shot and `overcast` one at its strongest, which is gold for Kestrel. */
+export type Line = 'jump' | 'leap' | 'change' | 'return' | 'strain' | 'cast' | 'overcast' | 'ram' | 'light' | 'heavy' | 'death';
 
 /** What a hunter's takes of a line are called. */
 export const voiceName = (hunter: HunterId, line: Line) => (hunter === 'tusk' ? `voice-tusk-${line}` : `voice-${line}`);
@@ -33,6 +33,8 @@ const LINES: Record<Line, { rank: number; gap: number }> = {
   return: { rank: 2, gap: 1.5 },
   strain: { rank: 2, gap: 4 },
   cast: { rank: 3, gap: 2 },
+  // Often he charges the moment he is a boar, and again as soon as he can. The first may cut in, the second is left out.
+  ram: { rank: 3, gap: 2 },
   overcast: { rank: 4, gap: 0 },
   light: { rank: 5, gap: 1.2 },
   heavy: { rank: 6, gap: 0.6 },
@@ -77,6 +79,7 @@ export function lineFor(e: GameEvent, players: Player[]): { by: Player; line: Li
     // Only your own jumps can be heard, as with the sound of the jump itself.
     case 'jump': return e.by === 0 ? said(e.by, e.air ? 'leap' : 'jump') : undefined;
     case 'form': return said(e.by, players[e.by]!.inForm ? 'change' : 'return');
+    case 'ram': return said(e.by, 'ram');
     case 'fire':
       if (e.charge < HEAVY_CHARGE) return undefined;
       // Tusk's Ember has nothing beyond a full charge.
