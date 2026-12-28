@@ -456,8 +456,7 @@ const SOUNDS = [
     [air(0.07, 'low', slide(900, 300), 0.8, swell(0.002, 0.06)), 0.8])],
   ['land', 3, -47, () => echo(mix(0.35,
     [thud(0.14, 120, 65, 0.02), 0.5],
-    [air(0.12, 'low', slide(1700, 400), 0.8, swell(0.002, 0.08)), 1],
-    [crackle(0.2, 14, 1200, 4200, 0.005, 1.4), 0.3, 0.015]), 0.25, 0.3)],
+    [air(0.12, 'low', slide(1700, 400), 0.8, swell(0.002, 0.08)), 1]), 0.25, 0.3)],
   // A jump pad: stone shifts, then the wind takes you.
   ['pad', 1, -41, () => echo(mix(1.2,
     [thud(0.35, 95, 42, 0.05), 1.2],
@@ -478,10 +477,10 @@ const SOUNDS = [
       (t) => t < 0.05 ? 1 : 1.03 / (1 + ((t - 0.05) / 0.09) ** 2) - 0.02);
     return mix(down + 0.75, [blow, 1, down]);
   }],
+  // The boar setting off: a rush of air, with hoofbeats that sink into it as he gets away.
   ['ram', 2, -39, () => echo(mix(0.9,
     [air(0.6, 'band', slide(300, 1100), 0.9, swell(0.12, 0.42)), 1.3],
-    ...[0, 0.11, 0.21, 0.3].map((at) => [thud(0.13, 130, 66, 0.02), 0.6, at]),
-    [crackle(0.6, 30, 500, 2200, 0.007, 1), 0.45]), 0.3, 0.6)],
+    ...[0, 0.11, 0.21, 0.3].map((at, i) => [thud(0.16, 115, 62, 0.025), 0.6 - i * 0.14, at])), 0.3, 0.6)],
   // The boar running into a body: all of his weight in one dull thud, deep and dry, with hide and bone in the first moment
   // and a short shudder of the ground after it.
   ['thud', 3, -37.5, () => {
@@ -494,18 +493,18 @@ const SOUNDS = [
       [surge(0.25, tear(260 * root, 80, 0.5), 9, swell(0.002, 0.25)), 0.7])),
       (t) => t < 0.07 ? 1 + 0.5 * Math.exp(-t / 0.02) : 1.03 / (1 + ((t - 0.07) / 0.1) ** 2) - 0.02);
   }],
-  // The boar's shockwave: stone struck hard and cracking, a deep blow that rolls away, and rubble coming down after it.
+  // The boar's shockwave: stone struck hard, a deep blow, and a rumble that rolls away through the ground and sinks evenly
+  // into nothing. No falling rubble: separate pops at the end sound cheap.
   ['shock', 3, -36.5, () => {
-    const root = between(0.93, 1.07);
-    return echo(press(clear(mix(1.3,
-      [air(0.04, 'low', slide(3200 * root, 900), 0.6, swell(0.0006, 0.04)), 2.6],
-      [thud(0.6, 150 * root, 40, 0.06), 1.4],
-      [air(0.5, 'low', slide(900 * root, 160), 0.6, swell(0.001, 0.5)), 4.5],
-      [air(1.2, 'low', slide(190 * root, 55), 0.7, swell(0.004, 1.3)), 8],
-      [surge(0.4, tear(210 * root, 60, 0.5), 9, swell(0.002, 0.4)), 0.7],
-      [crackle(0.25, 90, 900, 3200, 0.006, 1), 0.7, 0.01],
-      [crackle(0.9, 26, 400, 1900, 0.01, 1), 0.55, 0.16])),
-      (t) => 1 + 0.4 * Math.exp(-t / 0.03)), 0.3, 0.7);
+    const root = between(0.93, 1.07), length = 1.5;
+    return press(clear(mix(length,
+      [air(0.04, 'low', slide(3000 * root, 900), 0.6, swell(0.0006, 0.04)), 2.6],
+      [thud(0.6, 150 * root, 40, 0.06), 1.3],
+      [air(0.5, 'low', slide(1000 * root, 190), 0.6, swell(0.001, 0.6)), 4.5],
+      [roar(length, tear(620 * root, 95, 0.6), swell(0.004, 2.2)), 2.6],
+      [air(length, 'low', slide(170 * root, 52), 0.7, swell(0.004, 2.2)), 7],
+      [surge(0.4, tear(210 * root, 60, 0.5), 9, swell(0.002, 0.4)), 0.7])),
+      (t) => (t < 0.09 ? 1 + 0.4 * Math.exp(-t / 0.025) : 0.22 + 0.78 / (1 + ((t - 0.09) / 0.12) ** 2)) * Math.cos((Math.PI / 2) * Math.min(1, t / length)) ** 2);
   }],
   // The bird's seed: a breath of magic let go, which starts to wind itself up.
   ['mine', 2, -45, () => echo(mix(0.7,
