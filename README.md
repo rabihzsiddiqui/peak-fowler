@@ -35,7 +35,7 @@ Move and resize controls, also in Settings, opens an editor for the touch contro
 
 Opponents are the hunter you didn't pick, then both hunters in their other colours: Hawk is the other Kestrel, and Ivory the other Tusk.
 
-Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot that bends slightly towards an opponent near the crosshair. Ember hurts whoever casts it if they stand too close.
+Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot that bends slightly towards an opponent near the crosshair. Ember hurts whoever casts it if they stand too close, but it also throws them: aim it at your feet as you jump to reach a balcony. Tusk's charged Ember throws him further, and costs more health.
 
 ## Layout
 
