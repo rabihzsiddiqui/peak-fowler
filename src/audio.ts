@@ -155,6 +155,9 @@ export class Sound {
     }
     // A charged Bolt has its own blow to the body, instead of the smack of a quick one.
     const slammed = game.events.some((e) => e.type === 'burst' && e.by === 0 && e.body && e.charge >= HEAVY);
+    // So does the boar, for both of you.
+    const rammed = game.events.some((e) => e.type === 'slam' && e.by === 0);
+    const trampled = game.events.some((e) => e.type === 'slam' && e.victim === 0);
     for (const e of game.events) {
       const from = 'pos' in e ? e.pos : game.players[e.by]!.pos;
       const yours = e.by === 0;
@@ -187,9 +190,9 @@ export class Sound {
         case 'hit':
           if (e.victim === 0) {
             this.loudness = 1;
-            this.play('hurt');
+            if (!trampled) this.play('hurt');
           } else if (yours && e.victim === undefined) this.play('chip');
-          else if (yours && !slammed) this.play('hit');
+          else if (yours && !slammed && !rammed) this.play('hit');
           break;
         case 'destroyed':
           // Your own defeat is as loud as a takedown, whoever caused it.
@@ -205,6 +208,10 @@ export class Sound {
           else this.pounce(game.players[e.by]!, yours);
           break;
         case 'ram': this.play('ram'); break;
+        case 'slam':
+          if (e.victim === 0) this.loudness = 1;
+          this.play('thud');
+          break;
         case 'mine': this.play('mine'); break;
         case 'pickup': if (yours) this.play('pickup'); break;
         case 'switch': if (yours) this.play('switch'); break;
