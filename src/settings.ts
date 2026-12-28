@@ -22,14 +22,16 @@ export const GRAPHICS = {
   mist: ['off', 'light', 'full', 'interactive'],
   castle: ['off', 'simple', 'full'],
   reflections: ['off', 'on'],
+  /** Whether spells light up the walls, floors and hunters around them. */
+  spellLight: ['off', 'on'],
 } as const;
 export type Graphics = { -readonly [K in keyof typeof GRAPHICS]: (typeof GRAPHICS)[K][number] };
 
 /** Ready-made picks for all of them. */
 export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
-  low: { resolution: 'low', shadows: 'off', surfaces: 'simple', mist: 'off', castle: 'simple', reflections: 'off' },
-  medium: { resolution: 'medium', shadows: 'soft', surfaces: 'simple', mist: 'light', castle: 'simple', reflections: 'on' },
-  high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on' },
+  low: { resolution: 'low', shadows: 'off', surfaces: 'simple', mist: 'off', castle: 'simple', reflections: 'off', spellLight: 'off' },
+  medium: { resolution: 'medium', shadows: 'soft', surfaces: 'simple', mist: 'light', castle: 'simple', reflections: 'on', spellLight: 'off' },
+  high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on', spellLight: 'on' },
 };
 
 export interface Settings {
@@ -39,6 +41,8 @@ export interface Settings {
   autoCast: boolean;
   /** Whether to load everything a match can show before it starts, so that nothing holds up the game later. */
   optimize: boolean;
+  /** Whether a line under the crosshair names whoever you have just eliminated. */
+  killText: boolean;
   /** Whether a touchscreen shows the button for seeing yourself from outside. */
   debugViews: boolean;
   /** Where the player put the touch controls. */
@@ -56,7 +60,7 @@ export interface Settings {
   graphics: Graphics;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, debugViews: false, layouts: { landscape: plainLayout(), portrait: plainLayout() }, music: 0.5, effects: 1, voices: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
+const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, killText: true, debugViews: false, layouts: { landscape: plainLayout(), portrait: plainLayout() }, music: 0.5, effects: 1, voices: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
 
 /** `phone` starts with slightly lighter graphics. */
 export function loadSettings(phone: boolean): Settings {
@@ -66,7 +70,7 @@ export function loadSettings(phone: boolean): Settings {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     if (saved.sensitivity >= 0.3 && saved.sensitivity <= 2.5) settings.sensitivity = saved.sensitivity;
     // Older saves have an "autoFire" from when it was off at first, which most players never chose. It is left behind.
-    for (const key of ['aimHelp', 'autoCast', 'optimize', 'debugViews'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+    for (const key of ['aimHelp', 'autoCast', 'optimize', 'killText', 'debugViews'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
     for (const way of ['landscape', 'portrait'] as const) settings.layouts[way] = readLayout(saved.layouts?.[way]);
     // Older saves only had sound on or off.
     if (saved.sound === false) settings.music = settings.effects = 0;

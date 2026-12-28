@@ -15,7 +15,7 @@ import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
 import type { Heard } from './expression';
 import { type Figure, openHand } from './figure';
-import { Eruptions } from './eruption';
+import { Eruptions, faceNear } from './eruption';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
@@ -31,6 +31,7 @@ import { buildStands, type Stands } from './stands';
 import { LAYERS, reveal, Sight } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
+import { flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
 import { Tusk } from './tusk';
@@ -134,6 +135,7 @@ export class View {
   private fill = new THREE.DirectionalLight();
   private air = new NightAir();
   private stirring = new Stirring();
+  private spellLights = new SpellLights();
   private theme: Theme = 'castle';
   private reflections = new Map<Theme, THREE.Texture>();
   private scenery!: Scenery;
@@ -225,6 +227,7 @@ export class View {
     this.air.color.set(haze.color);
     this.air.haze = haze.thickness;
     this.air.mist = MIST[mist];
+    this.spellLights.on = this.graphics.spellLight === 'on';
     if (mirrored === 'on' && !this.reflections.has(this.theme)) this.reflections.set(this.theme, reflections(this.renderer, this.theme));
     for (const scene of [this.scene, this.armScene]) scene.environment = mirrored === 'on' ? this.reflections.get(this.theme)! : null;
     for (const sky of this.skyGlow) {
@@ -339,6 +342,7 @@ export class View {
     this.sparks = new Sparks();
     add(this.sparks.points);
     this.launches.clear();
+    this.spellLights.clear();
     this.rayCasts = [];
 
     if (this.arm) this.armScene.remove(this.arm.group);
@@ -455,6 +459,7 @@ export class View {
       if (e.type === 'blast' && e.seed) {
         const { deep, light } = skinOf(game.players[e.by]!);
         this.blooms.burst(e.pos, e.radius, e.by);
+        this.spellLights.flash(this.clearOf(e.pos, game), deep.clone().lerp(light, 0.5), seedBurst(e.radius));
         this.sparks.spray(1, e.pos, { ...FLASH, color: light.getHex(), size: 3.2 });
         this.sparks.spray(16, e.pos, { ...STARDUST, color: light.getHex() });
         this.sparks.spray(14, e.pos, { ...STARDUST, color: deep.getHex(), size: 0.2 });
@@ -471,6 +476,7 @@ export class View {
         this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
         this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
       }
+      if (e.type === 'burst') this.spellLights.flash(e.body ? e.pos : this.clearOf(e.pos, game, eyeOf(game.players[e.by]!)), e.over ? OVERCHARGED : SPELL_COLOURS.bolt, landingLight(e));
       if (e.type === 'burst' && quick.has(e.pos)) {
         this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), e.body ? SPLASH.struck : SPLASH.quick, SPELL_COLOURS.bolt, e.body, true);
         this.sparks.spray(3, e.pos, { ...SPRINKLE, speed: 2.4, life: 0.4, size: 0.09 });
@@ -540,7 +546,20 @@ export class View {
     return hand.sub(this.camera.position).setLength(HAND_DEPTH).add(this.camera.position);
   }
 
-  private showRay(from: THREE.Vector3, to: Vec3): void {
+  /**
+   * A place a little off the surface that something landed on, as a light right on a wall would only graze it. It also
+   * moves back the way the spell came, which is always clear, even where the surface is hard to tell.
+   */
+  private clearOf(pos: Vec3, game: Game, cameFrom?: Vec3): THREE.Vector3 {
+    const place = new THREE.Vector3().copy(pos), back = new THREE.Vector3();
+    if (cameFrom) back.copy(cameFrom).sub(place).setLength(0.35);
+    return place.addScaledVector(faceNear(pos, game.room.solids)?.normal ?? UP, 0.45).add(back);
+  }
+
+  private showRay(game: Game, from: THREE.Vector3, to: Vec3): void {
+    const mark = this.clearOf(to, game, from);
+    this.spellLights.flash(from, SPELL_COLOURS.ray, RAY_LIGHT.beam, mark);
+    this.spellLights.flash(mark, SPELL_COLOURS.ray, RAY_LIGHT.mark);
     this.rays.reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to));
     // Where the light lands, it scatters.
     this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
@@ -598,6 +617,10 @@ export class View {
     });
     this.stands.update(this.time);
     this.blooms.update(step, game.mines, MINE.fuse);
+    for (const { owner, pos, fuse } of game.mines) {
+      const { deep, light } = skinOf(game.players[owner]!);
+      this.spellLights.shine({ ...pos, y: pos.y + 0.45 }, deep.clone().lerp(light, 0.4), seedLight(1 - Math.max(0, fuse) / MINE.fuse));
+    }
     this.eruptions.update(step);
     this.splashes.update(step);
     this.downfalls.update(step);
@@ -611,7 +634,7 @@ export class View {
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
     this.world.updateMatrixWorld();
-    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(this.handOf(game.players[by]!), to);
+    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(game, this.handOf(game.players[by]!), to);
     this.updateShots(game, alpha, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
     this.sparks.update(step, this.focalLength * this.renderer.getPixelRatio());
@@ -626,6 +649,8 @@ export class View {
       puff.mesh.scale.setScalar((0.5 + t) * (puff.mesh.userData.size ?? 1));
       puff.mesh.material.opacity = 0.85 * (1 - t);
     }
+
+    this.spellLights.update(this.camera, step);
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -838,6 +863,9 @@ export class View {
       const size = (shot.kind === 'ember' ? 0.8 + (1.4 * shot.size) / EMBER.size + Math.sin(this.time * 40 + i) * 0.3 : 0.6 + shot.size * 7) * grown;
       core.scale.set(size, size, shot.kind === 'ember' ? size : size + 3 * joined);
       glow.scale.setScalar(size * 0.7);
+      // Your own hand would be bleached by a spell that has only just left it.
+      const { strength, reach } = flightLight(shot);
+      this.spellLights.shine(place, color, { strength: strength * (0.35 + 0.65 * Math.min(1, joined * 3)), reach });
     });
   }
 }

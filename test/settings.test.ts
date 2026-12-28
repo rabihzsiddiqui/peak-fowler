@@ -14,6 +14,17 @@ describe('auto fire', () => {
   });
 });
 
+describe('elimination text', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('shows until the player turns it off', () => {
+    stored({});
+    expect(loadSettings(false).killText).toBe(true);
+    stored({ killText: false });
+    expect(loadSettings(false).killText).toBe(false);
+  });
+});
+
 describe('voices volume', () => {
   afterEach(() => void vi.unstubAllGlobals());
 

@@ -181,6 +181,7 @@ const sensitivity = $<HTMLInputElement>('sensitivity');
 const aimHelp = $<HTMLInputElement>('aim-help');
 const autoFiring = $<HTMLInputElement>('auto-fire');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
+const killText = $<HTMLInputElement>('kill-text');
 const debugViews = $<HTMLInputElement>('debug-views');
 const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
@@ -189,6 +190,7 @@ sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
 autoFiring.checked = settings.autoCast;
 optimizeAlways.checked = settings.optimize;
+killText.checked = settings.killText;
 debugViews.checked = settings.debugViews;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
@@ -199,6 +201,7 @@ function applySettings(): void {
   settings.autoCast = autoFiring.checked;
   $('auto-note').hidden = !settings.autoCast;
   settings.optimize = optimizeAlways.checked;
+  settings.killText = killText.checked;
   settings.debugViews = debugViews.checked;
   $('camera').hidden = $('debug-note').hidden = !settings.debugViews;
   settings.music = Number(musicVolume.value);
@@ -210,7 +213,7 @@ function applySettings(): void {
   for (const key of ['music', 'effects', 'voices'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, debugViews, musicVolume, effectsVolume, voicesVolume]) {
+for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, killText, debugViews, musicVolume, effectsVolume, voicesVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
@@ -253,7 +256,7 @@ function tick(): void {
   }
   view.handle(game);
   sound.handle(game);
-  hud.handle(game);
+  hud.handle(game, settings.killText);
 }
 
 let last = performance.now();
