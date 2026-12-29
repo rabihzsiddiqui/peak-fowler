@@ -18,8 +18,8 @@ const DOWN = [0, 0.03, 0.09, 0.2, 0.34, 0.49, 0.65, 0.82, 1], ROWS = DOWN.map((_
 /** Its top edge: how far across the tail from its outer edge, how far aside, and how high. It lies over the ridge of her right shoulder, and ends behind that beside her collar. */
 const TOP = [[0, 0.0976], [0.333, 0.0728], [0.667, 0.05], [0.85, 0.0365, 1.4745], [1, 0.0195, 1.473]] as const;
 /** Both edges of her right tail below that, measured off the sheet: how far down the tail, how far aside, how high and how far back. */
-const OUTER = [[0.03, 0.1205, 1.414, 0.058], [0.055, 0.135, 1.379, 0.07], [0.14, 0.179, 1.29, 0.074], [0.25, 0.235, 1.174, 0.08], [0.38, 0.32, 1.037, 0.112], [0.52, 0.399, 0.889, 0.178], [0.66, 0.431, 0.741, 0.208], [0.82, 0.422, 0.573, 0.199], [1, 0.328, 0.376, 0.1]] as const;
-const INNER = [[0.03, 0.0245, 1.431, 0.07], [0.055, 0.029, 1.405, 0.086], [0.14, 0.05, 1.319, 0.106], [0.25, 0.095, 1.2, 0.138], [0.38, 0.152, 1.058, 0.2], [0.52, 0.226, 0.906, 0.262], [0.66, 0.292, 0.753, 0.296], [0.82, 0.359, 0.579, 0.283], [1, 0.295, 0.389, 0.16]] as const;
+const OUTER = [[0.03, 0.1205, 1.414, 0.058], [0.055, 0.135, 1.379, 0.07], [0.14, 0.179, 1.29, 0.074], [0.25, 0.235, 1.174, 0.08], [0.38, 0.32, 1.037, 0.112], [0.52, 0.399, 0.889, 0.178], [0.66, 0.431, 0.741, 0.208], [0.82, 0.422, 0.573, 0.205], [1, 0.366, 0.376, 0.2]] as const;
+const INNER = [[0.03, 0.0245, 1.431, 0.07], [0.055, 0.029, 1.405, 0.086], [0.14, 0.05, 1.319, 0.106], [0.25, 0.095, 1.2, 0.138], [0.38, 0.152, 1.058, 0.2], [0.52, 0.226, 0.906, 0.262], [0.66, 0.284, 0.753, 0.29], [0.82, 0.331, 0.579, 0.268], [1, 0.335, 0.389, 0.228]] as const;
 /** How much further aside her shoulder brings the outer edge when her arm hangs down, as it does on the sheet, than when it is held out at rest. */
 const SPREAD = 0.012;
 /** Where the seen cloth starts to run out to its point. */
@@ -87,8 +87,8 @@ const FOLDS = [[0.2, 0.055, 1], [0.47, 0.075, 0.8], [0.74, 0.05, 1], [0.9, 0.035
 const fold = (u: number, v: number) => FOLDS.reduce((sum, [at, wide, deep], i) => sum - deep * Math.exp(-(((u - at - 0.05 * Math.sin(v * 5 + i * 2)) / (wide * (1 + v))) ** 2)), 0.25);
 
 const tail = (side: number): Piece => ({
-  around: 22,
-  along: 30,
+  around: 16,
+  along: 42,
   place(across, t) {
     // Across from the outer edge to the inner one, turned round so that its right side faces out.
     const u = side > 0 ? 1 - across : across, row = t * (CAPE.rows - 1), v = through(ROWS, DOWN, row);
@@ -115,7 +115,7 @@ function cloth(dyes: Dyes): THREE.MeshStandardMaterial {
     pictures.set(dyes.violet, (map = keep(art.picture())));
     folds ??= keep(art.facing(3));
   }
-  const made = surface(0xffffff, { map, facing: folds, doubleSided: true, outward: true, roughness: 0.68, rim: 0.3, inside: 0.6, glow: 0.24, weave: { repeat: [26, 90], strength: 0.2 } });
+  const made = surface(0xffffff, { map, facing: folds, doubleSided: true, outward: true, roughness: 0.68, rim: 0.3, inside: 0.85, glow: 0.24, weave: { repeat: [26, 90], strength: 0.2 } });
   // The night is so blue that violet turns black in it without a little light of its own.
   made.emissiveMap = map;
   return made;

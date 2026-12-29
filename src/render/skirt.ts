@@ -34,7 +34,7 @@ const STANDS = [
   [0, 0, 0.012, 0.055, 0.11, 0.138, 0.155, 0.165, 0.17],
 ];
 /** The long tail on her right sweeps out this much further. */
-const SWEEP = [0, 0, 0, 0, 0.004, 0.02, 0.085, 0.105, 0.095], SWEPT = 4;
+const SWEEP = [0, 0, 0, 0, 0, 0.004, 0.036, 0.052, 0.04], SWEPT = 4;
 /** Below this height it no longer follows her body. */
 const WIDEST = 0.93;
 
@@ -52,8 +52,14 @@ function standing(angle: number, y: number): number {
   const column = STANDS.map((list, i) => through(HEIGHTS, list, y) + (right && i === SWEPT ? through(HEIGHTS, SWEEP, y) : 0));
   return Math.max(0, through(EVERY, column, clamp(at, 0, EVERY.length - 1)));
 }
+/** The tails on her left hang straighter than those on her right: towards their ends they lie this much further round to the middle of her back. */
+const STRAIGHTER = 0.37;
+function turned(angle: number, y: number): number {
+  const a = Math.PI - fromFront(angle), left = THREE.MathUtils.euclideanModulo(angle, Math.PI * 2) > Math.PI;
+  return left ? angle - STRAIGHTER * smoothstep(0.62 - y, 0, 0.42) * smoothstep(a, 0, 0.3) * smoothstep(1.85 - a, 0, 0.6) : angle;
+}
 /** Where a place on the pattern is when nothing moves. */
-const atRest = (body: Body, angle: number, y: number, out: THREE.Vector3) => body.onTorso(angle, Math.max(y, WIDEST), 0.0015 + standing(angle, y), out).setY(y);
+const atRest = (body: Body, angle: number, y: number, out: THREE.Vector3) => body.onTorso(turned(angle, y), Math.max(y, WIDEST), 0.0015 + standing(angle, y), out).setY(y);
 
 const angleOf = (column: number) => ((column / SHEET.columns) * 2 - 1) * Math.PI;
 const outwards = (column: number, out: THREE.Vector3) => out.set(Math.sin(angleOf(column)), 0, -Math.cos(angleOf(column)));
@@ -129,7 +135,7 @@ const panels = ({ front, side, back }: Tracing): Panel[] => [
     { through: [[2.85, 0.95], [1, 0.95]] },
     { through: [[1, 0.8], ...front([163, 600])] },
     { through: [...side([645, 626], [625, 641], [600, 669], [576, 692]), [1.89, 0.435], [1.97, 0.37], [2.01, 0.303], [2.06, 0.238], [2.17, 0.171]], trim: 'gold', width: 0.0075, ends: true },
-    { through: back([1100, 800], [1099, 772], [1075, 738], [1049, 709]), trim: 'deep', width: 0.005 },
+    { through: back([1096, 800], [1092, 772], [1072, 738], [1049, 709]), trim: 'deep', width: 0.005 },
     { through: [[2.62, 0.45], [2.8, 0.6], [2.85, 0.95]] },
   ], paint(art, path, dyes, dot) {
     // The violet keeps the folds that are painted under it.
@@ -145,8 +151,8 @@ const panels = ({ front, side, back }: Tracing): Panel[] => [
     { through: [[-2.85, 0.95], [-1, 0.95]] },
     { through: [[-0.95, 0.85], ...front([303, 560])] },
     { through: front([307, 580], [324, 607], [345, 637], [363, 668]), trim: 'deep', width: 0.007 },
-    { through: [[-1.78, 0.478], [-1.95, 0.45], ...back([840, 726], [874, 766])], trim: 'deep', width: 0.005 },
-    { through: [...back([867, 716]), [-2.62, 0.45], [-2.8, 0.6], [-2.85, 0.95]] },
+    { through: [[-1.78, 0.478], [-1.95, 0.45], ...back([840, 726], [878, 768])], trim: 'deep', width: 0.005 },
+    { through: [...back([900, 712]), [-2.7, 0.46], [-2.8, 0.6], [-2.85, 0.95]] },
   ] },
   // Ivory on both sides of the middle, under the blue.
   { layer: 1, dye: 'ivory', paired: true, seams: [back([1000, 490], [1022, 560], [1034, 650]), back([992, 500], [1008, 580], [1024, 660])], edges: [
@@ -503,7 +509,7 @@ export function makeSkirt(body: Body, dyes: Dyes, metal: THREE.Material, hips: T
     made ??= { ...sewn, facing: keep(art.facing(3.2)) };
   }
   tuckIn(body);
-  const cloth = surface(0xffffff, { map: picture, facing: made.facing, doubleSided: true, roughness: 0.5, rim: 0.35, inside: 0.42, outward: true, weave: { repeat: [100, 50], strength: 0.17 } });
+  const cloth = surface(0xffffff, { map: picture, facing: made.facing, doubleSided: true, roughness: 0.5, rim: 0.35, inside: 0.85, outward: true, weave: { repeat: [100, 50], strength: 0.17 } });
   hips.add(hang(made.cloth, cloth, sheet.threads), hang(made.gold, metal, sheet.threads));
   return sheet;
 }

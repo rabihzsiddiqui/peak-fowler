@@ -296,6 +296,9 @@ function paintBodice(art: Needlework, body: Body, dyes: Dyes, frame: Trimming[])
     brush.shade(undefined, path(bend(back, [[921, 362], [926, 378], [929, 398], [928, 420]])), 'rgb(4 4 34 / 0.6)', 26, 12);
   });
 
+  // Its short legs under her skirt take their colour from the lowest edge of the picture.
+  brush.fill([[-4, 0.9], [4, 0.9], [4, 0.995], [-4, 0.995]], navy);
+
   // Seams down the middle of her front and her back.
   brush.fading(line(front, [[243.5, 322], [243.5, 366]]), 0.9, 2);
   brush.fading(line(front, [[243.5, 413], [243.5, 446]]), 0.7, 2);

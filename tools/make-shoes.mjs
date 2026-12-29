@@ -106,10 +106,15 @@ export function makeShoes({ joint, stick, bones, mirrored }) {
   const spot = (x, y, z) => V(ankle.x + x, y, z), straps = [];
   for (const s of [-1, 1]) {
     const start = onSole(63, s), curve = new THREE.CatmullRomCurve3([
-      start.clone().add(V(-s * 0.001, 0.002, 0)), spot(s * 0.034, 0.081, -0.04), spot(s * 0.02, 0.105, -0.062), spot(0, 0.1235, -0.07),
+      start.clone().add(V(0, 0.001, 0)), spot(s * 0.044, 0.063, -0.03), spot(s * 0.034, 0.081, -0.04), spot(s * 0.02, 0.105, -0.062), spot(0, 0.1235, -0.07),
       spot(-s * 0.026, 0.144, -0.05), spot(-s * 0.036, 0.158, -0.018), spot(-s * 0.02, 0.157, 0.012), spot(s * 0.004, 0.155, 0.018),
     ]);
-    straps.push(band(Array.from({ length: 33 }, (_, i) => stick(curve.getPoint(i / 32), 0.0024 + (s > 0 ? 0.0008 : 0) * Math.exp(-(((i / 32 - 0.46) / 0.12) ** 2)))), 0.0044, 0.0014, false, 6));
+    // It is sewn to the edge of the sole, and comes up from there onto the side of her foot.
+    const lay = (at, i) => { const t = i / 36, on = stick(at, 0.0024 + (s > 0 ? 0.0008 : 0) * Math.exp(-(((t - 0.5275) / 0.105) ** 2))); return { ...on, p: on.p.lerp(at, 1 - smoothstep(t, 0, 0.1)) }; };
+    let line = curve.getPoints(36).map(lay);
+    // It is drawn straight over the small dents in what it lies on.
+    for (let k = 0; k < 4; k++) line = line.map(({ p }, i) => (line[i - 1] && line[i + 1] ? p.clone().multiplyScalar(2).add(line[i - 1].p).add(line[i + 1].p).divideScalar(4) : p)).map(lay);
+    straps.push(band(line, 0.0044, 0.0014, false, 6));
   }
   // The tab at the back that the ankle strap runs through, with its buckle, and a stud where the straps cross.
   const tab = Array.from({ length: 9 }, (_, i) => { const at = stick(spot(0.004, lerp(0.126, 0.173, i / 8), 0.02), 0.0052); return i === 8 ? { ...at, p: at.p.addScaledVector(at.n, -0.002) } : at; });
