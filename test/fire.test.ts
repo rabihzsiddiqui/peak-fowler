@@ -127,6 +127,20 @@ describe('the wild fire in the hand of Tusk', () => {
     }
   });
 
+  it('does not reach as far towards what it should only spare', () => {
+    const reach = (away: number) => {
+      const flame = wild(), left: number[] = [];
+      flame.wild!.away.set(away, 0, 0);
+      for (let i = 0; i < 1200; i++) {
+        flame.flare = i % 20 ? 0 : 1;
+        blow(flame, 1 / 60, still);
+        left.push(...out(flame).map(({ x, y }) => -Math.cos(x) * y));
+      }
+      return Math.max(...left);
+    };
+    expect(reach(0.5)).toBeLessThan(reach(0) * 0.65);
+  });
+
   it('leaves the fire of Kestrel as it was', () => {
     const even = new Flame(true);
     expect(even.wild).toBeUndefined();

@@ -9,13 +9,13 @@ import { Spring } from './spring';
  */
 
 /** Whips of fire that can be out at once. */
-export const LASHES = 4;
+export const LASHES = 6;
 /** Seconds that one lasts. */
-const LASTS = 0.42;
+const LASTS = 0.46;
 /** How far a gust bends it at rest and at the most, as in flame.ts. */
-const GUSTS = 0.38, WORST = 1.05;
+const GUSTS = 0.52, WORST = 1.15;
 /** The least and the most of its usual height. */
-const LOW = 0.6, HIGH = 1.7;
+const LOW = 0.55, HIGH = 1.75;
 
 const { max, min, exp, PI } = Math, random = () => Math.random();
 const either = () => random() * 2 - 1;
@@ -27,7 +27,7 @@ export class Wildfire {
   readonly lashes = Array.from({ length: LASHES }, () => new THREE.Vector4(0, 0, 1, 0));
   /** Which way the gust in it blows right now, and how hard. */
   readonly gust = new THREE.Vector3();
-  /** Which way is away from the one who holds it, level and one metre long, if fire must not get at them. */
+  /** Which way, on the level, is away from what the fire should spare. At a length of 1 it never lashes out the other way, and below that not as far. */
   readonly away = new THREE.Vector3();
   /** How high it burns, against its usual height. */
   surge = 1;
@@ -48,19 +48,19 @@ export class Wildfire {
     for (const what of ['leaps', 'gust', 'surge', 'lick'] as const) waits[what] -= dt * (1 + fed * 0.6 + flare);
 
     if (hard) {
-      // One whip for a weak fit, and up to three for the worst.
-      const count = 1 + Math.floor(hard * 1.7 + random() * 0.8), first = random() * PI * 2;
+      // One whip for a weak fit, and up to four for the worst.
+      const count = 1 + Math.floor(hard * 2.4 + random() * 0.7), first = random() * PI * 2;
       for (let i = 0; i < count; i++) this.lash(first + ((i + either() * 0.3) / count) * PI * 2, 0.55 + 0.65 * hard * (0.7 + 0.3 * random()));
       this.height.push(6 + 9 * hard);
       waits.leaps = waits.gust = 0;
     }
     if (waits.lick <= 0) {
-      waits.lick = 0.25 + 1.1 * random() ** 2;
-      this.lash(random() * PI * 2, 0.35 + 0.25 * random());
+      waits.lick = 0.12 + 0.7 * random() ** 2;
+      this.lash(random() * PI * 2, 0.45 + 0.4 * random());
     }
     if (waits.leaps <= 0) {
       waits.leaps = 0.07 + 0.22 * random();
-      goals.leaps.set(0.5 + 0.5 * random(), 0.5 + 0.5 * random(), 0.45 + 0.55 * random());
+      goals.leaps.set(0.5 + 0.5 * random(), 0.5 + 0.5 * random(), 0.4 + 0.6 * random());
     }
     if (waits.gust <= 0) {
       // Mostly back the other way, so that it whips instead of leaning over.
@@ -71,7 +71,7 @@ export class Wildfire {
     }
     if (waits.surge <= 0) {
       waits.surge = 0.1 + 0.35 * random();
-      goals.surge = -0.24 + 0.5 * random();
+      goals.surge = -0.34 + 0.72 * random();
     }
     leaps.lerp(goals.leaps, 1 - exp(-dt * 16));
     gust.lerp(goals.gust, 1 - exp(-dt * 15));
@@ -80,8 +80,9 @@ export class Wildfire {
 
   /** Has the next whip lash out. */
   private lash(way: number, reach: number): void {
-    // One that would go towards its holder goes the other way.
-    if (Math.cos(way) * this.away.x + Math.sin(way) * this.away.z < 0) way += PI;
+    const towards = max(0, -Math.cos(way) * this.away.x - Math.sin(way) * this.away.z);
+    if (towards && this.away.lengthSq() > 0.99) way += PI;
+    else reach *= 1 - towards;
     this.lashes[this.next]!.set(way, reach, 0, random());
     this.next = (this.next + 1) % LASHES;
   }

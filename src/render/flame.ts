@@ -16,7 +16,7 @@ import { LASHES, Wildfire } from './wildfire';
 const NODES = 10;
 const EMBERS = 7;
 /** The wild one spits more of them. Its whips have so many steps each. */
-const SPAT = 16, STEPS = 16;
+const SPAT = 24, STEPS = 16;
 /** How far a metre a second bends the flame, against how fast it rises. */
 const BEND = 0.14;
 /** The furthest it bends, and the least and the most that it still rises, all against how it burns in still air. */
@@ -91,7 +91,7 @@ void main() {
     seen.xyz += turned * (spine[2] + speed * old + fall * old * old);
     fade = smoothstep(0.0, 0.08, age) * (1.0 - age * age * age);
     vec2 way = normalize((turned * (speed + fall * 2.0 * old)).xy + vec2(0.0, 1e-4));
-    seen.xy += (vec2(way.y, -way.x) * position.x + way * position.y * 3.2) * (0.0012 + size.x * 0.0055) * (0.5 + part.z) * (1.0 - 0.5 * age);
+    seen.xy += (vec2(way.y, -way.x) * position.x + way * position.y * 3.2) * (0.0014 + size.x * 0.0065) * (0.5 + part.z) * (1.0 - 0.5 * age);
   }
 #else
   } else {
