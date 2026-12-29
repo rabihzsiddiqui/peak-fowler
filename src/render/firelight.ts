@@ -50,6 +50,9 @@ if (fire.w > 0.0) {
   reflectedLight.directDiffuse += material.diffuseContribution * light * lit * lit;
   if (turned > 0.0) reflectedLight.directSpecular += PI * light * turned * BRDF_GGX(way, geometryViewDir, normal, material);
   float thin = (1.0 - saturate(dot(normal, geometryViewDir))) * min(near, 1.4);
+#ifdef THICK
+  thin *= 1.0 - THICK;
+#endif
   reflectedLight.directDiffuse += fireColor * fire.w * (fireThrough * thin * thin * saturate(0.4 - dot(way, geometryViewDir)));
 }`;
 

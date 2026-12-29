@@ -1,0 +1,204 @@
+import * as THREE from 'three';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CastingArm } from '../src/render/arm';
+import { STILL } from '../src/render/carry';
+import { type Force, releaseOf } from '../src/render/flick';
+import { blowOf, forced, Heft, Taken, Trailing } from '../src/render/heft';
+import { LOB } from '../src/render/lob';
+import { loadTuskHand } from '../src/render/tuskHand';
+import type { SpellId } from '../src/sim/arsenal';
+import type { Player } from '../src/sim/game';
+
+const DT = 1 / 120;
+const BLOWS = ['tap', 'full', 'throw', 'hurl', 'ray'] as const;
+const DIGITS = [0, 1, 2, 3, 4], FINGERS = [1, 2, 3, 4], JOINTS = [0, 1, 2];
+
+/** Every number that moves his hand. */
+const pose = (heft: Heft) => [...Object.values(heft.swung).flat(), ...DIGITS.flatMap((digit) => JOINTS.flatMap((joint) => heft.claw(digit, joint)))];
+const run = (heft: Heft, seconds: number, each: (t: number) => void = () => {}) => {
+  for (let i = 1; i <= Math.round(seconds / DT); i++) {
+    heft.update(DT);
+    each(i * DT);
+  }
+};
+const casting = (blow: (typeof BLOWS)[number]) => {
+  const heft = new Heft();
+  heft.start(blow);
+  return heft;
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("how Tusk's hand casts", () => {
+  it.each(BLOWS)('comes to rest after a %s', (blow) => {
+    const heft = casting(blow);
+    run(heft, 0.5);
+    expect(heft.moving).toBe(true);
+    run(heft, 0.8);
+    expect(heft.moving).toBe(false);
+    for (const value of pose(heft)) expect(Math.abs(value)).toBeLessThan(1e-6);
+  });
+
+  it('never jumps, whatever he casts next and however soon', () => {
+    const heft = new Heft();
+    let last = pose(heft), widest = 0;
+    for (const [blow, gap] of [['tap', 0.11], ['tap', 0.11], ['tap', 0.05], ['full', 0.2], ['tap', 0.33], ['throw', 0.15], ['hurl', 0.3], ['ray', 0.2], ['tap', 0.05], ['ray', 0.5], ['full', 0.4]] as const) {
+      heft.start(blow);
+      run(heft, gap, () => {
+        const now = pose(heft);
+        widest = Math.max(widest, ...now.map((value, i) => Math.abs(value - last[i]!)));
+        last = now;
+      });
+    }
+    // Closed claws burst open around a charge in about 0.04 s.
+    expect(widest).toBeLessThan(0.4);
+  });
+
+  it.each(BLOWS)('opens from the index finger on in a %s, closes from the little finger on, and never leaves one finger standing alone', (blow) => {
+    const heft = casting(blow), opens: number[] = [], closes: number[] = [];
+    run(heft, 1.3, (t) => {
+      const open = DIGITS.map((digit) => heft.claw(digit, 0)[0] - heft.claw(digit, 0)[1]);
+      for (const i of FINGERS) {
+        const beside = [i - 1, i + 1].filter((other) => FINGERS.includes(other)).map((other) => open[i]! - open[other]!);
+        expect(Math.min(...beside)).toBeLessThan(0.62);
+        if (!opens[i] && heft.claw(i, 0)[0] > 0.5) opens[i] = t;
+        else if (opens[i] && !closes[i] && heft.claw(i, 0)[0] < 0.5) closes[i] = t;
+      }
+    });
+    const ordered = (times: number[]) => times.every((time, i) => !i || time >= times[i - 1]!);
+    expect(ordered(FINGERS.map((i) => opens[i]!))).toBe(true);
+    expect(ordered(FINGERS.map((i) => closes[i]!).reverse())).toBe(true);
+    expect(opens[1]).toBeLessThan(opens[4]!);
+    expect(closes[4]).toBeLessThan(closes[1]!);
+  });
+
+  it('keeps his claws open in rapid fire', () => {
+    const heft = casting('tap');
+    run(heft, 0.11);
+    heft.start('tap');
+    run(heft, 0.11);
+    for (let shot = 0; shot < 8; shot++) {
+      heft.start('tap');
+      run(heft, 0.11, () => {
+        for (const digit of DIGITS) for (const joint of JOINTS) {
+          const [opened, closed] = heft.claw(digit, joint);
+          expect(opened).toBeGreaterThan(0.6);
+          expect(closed).toBeLessThan(0.05);
+        }
+      });
+    }
+  });
+
+  it.each([['tap', releaseOf('quick'), 0.02], ['full', releaseOf('full'), 0.05], ['throw', LOB.release, 0.08], ['hurl', LOB.release, 0.1]] as const)('has his hand on its way out as the light of a %s leaves it', (blow, release, far) => {
+    const heft = casting(blow);
+    run(heft, release);
+    const [, , before] = heft.swung.place;
+    run(heft, 0.02);
+    const [, , after] = heft.swung.place;
+    expect(after).toBeLessThan(before);
+    expect(-after).toBeGreaterThan(far);
+  });
+
+  it('is cut short by another spell in his hand', () => {
+    const heft = casting('hurl');
+    run(heft, 0.2);
+    for (let i = 0; i < 0.3 / DT; i++) heft.update(DT, true);
+    for (const value of pose(heft)) expect(Math.abs(value)).toBeLessThan(0.06);
+  });
+
+  it('leaves his hand shaking after Ray and a charged Bolt, for a moment', () => {
+    for (const blow of ['full', 'ray'] as const) {
+      const heft = casting(blow);
+      let most = 0;
+      run(heft, 0.3, () => (most = Math.max(most, heft.shaken)));
+      expect(most).toBeGreaterThan(0.3);
+      run(heft, 1);
+      expect(heft.shaken).toBe(0);
+    }
+    const tap = casting('tap');
+    run(tap, 0.3, () => expect(tap.shaken).toBe(0));
+  });
+
+  it('makes one movement for each kind of cast', () => {
+    expect([blowOf('bolt', 'quick', 0), blowOf('bolt', 'full', 0), blowOf('bolt', 'gold', 0), blowOf('ember', 'quick', 0), blowOf('ember', 'quick', 1), blowOf('ray', 'quick', 0)]).toEqual(['tap', 'full', 'full', 'throw', 'hurl', 'ray']);
+  });
+});
+
+describe('what the weight of his hand does to it', () => {
+  it('leaves his fingers behind when it is jerked up, as far at any frame rate, and lets them catch up', () => {
+    const far = [30, 60, 144].map((fps) => {
+      const trailing = new Trailing();
+      let most = 0;
+      for (let i = 0; i < fps * 1.5; i++) {
+        trailing.update([0, 0], [0.3 * Math.min(1, i / fps / 0.1), 0], 0, [0, 0], 1 / fps);
+        most = Math.max(most, trailing.bends(2, 0));
+      }
+      expect(Math.abs(trailing.bends(2, 0))).toBeLessThan(0.001);
+      return most;
+    });
+    expect(Math.min(...far)).toBeGreaterThan(0.02);
+    expect(Math.max(...far) / Math.min(...far)).toBeLessThan(1.15);
+  });
+
+  it('takes up a gesture at the same pace at any frame rate, swings a little past it, and settles', () => {
+    const none = Array.from({ length: 33 }, () => 0), all = none.map(() => 1);
+    const early = [30, 60, 144].map((fps) => {
+      const taken = new Taken(none);
+      let now = none, most = 0;
+      for (let i = 0; i < Math.round(0.1 * fps); i++) now = taken.follow(all, 1 / fps);
+      const after = now;
+      for (let i = 0; i < fps * 2; i++) most = Math.max(most, ...(now = taken.follow(all, 1 / fps)));
+      expect(most).toBeGreaterThan(1.02);
+      expect(most).toBeLessThan(1.15);
+      for (const value of now) expect(value).toBeCloseTo(1, 4);
+      return after;
+    });
+    early[0]!.forEach((value, i) => { for (const other of early) expect(Math.abs(other[i]! - value)).toBeLessThan(0.05); });
+  });
+
+  it('closes his claws round a charge, until it has forced them open one after another', () => {
+    for (const digit of DIGITS) {
+      expect(forced(0, digit)).toEqual([0, 0]);
+      expect(Math.max(...Array.from({ length: 51 }, (_, i) => forced(i / 50, digit)[1]))).toBeGreaterThan(0.35);
+      expect(forced(1, digit)[0]).toBeGreaterThan(0.99);
+      expect(forced(1, digit)[1]).toBeLessThan(0.001);
+      if (digit) expect(forced(0.5, digit)[0]).toBeLessThan(forced(0.5, digit - 1)[0]);
+    }
+  });
+});
+
+describe('where his hand is on the screen', () => {
+  beforeAll(async () => {
+    // The hand is the real one. Only its pictures can't be drawn here.
+    const brush: unknown = new Proxy(() => brush, { get: (_, name) => (name === 'data' ? new Uint8ClampedArray(4 * 512 * 512) : brush), set: () => true });
+    vi.stubGlobal('Image', class { decode = () => Promise.resolve(); });
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => brush }) });
+    await loadTuskHand();
+  });
+
+  const cases: [SpellId, Force, number][] = [['bolt', 'quick', 0], ['bolt', 'full', 1], ['ember', 'quick', 0], ['ember', 'quick', 1], ['ray', 'quick', 0]];
+  it.each(cases)('leaves the crosshair clear and stays in view while he casts %s, %s, at a charge of %s', (spell, force, charge) => {
+    const aspect = 16 / 9, camera = new THREE.PerspectiveCamera(68, aspect, 0.01, 10);
+    camera.updateMatrixWorld(true);
+    // As hard as any cast gets.
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    const arm = new CastingArm('tusk'), { hand } = arm as unknown as { hand: { bones: THREE.Bone[]; tip: THREE.Object3D } };
+    const p = { hunter: 'tusk', spell, charge: 0, over: 0, cooldown: 0, shield: 0, health: 100, inForm: false, grounded: true, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 } as unknown as Player;
+    for (let i = 0; i < 60; i++) {
+      p.charge = charge * Math.min(1, i / 50);
+      arm.update(p, STILL, aspect, 1 / 60);
+    }
+    p.charge = 0;
+    for (let shot = 0; shot < (force === 'quick' && spell === 'bolt' ? 5 : 1); shot++) {
+      arm.cast(spell, 1, force);
+      for (let i = 0; i < (spell === 'bolt' && force === 'quick' && shot < 4 ? 7 : 80); i++) {
+        arm.update(p, STILL, aspect, 1 / 60);
+        const joints = [...hand.bones.slice(1), hand.tip].map((bone) => bone.getWorldPosition(new THREE.Vector3()).project(camera));
+        // Half the height of the screen is 1 here.
+        for (const { x, y } of joints) expect(Math.hypot(x * aspect, y)).toBeGreaterThan(0.07);
+        expect(joints.filter(({ x, y }) => Math.abs(x) < 1 && Math.abs(y) < 1).length).toBeGreaterThan(8);
+        expect(Math.max(...joints.map(({ y }) => y))).toBeLessThan(0.6);
+      }
+    }
+  });
+});

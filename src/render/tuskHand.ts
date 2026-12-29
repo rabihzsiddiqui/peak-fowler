@@ -79,20 +79,26 @@ async function picture(source: string, plain = false): Promise<THREE.Texture> {
   return texture;
 }
 
-/** Where the light round his edges can't reach, on the hand as it lies: the front of the palm, apart from its sides. */
-const HOLLOW = 'smoothstep(-0.2, 0.3, -normal.y) * smoothstep(-0.45, 0.1, -normal.x * sign(position.x)) * smoothstep(-0.12, -0.095, position.z)';
+/**
+ * Where the light round his edges can't reach, on the hand as it lies: the front of the palm, apart from its sides. And
+ * where no light gets through him: the back of the hand.
+ */
+const PALM = 'smoothstep(-0.12, -0.095, position.z)';
+const HOLLOW = `smoothstep(-0.2, 0.3, -normal.y) * smoothstep(-0.45, 0.1, -normal.x * sign(position.x)) * ${PALM}`, THICK = `smoothstep(0.3, 0.65, normal.y) * ${PALM}`;
 
 /** The shared surface, with its details read from the pictures. */
-function detailed({ colour, across, upward, rough }: Pictures, rim: number, metalness = 0, hollow = '0.0'): THREE.MeshStandardMaterial {
+function detailed({ colour, across, upward, rough }: Pictures, rim: number, metalness = 0, hollow = '0.0', thick = '0.0'): THREE.MeshStandardMaterial {
   const material = surface(0xffffff, { map: colour, facing: across, roughness: 1, rim, metalness });
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.defines = { ...material.defines, THICK: 'vThick' };
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     Object.assign(shader.uniforms, { upward: { value: upward }, coarse: { value: rough } });
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHollow;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvHollow = ${hollow};`);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHollow, vThick;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvHollow = ${hollow};\nvThick = ${thick};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vHollow;\nuniform sampler2D upward, coarse;')
-      .replace('#include <roughnessmap_fragment>', 'float coarseness = texture2D(coarse, vNormalMapUv).r, roughnessFactor = coarseness;')
+      .replace('#include <common>', '#include <common>\nvarying float vHollow, vThick;\nuniform sampler2D upward, coarse;')
+      // The skin of a palm is dry and dull. A flame over it would leave a bright spot on its heel.
+      .replace('#include <roughnessmap_fragment>', 'float coarseness = texture2D(coarse, vNormalMapUv).r, roughnessFactor = max(coarseness, 0.85 * vHollow);')
       .replace('#include <normal_fragment_maps>', `vec2 lean = vec2(texture2D(normalMap, vNormalMapUv).r, texture2D(upward, vNormalMapUv).r) * 2.0 - 1.0;
       normal = normalize(tbn * vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean)))));
       // Where the surface turns a lot from dot to dot, its shine would break up into sparks.
@@ -151,7 +157,7 @@ export class TuskHand {
     this.root.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton([...this.bones, ...this.halves, this.heel, this.root]);
     const hair = surface(0x1f150f, { roughness: 0.85, rim: 0.08, doubleSided: true });
-    for (const [name, material] of [['skin', detailed(skin, 0.35, 0, HOLLOW)], ['leather', detailed(leather, 0.3)], ['gold', detailed(leather, 0.3, 0.85)], ['hair', hair]] as const) {
+    for (const [name, material] of [['skin', detailed(skin, 0.35, 0, HOLLOW, THICK)], ['leather', detailed(leather, 0.3)], ['gold', detailed(leather, 0.3, 0.85)], ['hair', hair]] as const) {
       const mesh = shaded(new THREE.SkinnedMesh(parts.get(name), material));
       mesh.frustumCulled = false;
       mesh.bind(skeleton, new THREE.Matrix4());

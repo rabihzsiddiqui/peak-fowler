@@ -64,6 +64,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. `tuskGear.ts` paints the gold, leather and wraps they wear, and `tuskSkirt.ts` swings the strips around his belt. `boarMoves.ts` is how that boar gallops, turns, jumps, charges and stands about. Ivory, his alternate look, has a pale hide and green straps.
     - `change.ts` has the move between hunter and animal, and `tuskChange.ts` how Tusk jumps into his boar and out of it. They go the way the player is moving, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
     - `arm.ts` has the first-person arm and its gestures, `hand.ts` the bones and skin of Kestrel's hand, `sleeve.ts` her sleeve up to the edge of the view, laid over her wrist like cloth whenever that bends, and `jewellery.ts` the gold chains her hand wears, fitted to the skin with `surfaceRay.ts`. `tuskHand.ts` is Tusk's hand and forearm, a model of its own.
+    - `heft.ts` is how that hand of Tusk's moves in first person: every cast as a table of moments, how it takes up another gesture, how the fingers trail behind such a heavy hand, and how his claws give way to a charge. Kestrel's movements are in `arm.ts`, `flick.ts`, `lob.ts` and `recoil.ts`.
     - `carry.ts` is how the body carries that arm along: the swing of the steps, and its weight as you turn, stop, jump and land. `spring.ts` is what makes loose things trail and swing.
     - `recoil.ts` is what Ray's shot does to the hand that casts it, in first person and from outside.
     - `idle.ts` has what hands and bodies do at rest: breathing, shifting weight, and playing with the spell in hand after a few quiet seconds.
@@ -75,7 +76,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `props.ts` has the pickups and the jump pads.
     - `lob.ts` is the timing of Ember's throw, shared by the hand, the body and the fireball.
     - `hurl.ts` is how a heavy body charges and throws fire without burning itself, as everyone else sees it. `tuskHurl.ts` has Tusk's poses for it: every moment of the charge, the quick throw and the full one. How each hunter carries fire on a run, clear of their arm, is `carry` in their `STYLE`.
-    - `flick.ts` is the cast of a quick Bolt in first person: the arm, the wrist and each finger, and how one shot flows into the next.
+    - `flick.ts` is how Kestrel's hand casts Bolt in first person: the arm, the wrist and each finger, and how one shot flows into the next. Both hunters' bodies use it too.
     - `downfall.ts` is what is seen when someone is defeated.
     - `splash.ts` is a charged Bolt landing: a flash, splinters of light, and threads of it that fork over the surface it struck.
     - `shockwave.ts` is the wave that runs over the ground, up walls and around corners when the boar charges into a wall or dives at the ground, and the cracks he leaves. `dust.ts` is the dust that his blows knock up, and `wind.ts` the wind that streams past the edges of the screen as he dashes.

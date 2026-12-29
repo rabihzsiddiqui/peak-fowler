@@ -26,15 +26,15 @@ interface Act {
 /** A tap goes on from here, whether his hand was at rest or still out there. */
 const SHOVE = {
   arm: [
-    [0.08, 0.058, 0.004, 0.012, -0.07, 0.06, 0.2],
-    [0.13, 0.064, 0.012, 0.014, -0.03, 0.06, 0.25],
-    [0.23, 0.014, 0.018, 0.004, 0.08, 0.015, 0.1],
+    [0.072, 0.058, 0.004, 0.004, -0.07, 0.02, 0.2],
+    [0.13, 0.064, 0.012, 0.005, -0.03, 0.02, 0.25],
+    [0.23, 0.014, 0.018, 0.001, 0.08, 0.005, 0.1],
     [0.36, -0.014, -0.002, -0.003, 0.05, -0.012, -0.04],
     [0.54, -0.004, -0.009, -0.001, -0.015, -0.004, -0.015],
     [0.8, 0, 0, 0, 0, 0, 0],
   ],
   wrist: [
-    [0.085, 0.2, -0.04],
+    [0.078, 0.2, -0.04],
     [0.14, 0.32, -0.08],
     [0.24, 0.1, -0.02],
     [0.37, -0.14, 0.03],
@@ -42,8 +42,8 @@ const SHOVE = {
     [0.8, 0, 0],
   ],
   claws: [
-    [0.08, 0.85, 0],
-    [0.14, 1, 0],
+    [0.074, 0.85, 0],
+    [0.135, 1, 0],
     [0.3, 0.7, 0],
     [0.48, 0.18, 0],
     [0.68, -0.03, 0],
@@ -54,16 +54,16 @@ const SHOVE = {
 const ACTS: Record<Blow, Act> = {
   // The heel of his hand shoves the light away.
   tap: {
-    arm: [[0, 0, 0, 0, 0, 0, 0], [0.034, -0.009, -0.01, -0.002, -0.05, -0.01, -0.09], ...SHOVE.arm],
-    wrist: [[0, 0, 0], [0.034, -0.18, 0.03], ...SHOVE.wrist],
-    claws: [[0, 0, 0], [0.03, -0.05, 0.08], ...SHOVE.claws],
+    arm: [[0, 0, 0, 0, 0, 0, 0], [0.024, -0.009, -0.01, -0.002, -0.05, -0.01, -0.09], ...SHOVE.arm],
+    wrist: [[0, 0, 0], [0.028, -0.18, 0.03], ...SHOVE.wrist],
+    claws: [[0, 0, 0], [0.024, -0.05, 0.08], ...SHOVE.claws],
     turns: [0.2, 0.4],
   },
   // Each further one jolts the hand back, and he leans into it again. His claws stay open all the while.
   next: {
-    arm: [[0, 0.046, 0.01, 0, -0.02, 0, 0.02], [0.028, 0.002, 0.014, 0.002, 0.07, 0.012, 0.05], ...SHOVE.arm],
-    wrist: [[0, 0.24, 0], [0.03, 0.02, 0.01], ...SHOVE.wrist],
-    claws: [[0, 0.9, 0], [0.03, 0.8, 0], ...SHOVE.claws],
+    arm: [[0, 0.046, 0.01, 0, -0.02, 0, 0.02], [0.022, 0.004, 0.014, 0.002, 0.07, 0.012, 0.05], ...SHOVE.arm],
+    wrist: [[0, 0.24, 0], [0.026, 0.02, 0.01], ...SHOVE.wrist],
+    claws: [[0, 0.9, 0], [0.026, 0.8, 0], ...SHOVE.claws],
     turns: [0.2, 0.4],
   },
   // He draws back, closes his claws round the light, and rams it out. It throws his whole arm back, with the hand hanging after it.
@@ -71,10 +71,10 @@ const ACTS: Record<Blow, Act> = {
     arm: [
       [0, 0, 0, 0, 0, 0, 0],
       [0.03, -0.034, -0.016, -0.008, -0.06, -0.04, -0.3],
-      [0.06, 0.03, -0.012, 0.01, -0.14, 0.03, 0.02],
-      [0.11, 0.145, -0.004, 0.034, -0.24, 0.1, 0.46],
-      [0.17, 0.158, 0.004, 0.036, -0.17, 0.1, 0.54],
-      [0.25, 0.1, 0.012, 0.02, 0.04, 0.05, 0.36],
+      [0.06, 0.03, -0.012, 0.002, -0.14, 0.01, 0.02],
+      [0.11, 0.145, -0.004, 0.01, -0.24, 0.03, 0.46],
+      [0.17, 0.158, 0.004, 0.012, -0.17, 0.03, 0.54],
+      [0.25, 0.1, 0.012, 0.004, 0.04, 0.01, 0.36],
       [0.35, -0.004, 0, -0.006, 0.26, -0.03, 0.04],
       [0.5, -0.034, -0.034, -0.014, 0.18, -0.05, -0.12],
       [0.72, -0.01, -0.03, -0.004, -0.02, -0.02, -0.05],
@@ -110,10 +110,10 @@ const ACTS: Record<Blow, Act> = {
     arm: [
       [0, 0, 0, 0, 0, 0, 0],
       [0.045, -0.026, -0.024, -0.008, -0.1, -0.05, -0.08],
-      [LOB.release, 0.095, 0.042, 0.03, 0.1, 0.1, 0.2],
-      [0.18, 0.15, 0.07, 0.05, 0.18, 0.2, 0.75],
-      [0.27, 0.115, 0.035, 0.042, 0.08, 0.16, 1],
-      [0.4, 0.028, -0.034, 0.01, -0.1, 0.02, 0.52],
+      [LOB.release, 0.095, 0.042, 0.01, 0.1, 0.05, 0.2],
+      [0.18, 0.15, 0.07, 0.012, 0.18, 0.07, 0.75],
+      [0.27, 0.115, 0.035, 0.008, 0.08, 0.05, 1],
+      [0.4, 0.028, -0.034, 0, -0.1, 0.01, 0.52],
       [0.56, -0.012, -0.026, -0.006, -0.05, -0.03, 0.06],
       [0.74, -0.002, -0.004, 0, 0.01, 0, -0.04],
       [0.95, 0, 0, 0, 0, 0, 0],
@@ -121,9 +121,9 @@ const ACTS: Record<Blow, Act> = {
     wrist: [
       [0, 0, 0],
       [0.045, 0.24, 0],
-      [LOB.release, -0.16, -0.05],
-      [0.185, -0.46, -0.1],
-      [0.28, -0.32, -0.05],
+      [LOB.release, -0.16, -0.01],
+      [0.185, -0.46, 0.02],
+      [0.28, -0.32, 0.04],
       [0.43, 0.2, 0],
       [0.6, 0.06, 0],
       [0.78, -0.04, 0],
@@ -147,10 +147,10 @@ const ACTS: Record<Blow, Act> = {
     arm: [
       [0, 0, 0, 0, 0, 0, 0],
       [0.045, -0.04, -0.03, -0.012, -0.14, -0.07, -0.14],
-      [LOB.release, 0.12, 0.05, 0.04, 0.12, 0.13, 0.24],
-      [0.18, 0.2, 0.09, 0.066, 0.24, 0.26, 0.9],
-      [0.28, 0.17, 0.05, 0.06, 0.12, 0.22, 1.25],
-      [0.42, 0.045, -0.036, 0.016, -0.12, 0.04, 0.72],
+      [LOB.release, 0.12, 0.05, 0.012, 0.12, 0.06, 0.24],
+      [0.18, 0.2, 0.09, 0.014, 0.24, 0.08, 0.9],
+      [0.28, 0.17, 0.05, 0.01, 0.12, 0.06, 1.25],
+      [0.42, 0.045, -0.036, 0, -0.12, 0.01, 0.72],
       [0.6, -0.018, -0.032, -0.01, -0.08, -0.04, 0.12],
       [0.82, -0.004, -0.008, 0, 0.01, 0, -0.06],
       [1.08, 0, 0, 0, 0, 0, 0],
@@ -158,9 +158,9 @@ const ACTS: Record<Blow, Act> = {
     wrist: [
       [0, 0, 0],
       [0.045, 0.3, 0],
-      [LOB.release, -0.2, -0.06],
-      [0.19, -0.56, -0.12],
-      [0.3, -0.38, -0.06],
+      [LOB.release, -0.2, -0.01],
+      [0.19, -0.56, 0.02],
+      [0.3, -0.38, 0.05],
       [0.46, 0.26, 0],
       [0.66, 0.08, 0],
       [0.86, -0.05, 0],
@@ -281,11 +281,6 @@ export class Heft {
     this.now = this.at(this.time).map((value, i) => (value + this.left[i]! * fade) * this.fading);
   }
 
-  /** Seconds since the last cast. */
-  get since(): number {
-    return this.time;
-  }
-
   get moving(): boolean {
     return this.time < over(ACTS[this.act]);
   }
@@ -353,12 +348,16 @@ export class Trailing {
   update([x, y]: readonly [number, number], [tip, swing]: readonly [number, number], roll: number, [bend, lean]: readonly [number, number], dt: number): void {
     const now = [x, y, tip, swing, bend, lean], last = this.last ?? now, [dx, dy, dt1, ds, db, dl] = now.map((v, i) => v - last[i]!) as [number, number, number, number, number, number];
     this.last = now;
-    const c = cos(roll), s = sin(roll);
+    const c = cos(roll), s = sin(roll), { lifted, turned } = this;
     // How far the back of the hand has come up, and how far the hand has gone towards its thumb.
     this.lifted += db + dt1 * c + ds * s + (dy * c - dx * s) / REACH;
     this.turned += dl + ds * c - dt1 * s - (dx * c + dy * s) / REACH;
-    for (const joint of this.joints) joint.follow(this.lifted, dt);
-    this.aside.follow(this.turned, dt);
+    // The hand moves all through a frame, so in steps they stay behind as far at any frame rate.
+    const steps = max(1, Math.ceil(dt * 120));
+    for (let i = 1; i <= steps; i++) {
+      for (const joint of this.joints) joint.follow(lifted + ((this.lifted - lifted) * i) / steps, dt / steps);
+      this.aside.follow(turned + ((this.turned - turned) * i) / steps, dt / steps);
+    }
   }
 
   /** How much further a joint of a digit bends. */

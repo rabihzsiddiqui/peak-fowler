@@ -32,7 +32,7 @@ export function follow(keys: Keys, t: number): number[] {
   });
 }
 
-/** The hand in first person, as changes from rest: how far ahead and up it is in metres, how far the forearm and the wrist tip up, and how far the fingers open. */
+/** Kestrel's hand in first person, as changes from rest: how far ahead and up it is in metres, how far the forearm and the wrist tip up, and how far the fingers open. */
 const HAND: Keys = [
   [0, 0, 0, 0, 0, 0],
   [0.07, 0.055, 0.045, 0.2, -0.3, 0],
