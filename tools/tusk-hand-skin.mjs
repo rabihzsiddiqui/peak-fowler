@@ -1,7 +1,7 @@
 // Everything on Tusk's first-person hand that is too fine to build: folds over the knuckles, the net of small wrinkles,
 // lines in the palm, veins, streaks along the claws, and their colours. Lengths in here are in millimetres.
 import * as THREE from 'three';
-import { BUILD, clawLine } from './sculpt-tusk-hand.mjs';
+import { FLAT, seenFrom } from './sculpt-tusk-hand.mjs';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -36,33 +36,40 @@ export function furrows(c, along, seed) {
   }
   return most;
 }
-/** Distance to a smooth line through [x, z] points, and how far along it from 0 to 1. */
+/** Distance to a smooth line through [x, z] points, below zero on one side of it, and how far along it from 0 to 1. */
 function curve(points) {
   const at = new THREE.CatmullRomCurve3(points.map(([x, z]) => V(x, 0, z))).getPoints(48);
   return (x, z) => {
-    let best = Infinity, t = 0;
+    let best = Infinity, t = 0, side = 1;
     for (let i = 0; i < 48; i++) {
       const a = at[i], b = at[i + 1], dx = b.x - a.x, dz = b.z - a.z, k = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1), d = (x - a.x - dx * k) ** 2 + (z - a.z - dz * k) ** 2;
-      if (d < best) best = d, t = (i + k) / 48;
+      if (d < best) { best = d; t = (i + k) / 48; side = Math.sign(dx * (z - a.z) - dz * (x - a.x)); }
     }
-    return [Math.sqrt(best), t];
+    return [Math.sqrt(best) * side, t];
   };
 }
 const ends = (t, a = 0.12) => smoothstep(t, 0, a) * (1 - smoothstep(t, 1 - a, 1));
 
 // ---- Lines of the hand, seen from above as [x, z] ----
+/** The creases of the palm, each with how deep and how wide it is: round the ball of the thumb, across the middle, under the fingers, and smaller ones. */
 const PALM_LINES = [
-  [curve([[-46, -80], [-26, -73], [-9, -62], [-1, -44], [-5, -24], [-11, -14]]), 1, 1.25],
-  [curve([[-44, -82], [-22, -79], [4, -72], [25, -60], [39, -47]]), 0.7, 0.95],
-  [curve([[53, -70], [36, -79], [15, -85], [-5, -91], [-17, -103]]), 0.8, 1.05],
-  [curve([[3, -30], [0, -48], [-4, -66]]), 0.22, 0.9], [curve([[-36, -50], [-20, -46], [-6, -40]]), 0.25, 0.8],
-  [curve([[44, -34], [28, -40], [14, -51]]), 0.3, 0.9], [curve([[46, -48], [30, -54], [18, -63]]), 0.22, 0.8], [curve([[36, -20], [22, -26], [12, -33]]), 0.25, 0.8],
-  [curve([[-30, -98], [-14, -95], [0, -97]]), 0.3, 0.7], [curve([[8, -96], [24, -92], [38, -86]]), 0.3, 0.7],
+  [curve([[-45, -95], [-27, -90], [-10, -76], [-1, -56], [-3, -35], [-10, -19]]), 1, 1.25],
+  [curve([[-45, -97], [-22, -93], [4, -81], [25, -65], [38, -50]]), 0.7, 0.95],
+  [curve([[53, -80], [37, -89], [16, -97], [-4, -104], [-16, -117]]), 0.8, 1.05],
+  [curve([[4, -28], [1, -50], [-3, -74]]), 0.22, 0.9], [curve([[-38, -58], [-22, -52], [-7, -45]]), 0.25, 0.8],
+  [curve([[44, -36], [28, -43], [13, -55]]), 0.3, 0.9], [curve([[46, -52], [30, -59], [17, -69]]), 0.22, 0.8], [curve([[36, -22], [22, -28], [11, -36]]), 0.25, 0.8],
+  [curve([[-33, -111], [-16, -108], [0, -111]]), 0.3, 0.7], [curve([[8, -109], [24, -104], [39, -96]]), 0.3, 0.7],
 ];
 const VEINS = [
-  curve([[26, -6], [24, -30], [17, -48], [13, -66], [9, -84]]), curve([[17, -48], [29, -62], [34, -80]]),
-  curve([[-14, -4], [-19, -30], [-20, -54], [-22, -80]]), curve([[-19, -36], [-6, -52], [6, -62]]),
+  curve([[25, -8], [24, -32], [16, -52], [10, -72], [7, -94]]), curve([[16, -52], [27, -68], [30, -88]]),
+  curve([[-18, -6], [-23, -32], [-21, -58], [-16, -90]]), curve([[-23, -36], [-8, -54], [6, -66]]),
 ];
+
+/**
+ * The folds over the back of a joint, as on the sheet: a pair that bows round a smooth cushion like lids round an eye, and
+ * shorter ones before and behind it. Where each lies, how much it bows, half its length and how deep it is.
+ */
+const FOLDS = [[-0.25, 0.85, 1.15, 1], [0.27, 0.85, 1.15, 1], [-0.52, 0.45, 0.8, 0.6], [0.58, 0.4, 0.75, 0.5], [-0.78, 0.3, 0.55, 0.32], [0.86, 0.3, 0.5, 0.25], [0.03, 0, 0.36, 0.3]];
 
 /** Colours as light, from the sheet: brown hide that is redder on the knuckles and paler in the palm. */
 const tone = (n) => new THREE.Color(n).toArray();
@@ -70,14 +77,13 @@ export const TONES = { hide: tone(0x603a27), deep: tone(0x311a12), warm: tone(0x
 export const mix = (a, b, t) => { const k = t < 0 ? 0 : t > 1 ? 1 : t; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; };
 
 /** Reads the skin of a hand in the pose it was sculpted in. */
-export function skinOf(hand) {
-  const unturn = ({ p, q }) => { const e = new THREE.Matrix4().makeRotationFromQuaternion(q).elements; return (P, out) => { const x = P.x - p.x, y = P.y - p.y, z = P.z - p.z; out[0] = (e[0] * x + e[1] * y + e[2] * z) * 1000; out[1] = (e[4] * x + e[5] * y + e[6] * z) * 1000; out[2] = (e[8] * x + e[9] * y + e[10] * z) * 1000; return out; }; };
-  const palmQ = new THREE.Quaternion();
-  const digits = BUILD.map(({ thick, long }, d) => {
-    const frames = hand.frames[d];
+export function skinOf({ bones, thick, lines }) {
+  const at = V(), read = (bone) => { const seen = seenFrom(bone); return (p, out) => { seen(p, at); out[0] = at.x * 1000; out[1] = at.y * 1000; out[2] = at.z * 1000; return out; }; };
+  const palmQ = new THREE.Quaternion(), knuckles = bones.map(([{ p }]) => [p.x * 1000, p.z * 1000]);
+  const digits = bones.map((parts, d) => {
     // Half way between the parts that meet in a joint.
-    const joints = frames.map((f, j) => unturn({ p: f.p, q: (j ? frames[j - 1].q : d ? palmQ : f.q).clone().slerp(f.q, 0.5) }));
-    return { r: thick * 1000, long: long.map((l) => l * 1000), parts: frames.map(unturn), joints, ups: frames.map(({ q }) => V(0, 1, 0).applyQuaternion(q)), clawRoot: clawLine(d).map((c) => c.map((x) => x * 1000)) };
+    const joints = parts.map(({ p, q }, j) => read({ p, q: (j ? parts[j - 1].q : d ? palmQ : q).clone().slerp(q, 0.5) }));
+    return { r: thick[d] * 1000, long: parts.map(({ long }) => long * 1000), parts: parts.map(read), joints, ups: parts.map(({ q }) => V(0, 1, 0).applyQuaternion(q)), clawRoot: lines[d].map((c) => c.map((x) => x * 1000)) };
   });
   const a = [0, 0, 0], b = [0, 0, 0];
 
@@ -106,13 +112,13 @@ export function skinOf(hand) {
     if (back > 0.01) {
       // Skin bunches up over the knuckles in rings.
       for (let i = 1; i < 5; i++) {
-        const [kx, , kz] = BUILD[i].at, dx = x - kx * 1000, dz = z - kz * 1000 - 1, near = bell(Math.hypot(dx, dz * 0.9), 13);
+        const [kx, kz] = knuckles[i], dx = x - kx, dz = z - kz - 1, near = bell(Math.hypot(dx, dz * 0.9), 13);
         if (near < 0.03) continue;
         red += near * back * 0.75; shine += near * back * 0.5;
         const ring = dz + Math.sign(dz) * dx * dx * 0.022 + (noise(x * 0.3, z * 0.3, i) - 0.5) * 2.4;
         cut(0.3, 0.75 * furrows(ring / 2.5, dx, 50 + i) * near * back);
       }
-      if (off > 0.01) for (const vein of VEINS) { const [far, t] = vein(wx, wz); if (far < 6) h += 0.34 * bell(far, 1.7) * ends(t, 0.2) * back * off; }
+      if (off > 0.01) for (const vein of VEINS) { const [far, t] = vein(wx, wz); if (Math.abs(far) < 6) h += 0.34 * bell(far, 1.7) * ends(t, 0.2) * back * off; }
       // Folds across the wrist, where the hand bends back.
       if (z > -34) for (const [at, deep] of [[-23, 0.12], [-14, 0.24], [-6, 0.22]]) { const far = z - at + Math.abs(x) * 0.09 - (noise(x * 0.07, at, 2) - 0.5) * 9, live = back * smoothstep(noise(x * 0.09, at, 5), 0.2, 0.6); cut(deep, bell(far, 0.7) * live); h -= 0.35 * deep * bell(far, 2.6) * live; }
     }
@@ -120,7 +126,7 @@ export function skinOf(hand) {
       const k = under * off;
       for (const [line, deep, wide] of PALM_LINES) {
         const [far, t] = line(x, z);
-        if (far > 5) continue;
+        if (Math.abs(far) > 6) continue;
         const wander = far + (noise(x * 0.35, z * 0.35, 4) - 0.5) * 1.1, how = ends(t) * k;
         cut(0.5 * deep, bell(wander, 0.5 * wide) * how * (0.55 + 0.45 * noise(x * 0.22, z * 0.22, 14)));
         h -= 0.8 * deep * bell(wander, 2.7 * wide) * how;
@@ -146,19 +152,22 @@ export function skinOf(hand) {
       // A net of furrows, mostly across the digit.
       const net = Math.max(furrows((along * 0.92 + over * 0.36 + wob) / 1.75, over, 71 + d), 0.85 * furrows((along * 0.92 - over * 0.36 + wob) / 1.95, over, 81 + d), 0.45 * furrows((over + along * 0.1) / 2.9, along, 91 + d));
       cut(0.15, net * on * (0.45 + 0.55 * top) * (1 - 0.7 * below));
-      for (let j = d ? 1 : 1; j < 3; j++) {
-        const [cx, cy, cz] = joints[j](p, b), e = -cz, near = bell(e, r * 0.62);
+      for (let j = 1; j < 3; j++) {
+        const [cx, , cz] = joints[j](p, b), e = -cz, near = bell(e, r * 0.62);
         if (Math.abs(e) > r * 1.5) continue;
-        const across = cx / r, size = j === 1 ? 1 : 0.72, arch = 1 - 0.42 * across * across, wander = (noise(cx * 0.3, e * 0.12, j * 5 + d) - 0.5) * 1.5;
+        // The middle joint of a finger and the last one of the thumb bend the most, so they have the deepest folds.
+        const across = cx / r, size = d ? [1, 0.7][j - 1] : [0.45, 1][j - 1], wander = (noise(cx * 0.3, e * 0.12, j * 5 + d) - 0.5) * 1.5;
         red += near * top * on * 0.55 * size; shine += near * top * on * 0.45;
-        // Deep folds over the back of the joint, bowed apart in the middle.
-        for (const [at, deep] of [[-0.09, 0.5], [0.1, 0.62], [-0.27, 0.78], [0.29, 0.8], [-0.47, 0.55], [0.48, 0.5], [-0.68, 0.3], [0.68, 0.28]]) {
-          const off2 = e - at * r * size * arch - wander * 0.5, fold = bell(off2, 0.42 + 0.12 * hash(at, d, j)) * top * on * (0.65 + 0.35 * noise(cx * 0.35, at * 9, d));
-          cut(0.62 * deep * size, fold);
-          h += 0.16 * deep * size * bell(Math.abs(off2) - 1.1, 0.6) * top * on;
-        }
+        FOLDS.forEach(([at, bow, half, deep], k) => {
+          const seed = d * 17 + j * 7 + k, off2 = e - at * r * lerp(0.62, 1, size) * (0.85 + 0.3 * hash(seed, 3)) * (1 - bow * across * across) - wander * 0.45, t = Math.abs(across - (hash(seed, 1) - 0.5) * 0.5 * (1 - bow)) / half;
+          const live = (1 - smoothstep(t, 0.5, 1)) * top * on * (0.7 + 0.3 * noise(cx * 0.35, at * 9, d));
+          cut(0.56 * deep * size, bell(off2, 0.42 + 0.14 * hash(at, d, j)) * live);
+          h += (0.18 * bell(Math.abs(off2) - 1.35, 0.8) - 0.3 * bell(off2, 1.25)) * deep * size * live;
+        });
+        // The smooth cushion between the two deepest.
+        h += 0.3 * size * bell(e / (0.24 * r), 1) * bell(across, 0.62) * top * on;
         // Creases round the front, where the digit closes.
-        for (const [at, deep] of j === 1 ? [[-0.12, 0.95], [0.16, 0.8]] : [[0, 0.95], [0.24, 0.35]]) { const far = e - at * r - wander * 0.7 - across * across * 0.8 * Math.sign(at || 1), live = (1 - smoothstep(up, -0.5, 0.45)) * on * (0.35 + 0.65 * smoothstep(noise(cx * 0.22, at * 7, d * 3 + j), 0.22, 0.62)); cut(0.8 * deep, bell(far, 0.5) * live); h -= 0.35 * deep * bell(far, 2.1) * live; }
+        for (const [at, deep] of j === 1 ? [[-0.12, 0.95], [0.16, 0.8]] : [[0, 0.95], [0.24, 0.35]]) { const far = e - at * r - wander * 0.7 - across * across * 0.8 * Math.sign(at || 1), live = (1 - smoothstep(up, -0.5, 0.45)) * on * (0.35 + 0.65 * smoothstep(noise(cx * 0.22, at * 7, d * 3 + j), 0.22, 0.62)); cut(0.62 * deep, bell(far, 0.5) * live); h -= 0.3 * deep * bell(far, 2.1) * live; }
       }
       if (d) for (const [at, deep] of [[0.5, 0.95], [0.6, 0.6]]) { parts[0](p, b); const far = -b[2] - at * long[0] - (noise(b[0] * 0.16, at, d) - 0.5) * 3.4, live = (1 - smoothstep(up, -0.6, 0.2)) * on * (0.4 + 0.6 * smoothstep(noise(b[0] * 0.2, at * 9, d), 0.2, 0.6)); cut(0.85 * deep, bell(far, 0.55) * live); h -= 0.4 * deep * bell(far, 2.3) * live; }
       pale += on * 0.85 * (d ? 1 - smoothstep(up + ragged, -0.6, 0.2) : 1 - smoothstep(up + ragged, -0.4, 1.3));
@@ -167,8 +176,9 @@ export function skinOf(hand) {
         pale += 0.25 * tip * below; red += 0.3 * tip;
         // Skin gathers round the root of the claw.
         let far = 99;
-        for (let i = 0; i < 4; i++) { const [, qy, qz, w] = clawRoot[i]; far = Math.min(far, Math.hypot(ax, ay - qy, az - qz) - w); }
-        cut(0.4, bell(far - 2.7, 0.42) * smoothstep(-az, tipLong * 0.1, tipLong * 0.35) * on * top);
+        for (let i = 0; i < 4; i++) { const [, qy, qz, w] = clawRoot[i]; far = Math.min(far, Math.hypot(ax, (ay - qy) / FLAT, az - qz) - w); }
+        h += 0.6 * bell(far - 1.7, 1.1) * on;
+        cut(0.35, bell(far - 3.3, 0.42) * smoothstep(-az, tipLong * 0.1, tipLong * 0.35) * on * top);
         dark += bell(far, 1.1) * 0.8 * on;
         red += bell(far - 1.4, 1.2) * 0.35 * on;
       }

@@ -107,15 +107,15 @@ const CHARGED: Gesture = {
 };
 
 /**
- * Tusk's Bolt: an easy reach that carries on from his forearm, with the thumb out to the side. His thick fingers are only
- * a little bent, so that he sees his claws.
+ * Tusk's Bolt: an easy reach that carries on from his forearm, fingers a little bent as if round a ball, and the thumb
+ * stretched out from the wrist, so that the hand can be read at a glance.
  */
 const HEAVY: Gesture = {
   arm: [0.5, 0.22],
   wrist: [0.6, 0.05],
   roll: 0.2,
   offset: [0, -0.03, 0],
-  digits: [finger(0, 0.3, 0.5, 0, 0.3), finger(-0.02, 0.36, 0.14, 0.22), finger(-0.02, 0.39, 0.14, 0.05), finger(0.01, 0.42, 0.14, -0.12), finger(0.06, 0.45, 0.14, -0.3)],
+  digits: [finger(-0.3, 0.25, 0.5, -0.1, 0.3), finger(-0.02, 0.5, 0.22, 0.22), finger(-0.03, 0.55, 0.22, 0.05), finger(0, 0.59, 0.22, -0.12), finger(0.06, 0.63, 0.22, -0.31)],
   focus: [-0.056, -0.047, -0.077],
   glow: 0.038,
   behind: 0.1,
@@ -127,19 +127,19 @@ const HEAVY_CHARGED: Gesture = {
   ...HEAVY,
   arm: [0.46, 0.2],
   wrist: [0.86, 0.02],
-  digits: [finger(0.05, 0.2, 0.4, 0.12, 0.2), finger(-0.12, 0.2, 0.2, 0.28), finger(-0.12, 0.23, 0.2, 0.07), finger(-0.09, 0.26, 0.2, -0.15), finger(-0.04, 0.29, 0.2, -0.38)],
+  digits: [finger(-0.35, 0.1, 0.35, 0, 0.3), finger(-0.12, 0.22, 0.2, 0.25), finger(-0.12, 0.25, 0.2, 0.06), finger(-0.09, 0.28, 0.2, -0.13), finger(-0.04, 0.32, 0.2, -0.33)],
   glow: 0.05,
   behind: 0.12,
   cast: { back: 0.085, lift: 0.24, flick: 0.2 },
 };
 
-/** Tusk's Ember: his palm turned up under the flame, claws all around it. */
+/** Tusk's Ember: his palm turned up under the flame, claws all around it. Like in any relaxed hand, each finger curls a little more than the one before. */
 const HEAVY_CUP: Gesture = {
   ...GESTURES.ember,
   arm: [0.3, 0.3],
-  wrist: [0.05, -0.05],
-  roll: -2.8,
-  digits: [finger(-0.05, 0.25, 0.45, 0.15, 0.2), finger(0.35, 0.55, 0.4, 0.18), finger(0.35, 0.58, 0.4, 0.04), finger(0.38, 0.61, 0.4, -0.1), finger(0.43, 0.64, 0.4, -0.24)],
+  wrist: [-0.04, -0.05],
+  roll: -2.72,
+  digits: [finger(-0.2, 0.18, 0.38, 0.1, 0.25), finger(0.25, 0.42, 0.28, 0.2), finger(0.3, 0.5, 0.32, 0.05), finger(0.36, 0.58, 0.36, -0.1), finger(0.44, 0.64, 0.4, -0.25)],
   focus: [0.008, -0.068, -0.05],
 };
 
@@ -149,7 +149,7 @@ const HEAVY_POINT: Gesture = {
   arm: [0.36, 0.26],
   wrist: [0.26, 0.08],
   roll: -0.05,
-  digits: [finger(0.3, 0.3, 0.35, -0.2, 0.1), finger(0.12, 0.06, 0.02, 0.06), finger(1, 1.35, 0.75, 0.02), finger(1.08, 1.4, 0.75, -0.04), finger(1.12, 1.4, 0.75, -0.1)],
+  digits: [finger(0.2, 0.3, 0.35, -0.1, 0.1), finger(0.12, 0.06, 0.02, 0.06), finger(1, 1.35, 0.75, 0.02), finger(1.08, 1.4, 0.75, -0.04), finger(1.12, 1.4, 0.75, -0.1)],
 };
 
 /**

@@ -12,7 +12,7 @@ export function hairiness(p, n, ahead) {
   const x = p.x * 1000, z = p.z * 1000, back = smoothstep(n.y + n.x * 0.75, 0.05, 0.6) * smoothstep(x, -44, -34);
   if (ahead < -7 || !back) return 0;
   const outer = smoothstep(x, 8, 44), clumps = smoothstep(noise(x * 0.13, z * 0.09, 3), 0.25, 0.7);
-  const fringe = Math.exp(-Math.max(0, ahead) / lerp(8, 16, outer)) * lerp(0.75, 1, outer), rest = 0.05 * smoothstep(z, -112, -80) + 0.09 * outer * smoothstep(z, -100, -70);
+  const fringe = Math.exp(-Math.max(0, ahead) / lerp(10, 20, outer)) * lerp(0.75, 1, outer), rest = 0.02 * smoothstep(z, -98, -66);
   return back * (fringe * (0.45 + 0.55 * clumps) + rest);
 }
 
@@ -22,11 +22,8 @@ export function stubble(p, n, ahead) {
   return thick && Math.min(1, thick * (0.3 + 1.5 * Math.max(furrows((x + z * 0.45 + bend) / 0.95, z, 401), furrows((x + z * 0.8 - bend * 0.7) / 1.2, z, 409))));
 }
 
-/**
- * Grows `many` hairs on a mesh. `far` gives the distance to the skin for a point of it, and `ahead` how far something lies
- * in front of the cuff.
- */
-export function hair(mesh, many, far, slope, ahead) {
+/** Grows `many` hairs on a mesh. `near` finds the skin that is nearest to a place, and `ahead` says how far something lies in front of the cuff. */
+export function hair(mesh, many, near, ahead) {
   let seed = 1;
   const random = () => hash(seed++, 2.7, 5.1);
   // Where they grow: more on big triangles, and where hair is thick.
@@ -48,10 +45,10 @@ export function hair(mesh, many, far, slope, ahead) {
     const root = V().addScaledVector(f[0].p, 1 - u - v).addScaledVector(f[1].p, u).addScaledVector(f[2].p, v), n = V().addScaledVector(f[0].n, 1 - u - v).addScaledVector(f[1].n, u).addScaledVector(f[2].n, v).normalize();
     const w = new Map();
     f.forEach((corner, i) => { for (const [bone, much] of corner.w) w.set(bone, (w.get(bone) ?? 0) + much * [1 - u - v, u, v][i]); });
-    const skin = far(f[0]), front = ahead(root), outer = smoothstep(root.x * 1000, 5, 42), near = Math.exp(-Math.max(0, front) / 13);
+    const front = ahead(root), outer = smoothstep(root.x * 1000, 5, 42), fringe = Math.exp(-Math.max(0, front) / 13);
     // Hair of one tuft leans the same way, towards the fingers and away from the thumb.
-    const tuft = (noise(root.x * 130, root.z * 130, 9) - 0.5) * lerp(0.9, 1.6, near), lean = 0.3 + 0.35 * outer + tuft + (random() - 0.5) * lerp(0.45, 0.8, near);
-    const way = V(Math.sin(lean), 0, -Math.cos(lean)), long = lerp(0.0085, lerp(0.0145, 0.021, outer), near) * (0.5 + 0.8 * random()), bow = (random() - 0.5) * 1.9 + tuft * 0.5, rise = lerp(0.22, 0.42, random()) + 0.15 * near, wide = lerp(0.00017, 0.00028, random()) * lerp(0.55, 1, near);
+    const tuft = (noise(root.x * 130, root.z * 130, 9) - 0.5) * lerp(0.9, 1.6, fringe), lean = 0.3 + 0.35 * outer + tuft + (random() - 0.5) * lerp(0.45, 0.8, fringe);
+    const way = V(Math.sin(lean), 0, -Math.cos(lean)), long = lerp(0.0075, lerp(0.0145, 0.021, outer), fringe) * (0.5 + 0.8 * random()), bow = (random() - 0.5) * 1.9 + tuft * 0.5, rise = lerp(0.22, 0.42, random()) + 0.15 * fringe, wide = lerp(0.00017, 0.00028, random()) * lerp(0.42, 1, fringe);
     const p = root.clone(), up = n.clone(), first = points.length;
     for (let s = 0; s <= PARTS; s++) {
       const t = s / PARTS;
@@ -64,10 +61,8 @@ export function hair(mesh, many, far, slope, ahead) {
       if (s === PARTS) break;
       // It rises off the skin and falls back towards it.
       p.addScaledVector(way, long / PARTS).addScaledVector(up, (long / PARTS) * rise * (1 - 1.7 * t));
-      const g = V(), away = skin(p.x, p.y, p.z);
-      slope(skin, p, g);
-      up.copy(g).normalize();
-      if (away < 0.0002) p.addScaledVector(up, 0.0002 - away);
+      const skin = near(p);
+      if (skin) { up.copy(skin.up); if (skin.away < 0.0002) p.addScaledVector(up, 0.0002 - skin.away); }
       way.applyAxisAngle(up, bow / PARTS);
     }
     for (let s = 0; s < PARTS; s++) { const a = first + s * 2; if (s < PARTS - 1) faces.push([a, a + 1, a + 3], [a, a + 3, a + 2]); else faces.push([a, a + 1, a + 2]); }

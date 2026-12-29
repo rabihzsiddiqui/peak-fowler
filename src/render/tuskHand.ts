@@ -18,8 +18,8 @@ type Turn = [number, number, number, number];
 
 interface Header {
   scale: number;
-  /** Where each digit starts, how long its three parts are, how they face when it is straight, and how it was bent when it was made. */
-  digits: { at: [number, number, number]; long: [number, number, number]; straight: [Turn, Turn, Turn]; rest: [number, number, number, number, number] }[];
+  /** Where each digit starts, how long its three parts are, how they face when it is straight, how it was bent when it was made, and where the point of its claw is on its last part. */
+  digits: { at: [number, number, number]; long: [number, number, number]; straight: [Turn, Turn, Turn]; rest: [number, number, number, number, number]; claw: [number, number, number] }[];
   parts: { name: string; vertices: number; indices: number; pictured: boolean }[];
 }
 
@@ -94,6 +94,8 @@ function detailed({ colour, across, upward, rough }: Pictures, rim: number, meta
       // Where the surface turns a lot from dot to dot, its shine would break up into sparks.
       vec3 turn = fwidth(normal);
       roughnessFactor = min(1.0, sqrt(roughnessFactor * roughnessFactor + min(0.35, dot(turn, turn) * 0.35)));`)
+      // Light along his edges follows the shape of the hand. In every fold it would draw a bright line.
+      .replace('float edge = 1.0 - saturate(dot(normal,', 'float edge = 1.0 - saturate(dot(normalize(mix(nonPerturbedNormal, normal, 0.25)),')
       // The roughest places are deep inside the cuff, where the light of the sky doesn't reach.
       .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, coarseness)) *')
       // Light from behind a finger doesn't reach the folds on its front, however steep they are.
@@ -151,7 +153,7 @@ export class TuskHand {
       mesh.bind(skeleton, new THREE.Matrix4());
       this.root.add(mesh);
     }
-    this.tip.position.set(0, -0.0045, -0.0375);
+    this.tip.position.fromArray(header.digits[1]!.claw);
     this.bones[6]!.add(this.tip);
   }
 

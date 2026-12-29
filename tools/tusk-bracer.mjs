@@ -88,18 +88,16 @@ const LINING = [0, 0.03], OUTSIDE = [0.036, 0.94], BAND = [0.95, 1], FIRST = -48
 /** The leather is drawn finest at the wrist, which is nearest to the middle of the screen. */
 const rowOf = (z) => lerp(...OUTSIDE, (Math.atan(z / BEND) - first) / whole), zOf = (v) => Math.tan(first + whole * ((v - OUTSIDE[0]) / (OUTSIDE[1] - OUTSIDE[0]))) * BEND;
 
-/** The bracer around an arm with this shape at the wrist. */
-export function bracer(palm) {
+/** The bracer. `arm` says how far the skin reaches from the middle of the arm: one way round it, so far along it, with the middle so low, all in metres. */
+export function bracer(arm) {
   /** Half the arm's width and height, and how low its middle lies. */
-  const girth = (z) => { const s = smoothstep(z, -30, 240), slim = 1 - smoothstep(z, -46, 8); return [57 + 38 * s - 7 * slim, 42 + 45 * s - 13 * slim, -3.5 * (1 - smoothstep(z, 0, 100))]; };
+  const girth = (z) => { const s = smoothstep(z, -30, 240), slim = 1 - smoothstep(z, -46, 8); return [46 + 46 * s - 4 * slim, 37 + 48 * s - 7 * slim, 1.5 * (1 - smoothstep(z, 0, 100))]; };
   const oval = (round, z) => { const [a, b] = girth(z); return 1 / Math.hypot(Math.cos(round) / a, Math.sin(round) / b); };
   // The cuff keeps clear of the skin under it. This is how far that reaches, all the way round, evened out as stiff leather does.
   const ROUND = 72, LONG = 30, STEP = 3.6, START = -60;
   let clear = Array.from({ length: LONG + 1 }, (_, j) => Array.from({ length: ROUND }, (_, i) => {
-    const z = START + j * STEP, round = (i / ROUND) * TURN, x = Math.cos(round), y = Math.sin(round), low = girth(z)[2];
-    let r = 90;
-    for (let k = 0; k < 40; k++) { const far = palm(x * r / 1000, (low + y * r) / 1000, z / 1000) * 1000; if (far < 0.05 || r < 12) break; r -= far * 0.8; }
-    return Math.max(oval(round, z), r + 2.2);
+    const z = START + j * STEP, round = (i / ROUND) * TURN;
+    return Math.max(oval(round, z), arm(round, z / 1000, girth(z)[2] / 1000) * 1000 + 2.2);
   }));
   for (let pass = 0; pass < 3; pass++) clear = clear.map((row, j) => row.map((r, i) => {
     const mean = (row[(i + 1) % ROUND] + row[(i + ROUND - 1) % ROUND] + (clear[Math.max(0, j - 1)][i] + clear[Math.min(LONG, j + 1)][i])) / 4;
@@ -142,8 +140,8 @@ export function bracer(palm) {
 
   /** Whether a place on the strap `i` can be seen, and is not under another one. */
   const bare = (i) => (round, z) => { const { top } = lie(round, z, undefined, false); return top <= i || STRAPS[top].half - Math.abs(z - middle(top, round)) < 1; };
-  // The cuff: from deep inside it, round its edge, and back over the outside.
-  const inside = [[24, -9], [14, -4.2], [6, -2.9], [1.5, -2.5], [0.45, -2.2], [0, -1.4], [0.2, -0.6]], outside = [0.8, 1.9, 3.2, 5, 8, 12, 17, 23, 30], under = [40, 52, 64, 78, 92, 108, 124, 142, 160, 180, 200, 225, 250, 280, 310, 340, END];
+  // The cuff: from deep inside it, where the lining closes round the wrist, round its edge, and back over the outside.
+  const inside = [[24, -20], [14, -4.2], [6, -2.9], [1.5, -2.5], [0.45, -2.2], [0, -1.4], [0.2, -0.6]], outside = [0.8, 1.9, 3.2, 5, 8, 12, 17, 23, 30], under = [40, 52, 64, 78, 92, 108, 124, 142, 160, 180, 200, 225, 250, 280, 310, 340, END];
   const cuff = rings(inside.length + outside.length + under.length, 96, (r, round, u) => {
     const front = edge(round);
     if (r < inside.length) {
