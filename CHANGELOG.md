@@ -11,6 +11,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 13
 
+- **13.71** (2026-12-29) The light that Ember throws on the hand is more golden, so Kestrel's skin stays fair in it
 - **13.70** (2026-12-29) Ember lights up the hand that holds it. The glow falls on the palm, the fingers and the gold, sways with the flame and grows with Tusk's charge. The flame in your own hand has depth: sheets of light behind each other with bright threads in them, where it used to be flat shapes with an outline. With Bolt and Ray the hand has more shape too, as a light that sat right at your eyes by mistake is gone
 - **13.60** (2026-12-29) The spells in other hunters' hands are smaller. An uncharged one fits in the hand, less than half as large as before at ten metres, with the fire shrunk the most, and a charge makes it grow. From far away it still shows its colour. Kestrel carries Ember out on her open palm, so it no longer burns into her arm when she runs
 - **13.51** (2026-12-29) Tusk keeps his colours while he holds up a charged Ember. Its light no longer bleaches his face and chest
