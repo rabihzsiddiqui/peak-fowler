@@ -7,9 +7,12 @@ import type { Solid, Theme } from '../sim/room';
 import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
+import { Bolts } from './bolts';
 import { Blooms } from './bloom';
 import { Carry } from './carry';
 import { advance, animalShows, ease, hunterShows, newChange, untilHunter, type Change } from './change';
+import { CREEPING } from './crackleBeam';
+import { CRACKLING } from './crackleBolts';
 import type { DebugCamera } from './debugCamera';
 import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
@@ -24,7 +27,7 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { glowSprite, GOLD, magicColour, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
+import { GOLD, magicColour, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
 import { forceOf, RELEASE, releaseOf } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
@@ -47,7 +50,6 @@ import { WARD_LIGHT, wardOf } from './ward';
 import { World } from './world';
 
 const VERTICAL_FOV = 68;
-const SHOT_POOL = 48;
 const RAY_POOL = 4;
 const PUFF_POOL = 24;
 const PUFF_TIME = 0.24;
@@ -68,14 +70,16 @@ const PORTRAIT_DISTANCE = 3.9;
 const PORTRAIT_TURN = 0.35; // a little to one side, in radians
 
 const FIRE = 0xff8422; // Ember's colour, deeper so that it stays warm where flames overlap
-const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.45, size: 0.15, weight: 1 };
+const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.45, size: 0.06, weight: 1 };
+/** What a charged one of Tusk's spits out on its way. */
+const CRACKS: Spray = { color: SPELL_COLOURS.bolt, spread: 0.12, speed: 2.6, life: 0.4, size: 0.055, weight: 5 };
 const BURST: Spray = { color: OVERCHARGED, spread: 0.2, speed: 9, life: 0.6, size: 0.2, weight: 5 };
 const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.27, weight: -6 };
 /** Embers thrown off by the fire in Tusk's hand. */
 const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
-/** Where a Bolt lands: how far its light flies in metres for a quick one on a wall and on a hunter, from no charge to a full one and for a gold one, and the motes it leaves. */
-const SPLASH = { quick: 0.36, struck: 0.24, least: 0.35, full: 1.15, gold: 1.6 };
+/** Where a Bolt or a Ray lands: how far its light flies in metres for a quick one on a wall and on a hunter, from no charge to a full one and for a gold one, and for a Ray, and the motes it leaves. */
+const SPLASH = { quick: 0.36, struck: 0.24, least: 0.35, full: 1.15, gold: 1.6, ray: 0.7 };
 const SPRINKLE: Spray = { color: SPELL_COLOURS.bolt, spread: 0.1, speed: 6, life: 0.75, size: 0.13, weight: 3 };
 /** Light thrown back from where Ray strikes. */
 const GLINT: Spray = { color: SPELL_COLOURS.ray, spread: 0.05, speed: 4.5, life: 0.4, size: 0.12, weight: 2 };
@@ -129,12 +133,6 @@ interface Avatar {
 
 type Glow = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
-/** A spell in flight: a bright core inside a soft glow. */
-interface ShotLook {
-  core: Glow;
-  glow: THREE.Sprite;
-}
-
 /** Draws the game as seen by player 0. */
 export class View {
   private renderer: THREE.WebGLRenderer;
@@ -150,7 +148,6 @@ export class View {
   private targets: THREE.Mesh[] = [];
   private pickups: THREE.Group[] = [];
   private stands!: Stands;
-  private shots: ShotLook[] = [];
   /** The sun or the moon, for the world and for your own arm. Only the first casts shadows. */
   private sunlight: THREE.DirectionalLight[] = [];
   private skyGlow: THREE.HemisphereLight[] = [];
@@ -164,10 +161,11 @@ export class View {
   private scenery!: Scenery;
   private blooms!: Blooms;
   private eruptions!: Eruptions;
+  private bolts!: Record<HunterId, Bolts>;
   private fireballs!: Fireballs;
   private splashes!: Splashes;
   private downfalls!: Downfalls;
-  private rays: Beam[] = [];
+  private rays!: Record<HunterId, Beam[]>;
   private puffs: { mesh: Glow; age: number }[] = [];
   private flurry!: Flurry;
   private sparks!: Sparks;
@@ -175,7 +173,8 @@ export class View {
   private shockwaves!: Shockwaves;
   /** Where each shot in the air left its caster's hand, where it really was then, and the seconds until it is let go, which are less than 0 from then on. */
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3; held: number }>();
-  private rayCasts: { by: number; to: Vec3 }[] = [];
+  /** `struck` is what a Ray has hit, if anything: someone, or something else. */
+  private rayCasts: { by: number; to: Vec3; struck?: 'body' | 'thing' }[] = [];
 
   /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
   showcase = false;
@@ -355,13 +354,9 @@ export class View {
     this.stands = buildStands(game.room.theme, game.pickups, game.room.pads, reached);
     add(this.stands.group);
 
-    const ball = new THREE.SphereGeometry(0.06, 20, 14);
     const puff = new THREE.SphereGeometry(0.16, 28, 18);
-    this.shots = pool(SHOT_POOL, () => glow(ball)).map((core) => {
-      const glow = add(glowSprite(0xffffff, 1));
-      glow.visible = false;
-      return { core, glow };
-    });
+    this.bolts = { kestrel: new Bolts(JOIN_DISTANCE), tusk: new Bolts(JOIN_DISTANCE, CRACKLING) };
+    for (const { mesh } of Object.values(this.bolts)) add(mesh);
     this.blooms = new Blooms(game.players.map(skinOf));
     add(this.blooms.group);
     this.eruptions = new Eruptions(game.room.solids);
@@ -372,8 +367,8 @@ export class View {
     add(this.splashes.group);
     this.downfalls = new Downfalls();
     add(this.downfalls.group);
-    this.rays = Array.from({ length: RAY_POOL }, () => new Beam());
-    for (const ray of this.rays) add(ray.mesh);
+    this.rays = { kestrel: Array.from({ length: RAY_POOL }, () => new Beam()), tusk: Array.from({ length: RAY_POOL }, () => new Beam(CREEPING)) };
+    for (const ray of Object.values(this.rays).flat()) add(ray.mesh);
     this.puffs = pool(PUFF_POOL, () => bubble(puff)).map((mesh) => ({ mesh, age: Infinity }));
     this.flurry = new Flurry();
     add(this.flurry.mesh);
@@ -485,8 +480,17 @@ export class View {
   /** Shows what happened in a tick. */
   handle(game: Game): void {
     this.stirring.handle(game);
-    /** Where quick Bolts landed. One that strikes you is too close to your eyes for that much light, and only leaves a puff. */
-    const quick = new Set(game.events.flatMap((e) => (e.type === 'burst' && !e.charge && (this.outside || new THREE.Vector3().copy(e.pos).distanceTo(this.camera.position) > 1) ? [e.pos] : [])));
+    /** Where quick Bolts landed, and what Rays struck. One that strikes you is too close to your eyes for that much light, and only leaves a puff. */
+    const clear = (pos: Vec3) => this.outside || new THREE.Vector3().copy(pos).distanceTo(this.camera.position) > 1;
+    const quick = new Set(game.events.flatMap((e) => (e.type === 'burst' && !e.charge && clear(e.pos) ? [e.pos] : [])));
+    const struck = new Map<Vec3, 'body' | 'thing'>();
+    for (const e of game.events) {
+      if (e.type !== 'ray' || !clear(e.to)) continue;
+      for (const mark of game.events) {
+        if (mark.type === 'impact' && mark.pos === e.to) struck.set(e.to, 'thing');
+        if (mark.type === 'hit' && mark.pos === e.to) struck.set(e.to, mark.victim === undefined ? 'thing' : 'body');
+      }
+    }
     for (const e of game.events) {
       if (e.type === 'fire') {
         const avatar = this.avatars[e.by]!, force = e.spell === 'bolt' ? forceOf(e.charge, e.over) : 'quick';
@@ -497,8 +501,8 @@ export class View {
       }
       if (e.type === 'jump') this.kickAir(game.players[e.by]!);
       // Drawn once this frame's hands are in place.
-      if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to });
-      if ((e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) && !quick.has(e.pos)) this.puff(e.pos, 1, 0xbfd2ff);
+      if (e.type === 'ray') this.rayCasts.push({ by: e.by, to: e.to, struck: struck.get(e.to) });
+      if ((e.type === 'impact' || (e.type === 'hit' && e.victim !== e.by)) && !quick.has(e.pos) && !struck.has(e.pos)) this.puff(e.pos, 1, 0xbfd2ff);
       if (e.type === 'destroyed' && e.victim === undefined) this.puff(e.pos, 6, GOLD);
       else if (e.type === 'destroyed') this.defeat(game.players[e.victim!]!, game.players[e.by]!, new THREE.Vector3().copy(e.pos));
       if (e.type === 'blast' && e.seed) {
@@ -525,13 +529,14 @@ export class View {
         this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
         this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
       }
+      if (e.type === 'burst') this.bolts[game.players[e.by]!.hunter].land(e.pos);
       if (e.type === 'burst') this.spellLights.flash(e.body ? e.pos : this.clearOf(e.pos, game, eyeOf(game.players[e.by]!)), e.over ? OVERCHARGED : SPELL_COLOURS.bolt, landingLight(e));
       if (e.type === 'burst' && quick.has(e.pos)) {
-        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), e.body ? SPLASH.struck : SPLASH.quick, SPELL_COLOURS.bolt, e.body, true);
+        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), e.body ? SPLASH.struck : SPLASH.quick, SPELL_COLOURS.bolt, e.body, { quick: true, wild: game.players[e.by]!.hunter === 'tusk' });
         this.sparks.spray(3, e.pos, { ...SPRINKLE, speed: 2.4, life: 0.4, size: 0.09 });
       } else if (e.type === 'burst' && e.charge) {
         const color = e.over ? OVERCHARGED : SPELL_COLOURS.bolt, size = e.over ? SPLASH.gold : THREE.MathUtils.lerp(SPLASH.least, SPLASH.full, e.charge);
-        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), size, color, e.body);
+        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), size, color, e.body, { wild: game.players[e.by]!.hunter === 'tusk' });
         if (!e.over) this.sparks.spray(Math.round(6 + 16 * e.charge), e.pos, { ...SPRINKLE, speed: 3 + 3 * e.charge });
       }
       if (e.type === 'burst' && e.over) {
@@ -605,13 +610,14 @@ export class View {
     return place.addScaledVector(faceNear(pos, game.room.solids)?.normal ?? UP, 0.45).add(back);
   }
 
-  private showRay(game: Game, from: THREE.Vector3, to: Vec3): void {
-    const mark = this.clearOf(to, game, from);
+  private showRay(game: Game, by: Player, to: Vec3, struck?: 'body' | 'thing'): void {
+    const from = this.handOf(by), mark = this.clearOf(to, game, from);
     this.spellLights.flash(from, SPELL_COLOURS.ray, RAY_LIGHT.beam, mark);
     this.spellLights.flash(mark, SPELL_COLOURS.ray, RAY_LIGHT.mark);
-    this.rays.reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to));
+    this.rays[by.hunter].reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to), !by.id && !this.outside);
     // Where the light lands, it scatters.
-    this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
+    if (struck) this.splashes.burst(to, from, SPLASH.ray, SPELL_COLOURS.ray, struck === 'body', { spills: false, wild: by.hunter === 'tusk' });
+    else this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
     this.sparks.spray(12, to, GLINT);
   }
 
@@ -712,7 +718,7 @@ export class View {
     this.lowered = this.inside ? this.lowered * Math.exp(-step * 13) : 1;
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
-    for (const { by, to } of this.rayCasts.splice(0)) this.showRay(game, this.handOf(game.players[by]!), to);
+    for (const { by, to, struck } of this.rayCasts.splice(0)) this.showRay(game, game.players[by]!, to, struck);
     this.updateShots(game, alpha, step);
     if (!this.showcase) for (const p of game.players) this.gleam(p, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
@@ -722,7 +728,7 @@ export class View {
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
     this.stirring.update(game, at, step);
-    for (const ray of this.rays) ray.update(step);
+    for (const ray of Object.values(this.rays).flat()) ray.update(step);
     for (const puff of this.puffs) {
       puff.age += step;
       puff.mesh.visible = puff.age < PUFF_TIME;
@@ -945,10 +951,7 @@ export class View {
     const flying = new Set(game.shots.map((shot) => shot.id));
     for (const id of this.launches.keys()) if (!flying.has(id)) this.launches.delete(id);
 
-    this.shots.forEach(({ core, glow }, i) => {
-      const shot = game.shots[i];
-      core.visible = glow.visible = !!shot && shot.kind !== 'ember';
-      if (!shot) return;
+    for (const shot of game.shots) {
       const velocity = new THREE.Vector3().copy(shot.vel);
       const place = new THREE.Vector3().copy(shot.pos).addScaledVector(velocity, -TICK * (1 - alpha));
       let launch = this.launches.get(shot.id);
@@ -958,8 +961,7 @@ export class View {
       if (holding) {
         launch.hand = this.handOf(game.players[shot.owner]!);
         launch.start = place.clone();
-        if (launch.held > 0) core.visible = glow.visible = false;
-        if (launch.held > 0) return;
+        if (launch.held > 0) continue;
       }
 
       // Leave from the hand, then join the true path further on.
@@ -970,26 +972,17 @@ export class View {
         // It keeps its own curve all the way, so it leaves along the swing of the arm. The rules move it in steps, and this is its speed in between.
         const speed = velocity.setY(velocity.y + EMBER.gravity * TICK * (0.5 - alpha)), aside = launch.hand.clone().sub(launch.start);
         const radius = 0.06 * (0.8 + (1.4 * shot.size) / EMBER.size) * (0.45 + 0.55 * joined);
-        this.spellLights.shine(this.fireballs.show(shot.id, { place, speed, start: launch.start, aside, age: -launch.held, radius, heat: shot.burn ? shot.charge : 0 }), SPELL_COLOURS.ember, lit);
-        return;
+        this.spellLights.shine(this.fireballs.show(shot.id, { place, speed, start: launch.start, aside, age: -launch.held, radius, heat: shot.burn ? shot.charge : 0, wild: game.players[shot.owner]?.hunter === 'tusk' }), SPELL_COLOURS.ember, lit);
+        continue;
       }
-      const flown = velocity.clone().multiplyScalar(-TICK * joined);
-      const ahead = velocity.multiplyScalar(0.1).add(place);
-      place.lerpVectors(launch.hand, place, joined);
-      core.position.copy(place);
-      core.lookAt(ahead);
-      glow.position.copy(place);
-      const color = shot.over ? OVERCHARGED : SPELL_COLOURS[shot.kind];
-      core.material.color.set(color).lerp(WHITE, shot.over ? 0.2 : 0.45);
-      glow.material.color.set(color);
-      if (shot.over) this.sparks.spray(often(320, dt), place, GLITTER, flown);
-      // Close to the eye a spell would look huge, so it grows to full size on the way.
-      const grown = 0.17 + 0.83 * joined;
-      const size = (0.6 + shot.size * 7) * grown;
-      core.scale.set(size, size, size + 3 * joined);
-      glow.scale.setScalar(size * 0.7);
-      this.spellLights.shine(place, color, lit);
-    });
+      const flown = velocity.clone().multiplyScalar(-TICK * joined), { hunter } = game.players[shot.owner]!;
+      const seen = this.bolts[hunter].show(shot.id, { place, start: launch.start, hand: launch.hand, velocity, size: 0.6 + shot.size * 7, charge: shot.charge, over: shot.over, yours: !shot.owner && !this.outside });
+      // Right before the eye, motes would be large blobs.
+      if (shot.over && joined > 0.3) this.sparks.spray(often(240, dt), seen, GLITTER, flown);
+      if (hunter === 'tusk' && shot.charge && joined > 0.3) this.sparks.spray(often(90 * shot.charge, dt), seen, CRACKS, flown);
+      this.spellLights.shine(seen, shot.over ? OVERCHARGED : SPELL_COLOURS.bolt, lit);
+    }
+    for (const bolts of Object.values(this.bolts)) bolts.update(dt);
     this.fireballs.update(dt);
   }
 }
@@ -1002,4 +995,3 @@ const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random()
 
 const UP = new THREE.Vector3(0, 1, 0);
 const EYES = new THREE.Vector3();
-const WHITE = new THREE.Color(0xffffff);

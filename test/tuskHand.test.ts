@@ -45,7 +45,7 @@ describe("Tusk's own hand", () => {
     }
   });
 
-  it('has bones as long as in a real hand, an arc of knuckles, and a thumb that starts at the wrist', () => {
+  it('has bones in the same proportions as a real hand, an arc of knuckles, and a thumb that starts at the wrist', () => {
     const { bones, palm } = new TuskHand(), start = (digit: number) => bones[digit * 3 + 1]!.position, long = (digit: number, part: number) => bones[digit * 3 + 1 + part]!.position.length();
     const [index, middle, ring, little] = [1, 2, 3, 4].map(start) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
     // The first bone of a finger is a good half longer than the next one, and the middle finger's is the longest.
@@ -54,6 +54,8 @@ describe("Tusk's own hand", () => {
       expect(long(finger, 1) / long(finger, 2)).toBeLessThan(1.9);
       if (finger !== 2) expect(long(finger, 1)).toBeLessThan(long(2, 1));
     }
+    // As thick as his fingers are, they would look like stumps at a man's length, which is about 0.7 and 0.8 here.
+    for (const [finger, least] of [[1, 0.95], [2, 1.1]] as const) expect((long(finger, 1) + long(finger, 2)) / start(finger).length()).toBeGreaterThan(least);
     // Forward is -z, and the little finger is on the right.
     expect(middle.z).toBeLessThan(index.z);
     expect(index.z).toBeLessThan(little.z);

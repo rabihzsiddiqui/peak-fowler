@@ -206,6 +206,10 @@ function holding({ P, S, F }, N, bones) {
 // ---- From a man's hand to a brute's ----
 /** How much thicker each digit gets, and how much shorter its last part, which is too long on the body against real bones. */
 const THICK = [1.47, 1.41, 1.41, 1.41, 1.44], SHORT = [0.97, 0.86, 0.885, 0.87, 0.9];
+/** How much longer than a real hand's the parts of each digit are, since thick fingers of a real length look like stumps. The thumb's first part lies inside the hand. */
+const LONG = [[1.05, 1.2, 1.2], ...Array.from({ length: 4 }, () => [1.25, 1.25, 1.25])];
+/** How thick the parts of a digit are against each other. It gets slimmer towards its claw. */
+const TAPER = [1.01, 0.97, 0.91];
 /** The palm gets wider and a good deal thicker, most of all at the wrist. */
 function broad(p, out = V()) {
   const heel = smoothstep(p.z, -0.075, -0.005), middle = lerp(-0.0085, 0.001, smoothstep(p.z, -0.1, 0));
@@ -217,8 +221,11 @@ const partsAt = (seen, p, l) => { const past = [1, 2].map((s) => smoothstep(-see
 
 /** Makes the real hand heavier. Gives its points and bones in their new places. */
 function heavy(P, held, bones) {
-  const seen = bones.map((b) => b.map(seenFrom)), l = V(), shift = bones.map(([{ p }]) => broad(p).sub(p));
-  const made = bones.map((b, d) => b.map(({ p, q, long }, s) => ({ p: p.clone().add(shift[d]), q: q.clone(), long: long * (s === 2 ? SHORT[d] : 1) })));
+  const seen = bones.map((b) => b.map(seenFrom)), l = V(), stretch = bones.map((b, d) => b.map((_, s) => LONG[d][s] * (s === 2 ? SHORT[d] : 1)));
+  const made = bones.map((b, d) => {
+    const at = broad(b[0].p);
+    return b.map(({ q, long }, s) => { const bone = { p: at.clone(), q: q.clone(), long: long * stretch[d][s] }; at.addScaledVector(V(0, 0, -1).applyQuaternion(q), bone.long); return bone; });
+  });
   const points = P.map((p, i) => {
     const all = held[i].reduce((a, b) => a + b, 0), out = broad(p).multiplyScalar(1 - all);
     held[i].forEach((much, d) => {
@@ -226,7 +233,8 @@ function heavy(P, held, bones) {
       partsAt(seen[d], p, l).forEach((w, s) => {
         if (!w) return;
         seen[d][s](p, l);
-        l.set(l.x * THICK[d], l.y * THICK[d], s === 2 && l.z < 0 ? l.z * SHORT[d] : l.z).applyQuaternion(bones[d][s].q).add(made[d][s].p);
+        // What lies behind the knuckle belongs to the palm, and keeps its length.
+        l.set(l.x * THICK[d] * TAPER[s], l.y * THICK[d] * TAPER[s], l.z * (l.z < 0 ? stretch[d][s] : s ? LONG[d][s] : 1)).applyQuaternion(bones[d][s].q).add(made[d][s].p);
         out.addScaledVector(l, much * w);
       });
     });

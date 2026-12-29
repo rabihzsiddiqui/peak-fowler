@@ -263,7 +263,7 @@ export class Tusk implements Figure {
     this.own = new OwnView(this.body, this.figure);
     if (!skin.pale) for (const [name, tint] of HIS_VIEW) this.own.tintHands(worn.get(name)!, tint);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember, this.own);
-    this.held = new Held(this.shine, 1.1);
+    this.held = new Held(this.shine, 1.1, true);
     this.focus.add(this.held.group);
     this.own.leaveOut(this.held.group);
     this.own.leaveOut(this.gathering.group);

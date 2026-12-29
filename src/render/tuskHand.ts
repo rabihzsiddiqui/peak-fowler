@@ -79,16 +79,26 @@ async function picture(source: string, plain = false): Promise<THREE.Texture> {
   return texture;
 }
 
+/**
+ * Where the light round his edges can't reach, on the hand as it lies: the front of the palm, apart from its sides. And
+ * where no light gets through him: the back of the hand.
+ */
+const PALM = 'smoothstep(-0.12, -0.095, position.z)';
+const HOLLOW = `smoothstep(-0.2, 0.3, -normal.y) * smoothstep(-0.45, 0.1, -normal.x * sign(position.x)) * ${PALM}`, THICK = `smoothstep(0.3, 0.65, normal.y) * ${PALM}`;
+
 /** The shared surface, with its details read from the pictures. */
-function detailed({ colour, across, upward, rough }: Pictures, rim: number, metalness = 0): THREE.MeshStandardMaterial {
+function detailed({ colour, across, upward, rough }: Pictures, rim: number, metalness = 0, hollow = '0.0', thick = '0.0'): THREE.MeshStandardMaterial {
   const material = surface(0xffffff, { map: colour, facing: across, roughness: 1, rim, metalness });
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.defines = { ...material.defines, THICK: 'vThick' };
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     Object.assign(shader.uniforms, { upward: { value: upward }, coarse: { value: rough } });
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHollow, vThick;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvHollow = ${hollow};\nvThick = ${thick};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D upward, coarse;')
-      .replace('#include <roughnessmap_fragment>', 'float coarseness = texture2D(coarse, vNormalMapUv).r, roughnessFactor = coarseness;')
+      .replace('#include <common>', '#include <common>\nvarying float vHollow, vThick;\nuniform sampler2D upward, coarse;')
+      // The skin of a palm is dry and dull. A flame over it would leave a bright spot on its heel.
+      .replace('#include <roughnessmap_fragment>', 'float coarseness = texture2D(coarse, vNormalMapUv).r, roughnessFactor = max(coarseness, 0.85 * vHollow);')
       .replace('#include <normal_fragment_maps>', `vec2 lean = vec2(texture2D(normalMap, vNormalMapUv).r, texture2D(upward, vNormalMapUv).r) * 2.0 - 1.0;
       normal = normalize(tbn * vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean)))));
       // Where the surface turns a lot from dot to dot, its shine would break up into sparks.
@@ -97,11 +107,11 @@ function detailed({ colour, across, upward, rough }: Pictures, rim: number, meta
       // Light along his edges follows the shape of the hand. In every fold it would draw a bright line.
       .replace('float edge = 1.0 - saturate(dot(normal,', 'float edge = 1.0 - saturate(dot(normalize(mix(nonPerturbedNormal, normal, 0.25)),')
       // The roughest places are deep inside the cuff, where the light of the sky doesn't reach.
-      .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, coarseness)) *')
+      .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, coarseness)) * (1.0 - 0.9 * vHollow) *')
       // Light from behind a finger doesn't reach the folds on its front, however steep they are.
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/RE_Direct\( ?directLight/g, 'directLight.color *= smoothstep(-0.15, 0.2, dot(nonPerturbedNormal, directLight.direction));\n$&'));
   };
-  material.customProgramCacheKey = () => `${key}detailed`;
+  material.customProgramCacheKey = () => `${key}detailed${hollow}`;
   return material;
 }
 
@@ -115,6 +125,8 @@ export class TuskHand {
   readonly palm = new THREE.Bone();
   /** The point of the claw on his index finger. */
   readonly tip = new THREE.Object3D();
+  /** The point of every claw, as seen from the last bone of its digit. */
+  readonly claws: readonly THREE.Vector3[];
   /** The palm, and then three to each digit, from the thumb to the little finger. */
   readonly bones: THREE.Bone[] = [this.palm];
   /** One more at each joint, that only turns half as far. The skin round a joint follows it, so that thick fingers stay thick when they bend. */
@@ -147,13 +159,14 @@ export class TuskHand {
     this.root.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton([...this.bones, ...this.halves, this.heel, this.root]);
     const hair = surface(0x1f150f, { roughness: 0.85, rim: 0.08, doubleSided: true });
-    for (const [name, material] of [['skin', detailed(skin, 0.35)], ['leather', detailed(leather, 0.3)], ['gold', detailed(leather, 0.3, 0.85)], ['hair', hair]] as const) {
+    for (const [name, material] of [['skin', detailed(skin, 0.35, 0, HOLLOW, THICK)], ['leather', detailed(leather, 0.3)], ['gold', detailed(leather, 0.3, 0.85)], ['hair', hair]] as const) {
       const mesh = shaded(new THREE.SkinnedMesh(parts.get(name), material));
       mesh.frustumCulled = false;
       mesh.bind(skeleton, new THREE.Matrix4());
       this.root.add(mesh);
     }
-    this.tip.position.fromArray(header.digits[1]!.claw);
+    this.claws = header.digits.map(({ claw }) => new THREE.Vector3(...claw));
+    this.tip.position.copy(this.claws[1]!);
     this.bones[6]!.add(this.tip);
   }
 

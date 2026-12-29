@@ -238,7 +238,7 @@ export class Fighter {
   }
   /** How much of Ember's flame is in the hand, from 0 to 1. A new one grows after every throw. */
   get held(): number {
-    return this.thrown < LOB.release ? 1 : Math.max(0, kindle(lobKindled(this.thrown)).flame);
+    return this.thrown < LOB.release ? 1 : Math.max(0, kindle(lobKindled(this.thrown), this.hunter === 'tusk').flame);
   }
   /** The charge of an Ember that has been cast and is still in the hand. */
   get leaving(): number {
