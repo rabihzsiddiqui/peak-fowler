@@ -24,14 +24,16 @@ export const GRAPHICS = {
   reflections: ['off', 'on'],
   /** Whether spells light up the walls, floors and hunters around them. */
   spellLight: ['off', 'on'],
+  /** Whether hot air bends what is behind Ember's fire. */
+  shimmer: ['off', 'on'],
 } as const;
 export type Graphics = { -readonly [K in keyof typeof GRAPHICS]: (typeof GRAPHICS)[K][number] };
 
 /** Ready-made picks for all of them. */
 export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
-  low: { resolution: 'low', shadows: 'off', surfaces: 'simple', mist: 'off', castle: 'simple', reflections: 'off', spellLight: 'off' },
-  medium: { resolution: 'medium', shadows: 'soft', surfaces: 'simple', mist: 'light', castle: 'simple', reflections: 'on', spellLight: 'off' },
-  high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on', spellLight: 'on' },
+  low: { resolution: 'low', shadows: 'off', surfaces: 'simple', mist: 'off', castle: 'simple', reflections: 'off', spellLight: 'off', shimmer: 'off' },
+  medium: { resolution: 'medium', shadows: 'soft', surfaces: 'simple', mist: 'light', castle: 'simple', reflections: 'on', spellLight: 'off', shimmer: 'off' },
+  high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on', spellLight: 'on', shimmer: 'on' },
 };
 
 export interface Settings {
@@ -89,8 +91,11 @@ export function loadSettings(phone: boolean): Settings {
     for (const key of Object.keys(GRAPHICS) as (keyof Graphics)[]) {
       if ((GRAPHICS[key] as readonly string[]).includes(saved.graphics?.[key])) Object.assign(settings.graphics, { [key]: saved.graphics[key] });
     }
-    // Older saves say nothing about surfaces. Those who had turned the graphics down get the light ones.
-    if (saved.graphics && !saved.graphics.surfaces && settings.graphics.shadows !== 'sharp') settings.graphics.surfaces = 'simple';
+    // Older saves say nothing about surfaces or heat distortion. Those who had turned the graphics down get the light ones.
+    if (saved.graphics && settings.graphics.shadows !== 'sharp') {
+      if (!saved.graphics.surfaces) settings.graphics.surfaces = 'simple';
+      if (!saved.graphics.shimmer) settings.graphics.shimmer = 'off';
+    }
   } catch {}
   return settings;
 }

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { Shine } from './change';
 import { OVERCHARGED, SPELL_COLOURS } from './palette';
 
 /*
@@ -28,7 +27,9 @@ export type Source = 'air' | 'ground';
 
 export class Gathering {
   readonly group = new THREE.Group();
-  private color = { value: new THREE.Color() };
+  readonly color = { value: new THREE.Color() };
+  /** How bright it shines on whoever gathers it. */
+  light = 0;
   private clock = { value: 0 };
   /** Where the ball is, in the space of whoever holds it, and how large it is. */
   private middle = { value: new THREE.Vector4() };
@@ -38,7 +39,7 @@ export class Gathering {
   private pulse = 0;
   private stage = 0;
 
-  constructor(source: Source, private shine: Shine) {
+  constructor(source: Source) {
     this.group.add(this.threads(source), this.ball());
     for (const mesh of this.group.children) mesh.frustumCulled = false;
     this.group.visible = false;
@@ -143,10 +144,8 @@ export class Gathering {
     if (stage > this.stage) this.pulse = 1;
     this.stage = stage;
     this.pulse *= Math.exp(-dt * 7);
-    if (!this.group.visible) {
-      this.shine.lamp(from, this.color.value, 0);
-      return;
-    }
+    this.light = 0;
+    if (!this.group.visible) return;
     const { pulse } = this, gold = THREE.MathUtils.smoothstep(over, 0.75, 1);
     // The more there is, the faster it comes. Once it is all there, only a little keeps coming.
     this.clock.value = (this.clock.value + dt * (0.7 + charge * 0.7 + over * 0.5)) % 1000;
@@ -156,7 +155,7 @@ export class Gathering {
     const across = THREE.MathUtils.lerp(THREE.MathUtils.lerp(BALL.least, BALL.most, charge), BALL.gold, gold);
     const { x, y, z } = this.group.worldToLocal(from.getWorldPosition(PLACE));
     this.middle.value.set(x, y, z, across * strength * (1 + pulse * 0.45 + Math.sin(this.clock.value * 23) * 0.03 * charge));
-    this.shine.lamp(from, this.color.value, strength * (0.25 + 0.75 * charge + 0.4 * gold + pulse * 0.8));
+    this.light = strength * (0.25 + 0.75 * charge + 0.4 * gold + pulse * 0.8);
   }
 }
 

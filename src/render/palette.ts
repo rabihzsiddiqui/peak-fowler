@@ -296,6 +296,20 @@ function lightSprite(map: THREE.Texture, color: number, size: number, strength: 
   return sprite;
 }
 
+/**
+ * For a light that is set in something and faces -z. Seen from the front it is drawn so many metres closer to the camera, so that
+ * what bulges out around it doesn't cut it off. It looks just as large.
+ */
+export function outward(light: THREE.Sprite, metres: number): THREE.Sprite {
+  light.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('gl_Position =', `float front = max(0.0, dot(normalize(modelViewMatrix[2].xyz), normalize(modelViewMatrix[3].xyz)));
+      mvPosition.xyz *= 1.0 - front * ${metres.toFixed(3)} / max(${(metres * 2).toFixed(3)}, -mvPosition.z);
+      gl_Position =`);
+  };
+  light.material.customProgramCacheKey = () => `outward${metres}`;
+  return light;
+}
+
 let threads: THREE.Texture | undefined;
 /** Threads that cross over and under each other in slanting rows, as in heavy silk. It repeats in both directions. */
 function drawWeave(): THREE.Texture {
