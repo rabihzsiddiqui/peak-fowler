@@ -23,7 +23,8 @@ if (fire.w > 0.0) {
   vec3 way = fire.xyz + vViewPosition;
   float far = dot(way, way);
   way /= sqrt(far);
-  vec3 light = vec3(1.0, 0.24, 0.025) * fire.w * pow2(fireSize * 0.026 / (fireSize * 0.005 + far));
+  // More golden than the flame itself, or fair skin would look tanned.
+  vec3 light = vec3(1.0, 0.36, 0.09) * fire.w * pow2(fireSize * 0.026 / (fireSize * 0.005 + far));
   float turned = dot(normal, way);
   // Red gets further around than the rest.
   vec3 soft = vec3(0.45, 0.22, 0.12), lit = max(vec3(0.0), (turned + soft) / (1.0 + soft));
