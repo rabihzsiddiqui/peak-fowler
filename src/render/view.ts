@@ -31,7 +31,7 @@ import { looksDown } from './ownView';
 import { buildPickup, buildTarget } from './props';
 import { buildScenery, type Scenery } from './scenery';
 import { buildStands, type Stands } from './stands';
-import { LAYERS, reveal, Sight } from './sight';
+import { LAYERS, reveal, Sight, watch } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
@@ -222,6 +222,7 @@ export class View {
     shadow.normalBias = 0.03;
     Object.assign(shadow.camera, { near: 10, far: 110 });
     shadow.camera.layers.enable(LAYERS.shade);
+    watch(this.camera);
     this.fill.position.set(-8, 5, 12);
     this.scene.add(this.fill);
     // A little warmth keeps skin and gold from going grey.
@@ -395,8 +396,9 @@ export class View {
     if (this.rehearsed) return;
     this.rehearsed = true;
     const { renderer } = this;
-    const size = renderer.getViewport(new THREE.Vector4());
+    const size = renderer.getViewport(new THREE.Vector4()), { layers } = this.sunlight[0]!.shadow.camera, shades = layers.mask;
     renderer.setViewport(0, 0, 4, 4);
+    layers.enableAll();
     for (const [scene, camera] of [[this.scene, this.camera], [this.armScene, this.armCamera]] as const) {
       const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
       scene.traverse((object) => {
@@ -408,7 +410,7 @@ export class View {
       for (const object of culled) object.frustumCulled = false;
       camera.layers.enableAll();
       renderer.render(scene, camera);
-      camera.layers.set(LAYERS.seen);
+      watch(camera);
       for (const object of hidden) object.visible = false;
       for (const object of culled) object.frustumCulled = true;
     }
@@ -416,6 +418,7 @@ export class View {
     const gl = renderer.getContext();
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     renderer.setViewport(size);
+    layers.mask = shades;
   }
 
   resize(): void {
@@ -839,7 +842,7 @@ export class View {
     reveal(hunter.group, shade ? 'shade' : seen, within ? hunter.own : undefined);
     reveal(form.group, seen);
     const near = this.camera.position.distanceTo(pos) < 12 && !shade;
-    const billow = seen === 'seen' && (near || (this.frame + p.id) % 2 === 0);
+    const billow = (seen === 'seen' || seen === 'bare') && (near || (this.frame + p.id) % 2 === 0);
 
     if (alive && p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible || own);

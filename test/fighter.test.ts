@@ -39,12 +39,12 @@ const STYLE: Style = {
 function start() {
   const body = makeBody(), fighter = new Fighter(body, STYLE, 'kestrel');
   let time = 0, stride = 0;
-  /** `rising` is how fast they go up in the air. Without it they are on the ground. */
-  const step = (spell: SpellId, charge = 0, speed = 0, rising?: number, airJumps = 0) => {
+  /** `rising` is how fast they go up in the air. Without it they are on the ground. `within` is for someone who sees themselves. */
+  const step = (spell: SpellId, charge = 0, speed = 0, rising?: number, airJumps = 0, within = 0) => {
     time += 1 / 60;
     if (rising === undefined) stride += speed / 60;
     const p = { spell, charge, over: 0, grounded: rising === undefined, airJumps } as Player;
-    fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, rising ?? 0, -speed), pitch: 0, change: newChange() } as Motion);
+    fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, rising ?? 0, -speed), pitch: 0, change: newChange(), within } as Motion);
     const chest = new THREE.Quaternion(), ahead = (q: THREE.Quaternion) => new THREE.Vector3(1, 0, 0).applyQuaternion(q).z;
     for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03']) chest.multiply(body.bones.get(name)!.quaternion);
     // How much further ahead the left shoulder and hip are than the right ones.
@@ -92,6 +92,29 @@ describe('how hunters hold their arms', () => {
       }
       expect(last).toBeCloseTo(swing, 1);
     }
+  });
+});
+
+describe('how hunters look to themselves', () => {
+  it('swings the free arm less on the run, and leaves the rest of the run as it is', () => {
+    const run = (within: number) => {
+      const step = start();
+      for (let i = 0; i < 90; i++) step('bolt', 0, 8, undefined, 0, within);
+      const seen = Array.from({ length: 60 }, () => step('bolt', 0, 8, undefined, 0, within)), most = (part: 'left' | 'hips') => Math.max(...seen.map((s) => s[part])) - Math.min(...seen.map((s) => s[part]));
+      return { arm: most('left'), hips: most('hips') };
+    };
+    const others = run(0), own = run(1);
+    expect(own.arm).toBeLessThan(others.arm * 0.6);
+    expect(own.arm).toBeGreaterThan(0.3);
+    expect(own.hips).toBeCloseTo(others.hips, 1);
+  });
+
+  it('keeps both arms away from a charge, so that it does not fill the view', () => {
+    const others = start(), own = start();
+    let seen = others('bolt'), within = own('bolt');
+    for (let i = 0; i < 90; i++) (seen = others('bolt', 1)), (within = own('bolt', 1, 0, undefined, 0, 1));
+    expect(seen.left).toBeGreaterThan(0.8);
+    expect(within.left).toBeLessThan(0.3);
   });
 });
 
