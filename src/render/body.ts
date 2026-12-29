@@ -181,8 +181,8 @@ export class Body {
     return this.model.parts.get(name)!;
   }
 
-  /** The point of a part that is nearest to a place: which way it faces, and the bones that hold it with how much each one does. */
-  near(name: string, place: THREE.Vector3): { out: THREE.Vector3; holds: [bone: string, share: number][] } {
+  /** The point of a part that is nearest to a place, which way it faces, and the bones that hold it with how much each one does. */
+  near(name: string, place: THREE.Vector3): { at: THREE.Vector3; out: THREE.Vector3; holds: [bone: string, share: number][] } {
     const { position, normal, skinIndex, skinWeight } = this.geometry(name).attributes as Record<string, THREE.BufferAttribute>;
     const at = position!.array;
     let near = 0, least = Infinity;
@@ -191,7 +191,7 @@ export class Body {
       if (away < least) least = away, near = i / 3;
     }
     const holds = [0, 1, 2, 3].map((k): [string, number] => [this.skeleton.bones[skinIndex!.getComponent(near, k)]!.name, skinWeight!.getComponent(near, k)]);
-    return { out: new THREE.Vector3().fromBufferAttribute(normal!, near), holds: holds.filter(([, share]) => share > 0.01) };
+    return { at: new THREE.Vector3().fromBufferAttribute(position!, near), out: new THREE.Vector3().fromBufferAttribute(normal!, near), holds: holds.filter(([, share]) => share > 0.01) };
   }
 
   /** How far back a part reaches at a place seen from behind, or nothing where it has none. */
