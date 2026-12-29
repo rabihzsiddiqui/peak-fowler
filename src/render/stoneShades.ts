@@ -3,7 +3,7 @@ import { treadAt } from '../sim/collision';
 import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 import { LAYERS } from './sight';
-import { stairs } from './stairs';
+import { bareStairs } from './stairs';
 
 /** Metres from the surface of the stone to its core. */
 const SKIN = 0.15;
@@ -58,7 +58,7 @@ export function stoneShades(solids: Solid[]): THREE.Mesh {
   for (const s of solids) {
     if (s.style === 'floor') continue;
     if (s.rise) {
-      const flight = stairs(s);
+      const flight = bareStairs(s);
       add(flight.getAttribute('position').array, flight.index!.array);
     } else add(flat(cornersOf(s.min, s.max)), SIDES);
     add(flat(coreOf(s, solids)), SIDES);

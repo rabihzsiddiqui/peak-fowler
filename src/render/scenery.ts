@@ -15,7 +15,7 @@ import { scatter } from './scatter';
 import { shelter } from './shelter';
 import { skyline, sliceOf } from './skyline';
 import { SKIES, skyOver } from './sky';
-import { stairs } from './stairs';
+import { bareStairs, stairs } from './stairs';
 import { stoneShades } from './stoneShades';
 import { carveStone, crated, weathered, wrapped } from './stonework';
 import { glowSprite, LEATHER, shaded } from './palette';
@@ -24,7 +24,7 @@ const MOTES = 260;
 
 interface Style {
   material: () => THREE.MeshStandardMaterial;
-  shape: (s: Solid, block: Block) => THREE.BufferGeometry;
+  shape: (s: Solid, block: Block, solids: Solid[]) => THREE.BufferGeometry;
 }
 type Block = (s: Solid) => THREE.BufferGeometry;
 type Styles = Record<SolidStyle, Style>;
@@ -53,8 +53,8 @@ function solidGeometry(s: Solid): THREE.BufferGeometry {
   return new THREE.BoxGeometry(size.x, size.y, size.z).translate(s.min.x + size.x / 2, s.min.y + size.y / 2, s.min.z + size.z / 2);
 }
 /** A ledge or a wall of cut stone, or the steps up to one. */
-function cut(s: Solid, block: Block): THREE.BufferGeometry {
-  return s.rise ? stairs(s) : wrapped(block(s), 'ashlar');
+function cut(s: Solid, block: Block, solids: Solid[]): THREE.BufferGeometry {
+  return s.rise ? stairs(s, solids) : wrapped(block(s), 'ashlar');
 }
 /** Which stone a solid is drawn in. */
 const drawnAs = (s: Solid): SolidStyle => (s.sill ? 'wall' : s.style);
@@ -75,7 +75,7 @@ export function buildScenery(room: Room, reached: Reached): Scenery {
   const { block } = masonry(room.solids);
   for (const style of Object.keys(look.styles) as SolidStyle[]) {
     const { material, shape } = look.styles[style];
-    const parts = room.solids.filter((s) => drawnAs(s) === style).map((s) => shape(s, block));
+    const parts = room.solids.filter((s) => drawnAs(s) === style).map((s) => shape(s, block, room.solids));
     if (!parts.length) continue;
     const mesh = new THREE.Mesh(mergeGeometries(parts), material());
     mesh.receiveShadow = true;
@@ -85,7 +85,7 @@ export function buildScenery(room: Room, reached: Reached): Scenery {
   const raised = room.solids.filter((s) => s.style === 'platform' || s.style === 'crate');
   group.add(stoneShades(room.solids));
   const ledges = new THREE.BufferGeometry();
-  ledges.setAttribute('position', new THREE.BufferAttribute(outerEdges(raised.map((s) => (s.rise ? stairs(s) : solidGeometry(s))), room.solids), 3));
+  ledges.setAttribute('position', new THREE.BufferAttribute(outerEdges(raised.map((s) => (s.rise ? bareStairs(s) : solidGeometry(s))), room.solids), 3));
   group.add(new THREE.LineSegments(ledges, new THREE.LineBasicMaterial({ color: look.edges, transparent: true, opacity: 0.32 })));
 
   const floor = room.solids.find((s) => s.style === 'floor')!;

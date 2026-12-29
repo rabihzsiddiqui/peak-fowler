@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { drape } from '../src/render/drape';
-import { stairs } from '../src/render/stairs';
+import { bareStairs, stairs } from '../src/render/stairs';
 import { gradeOf, Sole, stairsBy } from '../src/render/treads';
 import { EMBER } from '../src/sim/arsenal';
 import { firstSolidHit, segmentVsSolid, stepsIn, topAt, treadAt } from '../src/sim/collision';
 import { createGame, eyeOf, IDLE, MAX_HEALTH, stepGame, type Player } from '../src/sim/game';
 import { arena, mews, testRoom } from '../src/sim/room';
+import { edgesOf, measure } from './shapes';
 
-const flights = [testRoom, arena, mews].flatMap(({ solids }) => solids.filter((s) => s.rise));
+const rooms = [testRoom, arena, mews], flights = rooms.flatMap(({ solids }) => solids.filter((s) => s.rise));
 /** Numbers from 0 to 1 that look random and are the same every time. */
 const chance = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const between = (from: number, to: number, t: number) => from + (to - from) * t;
@@ -58,6 +59,23 @@ describe('stairs', () => {
       }
       expect(hits).toBeGreaterThan(60);
     }
+  });
+
+  it('are covered with stones that leave nothing open and never lie over each other', () => {
+    for (const s of flights) {
+      const dressed = stairs(s), { area, volume } = measure(bareStairs(s)), drawn = measure(dressed);
+      expect(drawn.area).toBeCloseTo(area, 3);
+      expect(drawn.volume).toBeCloseTo(volume, 3);
+      expect(edgesOf([dressed]).halfway).toBe(0);
+      expect(edgesOf([dressed]).pieces).toBeLessThan(1700);
+    }
+  });
+
+  it('leave out the sides that stand against a wall', () => {
+    const burrow = mews.solids.find((s) => s.rise && s.max.z - s.min.z === 12)!, { min, max } = burrow, wide = max.x - min.x;
+    // Only the treads and the fronts of the steps are left.
+    expect(measure(stairs(burrow, mews.solids)).area).toBeCloseTo(wide * (max.z - min.z - 0.5 * ((max.z - min.z) / stepsIn(burrow))) + wide * (max.y - min.y), 3);
+    for (const { solids } of rooms) for (const s of solids.filter((s) => s.rise)) expect(measure(stairs(s, solids)).area).toBeLessThan(measure(bareStairs(s)).area - 5);
   });
 
   it('let a shot pass just above a step, and stop it at the front of the next one', () => {
