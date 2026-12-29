@@ -1,5 +1,5 @@
 import type { Force } from './flick';
-import { follow, type Keys, LOB } from './lob';
+import { follow, type Keys } from './lob';
 import { Spring } from './spring';
 
 /*
@@ -11,8 +11,8 @@ import { Spring } from './spring';
  * Nothing about it is neat. No two of his casts are the same, and the magic he holds bucks in his hand, see unruly.ts.
  */
 
-/** What he casts: a tapped Bolt, one more while his hand is still out there, a charged Bolt, Ember, a charged Ember, or Ray. */
-export type Blow = 'tap' | 'next' | 'full' | 'throw' | 'hurl' | 'ray';
+/** What he casts: a tapped Bolt, one more while his hand is still out there, a charged Bolt, or Ray. Ember he throws in the circle of lob.ts. */
+export type Blow = 'tap' | 'next' | 'full' | 'ray';
 
 interface Act {
   /** The arm, as changes to its gesture: metres ahead, up and towards the middle, then how far the forearm tips up, swings to the middle and turns its thumb down. */
@@ -106,80 +106,6 @@ const ACTS: Record<Blow, Act> = {
       [0.9, 0, 0],
     ],
     turns: [0.28, 0.5],
-  },
-  // An underarm throw. His hand sinks under the fire, heaves it up, and turns over as it goes on without it. Then it falls back, and comes up for the next one.
-  throw: {
-    arm: [
-      [0, 0, 0, 0, 0, 0, 0],
-      [0.045, -0.026, -0.024, -0.008, -0.1, -0.05, -0.08],
-      [LOB.release, 0.095, 0.042, 0.01, 0.1, 0.05, 0.2],
-      [0.18, 0.15, 0.07, 0.012, 0.18, 0.07, 0.75],
-      [0.27, 0.115, 0.035, 0.008, 0.08, 0.05, 1],
-      [0.4, 0.028, -0.034, 0, -0.1, 0.01, 0.52],
-      [0.56, -0.012, -0.026, -0.006, -0.05, -0.03, 0.06],
-      [0.74, -0.002, -0.004, 0, 0.01, 0, -0.04],
-      [0.95, 0, 0, 0, 0, 0, 0],
-    ],
-    wrist: [
-      [0, 0, 0],
-      [0.045, 0.24, 0],
-      [LOB.release, -0.16, -0.01],
-      [0.185, -0.46, 0.02],
-      [0.28, -0.32, 0.04],
-      [0.43, 0.2, 0],
-      [0.6, 0.06, 0],
-      [0.78, -0.04, 0],
-      [0.95, 0, 0],
-    ],
-    claws: [
-      [0, 0, 0],
-      [0.045, 0.1, 0],
-      [0.11, 0.85, 0],
-      [0.165, 1.05, 0],
-      [0.25, 0.4, 0.45],
-      [0.36, 0, 0.6],
-      [0.52, 0, 0.2],
-      [0.72, 0, 0],
-      [0.95, 0, 0],
-    ],
-    turns: [0.14, 0.26],
-  },
-  // The same with all he has.
-  hurl: {
-    arm: [
-      [0, 0, 0, 0, 0, 0, 0],
-      [0.045, -0.04, -0.03, -0.012, -0.14, -0.07, -0.14],
-      [LOB.release, 0.12, 0.05, 0.012, 0.12, 0.06, 0.24],
-      [0.18, 0.2, 0.09, 0.014, 0.24, 0.08, 0.9],
-      [0.28, 0.17, 0.05, 0.01, 0.12, 0.06, 1.25],
-      [0.42, 0.045, -0.036, 0, -0.12, 0.01, 0.72],
-      [0.6, -0.018, -0.032, -0.01, -0.08, -0.04, 0.12],
-      [0.82, -0.004, -0.008, 0, 0.01, 0, -0.06],
-      [1.08, 0, 0, 0, 0, 0, 0],
-    ],
-    wrist: [
-      [0, 0, 0],
-      [0.045, 0.3, 0],
-      [LOB.release, -0.2, -0.01],
-      [0.19, -0.56, 0.02],
-      [0.3, -0.38, 0.05],
-      [0.46, 0.26, 0],
-      [0.66, 0.08, 0],
-      [0.86, -0.05, 0],
-      [1.08, 0, 0],
-    ],
-    claws: [
-      [0, 0, 0],
-      [0.045, 0.1, 0],
-      [0.11, 0.9, 0],
-      [0.17, 1.15, 0],
-      [0.27, 0.5, 0.45],
-      [0.4, 0, 0.7],
-      [0.58, 0, 0.25],
-      [0.8, 0, 0],
-      [1.08, 0, 0],
-    ],
-    turns: [0.15, 0.28],
   },
   // Ray hurts to cast. It kicks his finger up, then the hand and the whole arm, and bursts his claws open. They stay hooked and shaking, until he forces them shut again.
   ray: {
@@ -323,7 +249,7 @@ export class Heft {
 }
 
 /** Which movement a cast makes. */
-export const blowOf = (spell: 'bolt' | 'ember' | 'ray', force: Force, charge: number): Exclude<Blow, 'next'> => (spell === 'ray' ? 'ray' : spell === 'ember' ? (charge > 0.3 ? 'hurl' : 'throw') : force === 'quick' ? 'tap' : 'full');
+export const blowOf = (spell: 'bolt' | 'ray', force: Force): Exclude<Blow, 'next'> => (spell === 'ray' ? 'ray' : force === 'quick' ? 'tap' : 'full');
 
 /** The unsteady shaking of a strained muscle, around 0. Parts that are `late` follow the others. */
 export const quiver = (time: number, late = 0) => 0.6 * sin(time * 58 - late) + 0.4 * sin(time * 91 + late * 1.7);

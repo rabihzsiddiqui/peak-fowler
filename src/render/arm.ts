@@ -167,15 +167,13 @@ const HANDS: Record<HunterId, { size: number; place: Record<SpellId, [number, nu
   tusk: { size: 1.2, place: { bolt: [0.092, -0.085, -0.115], ember: [0.13, -0.155, -0.175], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
-/** What Tusk's claws do in a cast with each spell: burst open, and closed. They stay hooked even when his hand is wide open. */
-const CLAWS: Record<SpellId, Record<'open' | 'shut', Gesture['digits']>> = {
+/** The spells that Tusk casts with movements of his own. */
+type Rammed = Exclude<SpellId, 'ember'>;
+/** What Tusk's claws do in a cast with each of them: burst open, and closed. They stay hooked even when his hand is wide open. */
+const CLAWS: Record<Rammed, Record<'open' | 'shut', Gesture['digits']>> = {
   bolt: {
     open: [finger(-0.42, 0.05, 0.5, 0, 0.3), finger(-0.26, 0.3, 0.32, 0.31), finger(-0.26, 0.34, 0.34, 0.08), finger(-0.2, 0.37, 0.36, -0.17), finger(-0.12, 0.42, 0.38, -0.42)],
     shut: [finger(0.05, 0.5, 0.65, -0.05, 0.35), finger(0.28, 0.92, 0.5, 0.14), finger(0.3, 0.98, 0.5, 0.03), finger(0.34, 1.02, 0.52, -0.08), finger(0.4, 1.04, 0.52, -0.22)],
-  },
-  ember: {
-    open: [finger(-0.35, 0.05, 0.4, 0.1, 0.25), finger(-0.05, 0.2, 0.24, 0.28), finger(0, 0.24, 0.26, 0.08), finger(0.05, 0.28, 0.28, -0.14), finger(0.12, 0.34, 0.3, -0.36)],
-    shut: [finger(0, 0.5, 0.6, 0.05, 0.3), finger(0.42, 0.85, 0.5, 0.16), finger(0.5, 0.95, 0.52, 0.04), finger(0.58, 1, 0.55, -0.08), finger(0.66, 1, 0.55, -0.2)],
   },
   ray: {
     open: [finger(-0.3, 0.1, 0.55, 0.05, 0.25), finger(-0.2, 0.42, 0.42, 0.28), finger(-0.14, 0.5, 0.46, 0.07), finger(-0.06, 0.54, 0.48, -0.15), finger(0.02, 0.58, 0.5, -0.38)],
@@ -264,7 +262,7 @@ export class CastingArm {
   private lean = 0;
   private flick: Flick;
   /** What moves Tusk's hand instead: his casts, how it takes up a gesture, how his fingers trail behind it, and how the magic bucks in it. */
-  private heavy?: { cast: Heft; taken: Taken; trailing: Trailing; unruly: Unruly; spell: SpellId };
+  private heavy?: { cast: Heft; taken: Taken; trailing: Trailing; unruly: Unruly; spell: Rammed; loose: number };
   /** Seconds until the light of a quick Bolt leaves the hand, and how strong it is. */
   private waiting = 0;
   private strength = 0;
@@ -308,7 +306,7 @@ export class CastingArm {
     // Each hunter starts with their own spell in hand.
     this.held = HUNTERS[hunter].spell;
     this.place = [...HANDS[hunter].place[this.held]];
-    if (hunter === 'tusk') this.heavy = { cast: new Heft(), taken: new Taken(numbers(HANDS.tusk.gestures[this.held], this.place)), trailing: new Trailing(), unruly: new Unruly(), spell: this.held };
+    if (hunter === 'tusk') this.heavy = { cast: new Heft(), taken: new Taken(numbers(HANDS.tusk.gestures[this.held], this.place)), trailing: new Trailing(), unruly: new Unruly(), spell: 'bolt', loose: 1 };
     this.palmed = [...HANDS[hunter].gestures.bolt.focus!];
     if (this.held !== 'ember') this[this.held].rise();
 
@@ -320,10 +318,10 @@ export class CastingArm {
 
   /** `force` is how hard a Bolt is thrown. */
   cast(spell: SpellId, strength: number, force: Force = 'quick'): void {
-    if (this.heavy) {
+    if (this.heavy && spell !== 'ember') {
       this.heavy.spell = spell;
       // A hand that a charge has half opened already has less of the way to go.
-      this.heavy.cast.start(blowOf(spell, force, this.drawn / FED), spell === 'bolt' && force === 'quick' ? 1 - this.opened * 0.5 : 1);
+      this.heavy.cast.start(blowOf(spell, force), spell === 'bolt' && force === 'quick' ? 1 - this.opened * 0.5 : 1);
     }
     if (spell === 'ember') {
       this.thrown = 0;
@@ -550,7 +548,7 @@ export class CastingArm {
 
   /** Moves Tusk's hand, see heft.ts. `drawn` and `closing` mean the same as for Kestrel's. */
   private heave(p: Player, goal: Gesture, carried: Carried, idle: HandIdle, drawn: number, closing: number, aspect: number, dt: number): void {
-    const { time, swell } = this, { cast, taken, trailing, unruly, spell } = this.heavy!, ember = p.spell === 'ember', near = Math.min(1, aspect), { gestures, charged, place } = HANDS.tusk;
+    const { time, swell } = this, { cast, taken, trailing, unruly, spell } = this.heavy!, ember = p.spell === 'ember', near = Math.min(1, aspect), { gestures, charged, place } = HANDS.tusk, lob = lobHand(this.thrown);
     const digits = goal.digits.map((f, i) => {
       if (p.spell !== 'bolt' || !p.charge) return f;
       const [open, shut] = forced(p.charge, i);
@@ -565,32 +563,35 @@ export class CastingArm {
     const strain = Math.max(ember ? p.charge * 0.4 : p.charge ** 2 * 0.7, swell);
     const shake = (late: number) => quiver(time, late) * (strain * 0.55 + shaken);
     const at = [
-      (0.165 + x) * near + drawn * DRAWN.place[0]! + by.place[0] + thrown.place[0] + idle.place[0] + carried.place[0] + shake(0) * 0.0016,
-      -0.115 + y + drawn * DRAWN.place[1]! + by.place[1] + thrown.place[1] + idle.place[1] + carried.place[1] + shake(1.4) * 0.0016,
-      -0.36 + z + p.charge * 0.03 + drawn * DRAWN.place[2]! + by.place[2] + thrown.place[2] + idle.place[2] + carried.place[2],
+      (0.165 + x) * near + drawn * DRAWN.place[0]! - lob.ahead * 0.08 + by.place[0] + thrown.place[0] + idle.place[0] + carried.place[0] + shake(0) * 0.0016,
+      -0.115 + y + drawn * DRAWN.place[1]! + lob.up + by.place[1] + thrown.place[1] + idle.place[1] + carried.place[1] + shake(1.4) * 0.0016,
+      -0.36 + z + p.charge * 0.03 + drawn * DRAWN.place[2]! - lob.ahead + by.place[2] + thrown.place[2] + idle.place[2] + carried.place[2],
     ] as const;
-    const arm = [tip + drawn * DRAWN.arm + by.arm[0] + idle.arm[0] + carried.arm[0] + shake(0.4) * 0.005, swing + by.arm[1] + idle.arm[1] + carried.arm[1]] as const;
+    const arm = [tip + drawn * DRAWN.arm + lob.arm + by.arm[0] + idle.arm[0] + carried.arm[0] + shake(0.4) * 0.005, swing + by.arm[1] + idle.arm[1] + carried.arm[1]] as const;
     const turned = roll + by.roll + thrown.roll + idle.roll + carried.roll + shake(2.1) * 0.016;
-    const wrist = [bend + drawn * DRAWN.wrist + by.wrist[0] + thrown.wrist[0] + idle.wrist[0] + carried.wrist[0] + shake(0.8) * 0.02, lean + by.wrist[1] + thrown.wrist[1] + idle.wrist[1] + carried.wrist[1]] as const;
+    const wrist = [bend + drawn * DRAWN.wrist + lob.wrist + by.wrist[0] + thrown.wrist[0] + idle.wrist[0] + carried.wrist[0] + shake(0.8) * 0.02, lean + by.wrist[1] + thrown.wrist[1] + idle.wrist[1] + carried.wrist[1]] as const;
     this.group.position.set(...at);
     this.group.rotation.set(...arm, 0);
     this.hand.root.rotation.z = turned;
     this.hand.palm.rotation.set(...wrist, 0);
     trailing.update([at[0], at[1]], arm, turned, wrist, dt);
+    // He holds his fingers still in the throw, and they only trail behind his other movements.
+    this.heavy!.loose += ((this.thrown < LOB.back ? 0 : 1) - this.heavy!.loose) * (1 - Math.exp(-dt * 25));
+    const { loose } = this.heavy!;
 
     const { open, shut } = CLAWS[spell];
     digits.forEach((_, i) => {
       const [knuckle, middle, side] = idle.fingers[i]!, own = joints.slice(i * 5, i * 5 + 5);
       // Cupped fingers give way as Ember's flame grows between them. All but the pointing one can shake loose.
-      const give = (1 - idle.loose[i]! * (i === 1 ? 0 : 0.85)) * (1 - (ember ? p.charge * 0.48 : 0) + closing), more = [knuckle + carried.fingers[i]!, middle, middle * 0.6];
+      const give = (1 - idle.loose[i]! * (i === 1 ? 0 : 0.85)) * (1 - Math.max(lob.open, ember ? p.charge * 0.6 : 0) * 0.8 + closing), more = [knuckle + carried.fingers[i]!, middle, middle * 0.6];
       const burstBy = (from: number, joint: number, to: (digit: Finger) => number) => {
         const [opened, closed] = cast.claw(i, joint), held = from + (to(shut[i]!) - from) * closed;
         return held + (to(open[i]!) - held) * opened;
       };
       this.hand.bend(
         i,
-        own.slice(0, 3).map((curl, joint) => burstBy(curl * give + more[joint]!, joint, (digit) => digit.curl[joint]!) + trailing.bends(i, joint) + unruly.claw(i) * JERKED[joint]! + shake(i * 1.3 + joint * 0.6) * TREMBLES[joint]!),
-        burstBy(own[3]!, 0, (digit) => digit.spread) + side + trailing.leans + OPENED.fan[i]! * (idle.loose[i]! - unruly.claw(i) * 1.5),
+        own.slice(0, 3).map((curl, joint) => burstBy(curl * give + more[joint]!, joint, (digit) => digit.curl[joint]!) + trailing.bends(i, joint) * loose + unruly.claw(i) * JERKED[joint]! + shake(i * 1.3 + joint * 0.6) * TREMBLES[joint]!),
+        burstBy(own[3]!, 0, (digit) => digit.spread) + side + trailing.leans * loose + OPENED.fan[i]! * (idle.loose[i]! - unruly.claw(i) * 1.5),
         burstBy(own[4]!, 0, (digit) => digit.twist),
       );
     });

@@ -4,14 +4,14 @@ import { CastingArm } from '../src/render/arm';
 import { STILL } from '../src/render/carry';
 import { type Force, releaseOf } from '../src/render/flick';
 import { blowOf, forced, Heft, Taken, Trailing } from '../src/render/heft';
-import { LOB } from '../src/render/lob';
+import { LOB, lobHand } from '../src/render/lob';
 import { loadTuskHand } from '../src/render/tuskHand';
 import { Unruly } from '../src/render/unruly';
 import type { SpellId } from '../src/sim/arsenal';
 import type { Player } from '../src/sim/game';
 
 const DT = 1 / 120;
-const BLOWS = ['tap', 'full', 'throw', 'hurl', 'ray'] as const;
+const BLOWS = ['tap', 'full', 'ray'] as const;
 const DIGITS = [0, 1, 2, 3, 4], FINGERS = [1, 2, 3, 4], JOINTS = [0, 1, 2];
 
 /** Every number that moves his hand. */
@@ -43,7 +43,7 @@ describe("how Tusk's hand casts", () => {
   it('never jumps, whatever he casts next and however soon', () => {
     const heft = new Heft();
     let last = pose(heft), widest = 0;
-    for (const [blow, gap] of [['tap', 0.11], ['tap', 0.11], ['tap', 0.05], ['full', 0.2], ['tap', 0.33], ['throw', 0.15], ['hurl', 0.3], ['ray', 0.2], ['tap', 0.05], ['ray', 0.5], ['full', 0.4]] as const) {
+    for (const [blow, gap] of [['tap', 0.11], ['tap', 0.11], ['tap', 0.05], ['full', 0.2], ['tap', 0.33], ['full', 0.15], ['ray', 0.3], ['ray', 0.2], ['tap', 0.05], ['ray', 0.5], ['full', 0.4]] as const) {
       heft.start(blow);
       run(heft, gap, () => {
         const now = pose(heft);
@@ -106,7 +106,7 @@ describe("how Tusk's hand casts", () => {
     }
   });
 
-  it.each([['tap', releaseOf('quick'), 0.02], ['full', releaseOf('full'), 0.05], ['throw', LOB.release, 0.08], ['hurl', LOB.release, 0.1]] as const)('has his hand on its way out as the light of a %s leaves it', (blow, release, far) => {
+  it.each([['tap', releaseOf('quick'), 0.02], ['full', releaseOf('full'), 0.05]] as const)('has his hand on its way out as the light of a %s leaves it', (blow, release, far) => {
     const heft = casting(blow);
     run(heft, release);
     const [, , before] = heft.swung.place;
@@ -117,7 +117,7 @@ describe("how Tusk's hand casts", () => {
   });
 
   it('is cut short by another spell in his hand', () => {
-    const heft = casting('hurl');
+    const heft = casting('full');
     run(heft, 0.2);
     for (let i = 0; i < 0.3 / DT; i++) heft.update(DT, true);
     for (const value of pose(heft)) expect(Math.abs(value)).toBeLessThan(0.06);
@@ -137,7 +137,7 @@ describe("how Tusk's hand casts", () => {
   });
 
   it('makes one movement for each kind of cast', () => {
-    expect([blowOf('bolt', 'quick', 0), blowOf('bolt', 'full', 0), blowOf('bolt', 'gold', 0), blowOf('ember', 'quick', 0), blowOf('ember', 'quick', 1), blowOf('ray', 'quick', 0)]).toEqual(['tap', 'full', 'full', 'throw', 'hurl', 'ray']);
+    expect([blowOf('bolt', 'quick'), blowOf('bolt', 'full'), blowOf('bolt', 'gold'), blowOf('ray', 'quick')]).toEqual(['tap', 'full', 'full', 'ray']);
   });
 });
 
@@ -218,6 +218,21 @@ describe('where his hand is on the screen', () => {
     vi.stubGlobal('Image', class { decode = () => Promise.resolve(); });
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => brush }) });
     await loadTuskHand();
+  });
+
+  it('throws Ember in the circle of lob.ts, and nothing else moves the hand', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const [arm, still] = [new CastingArm('tusk'), new CastingArm('tusk')], from = LOB.release / 2;
+    const p = { hunter: 'tusk', spell: 'ember', charge: 0, over: 0, cooldown: 0, shield: 0, health: 100, inForm: false, grounded: true, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 } as unknown as Player;
+    for (let i = 0; i < 60; i++) for (const each of [arm, still]) each.update(p, STILL, 1.6, 1 / 60);
+    arm.cast('ember', 1);
+    for (let t = 1 / 60; t < LOB.back; t += 1 / 60) {
+      for (const each of [arm, still]) each.update(p, STILL, 1.6, 1 / 60);
+      if (t < from) continue;
+      const { ahead, up } = lobHand(t), moved = arm.group.position.clone().sub(still.group.position);
+      expect(moved.y).toBeCloseTo(up, 2);
+      expect(moved.z).toBeCloseTo(-ahead, 2);
+    }
   });
 
   const cases: [SpellId, Force, number][] = [['bolt', 'quick', 0], ['bolt', 'full', 1], ['ember', 'quick', 0], ['ember', 'quick', 1], ['ray', 'quick', 0]];
