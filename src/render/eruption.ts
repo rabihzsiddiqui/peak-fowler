@@ -3,6 +3,7 @@ import { firstSolidHit } from '../sim/collision';
 import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 import { light, OPEN } from './bloom';
+import type { Shimmer } from './shimmer';
 
 /*
  * Ember's blast. Fire billows out of the point of impact and turns to smoke, a wave of heat runs along the ground exactly
@@ -14,6 +15,8 @@ const POOL = 6;
 /** Seconds that the fire takes, that the wave takes, and that the scorch mark stays. A charged blast burns for longer. */
 const FIRE = { plain: 0.88, charged: 1.25 }, WAVE = 0.5, SCORCH = 5;
 const BILLOWS = 18, SHARDS = 30;
+/** Seconds that a blast bends the light around it: the wave that runs out from it, and the hot air that it leaves behind. */
+const RIPPLE = 0.38, HOT_AIR = 1.5;
 
 export const NOISE = /* glsl */ `
 float grain(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -233,6 +236,8 @@ export function roomOn({ at, normal }: Face, turn: THREE.Quaternion, most: numbe
   return 0;
 }
 
+const HERE = new THREE.Vector3();
+
 interface Blast {
   group: THREE.Group;
   wave: THREE.Mesh;
@@ -319,6 +324,16 @@ export class Eruptions {
       rush.age!.value = Math.min(1, age / WAVE);
       scorch.visible = scorch.userData.on;
       mark.age!.value = Math.min(1, age / SCORCH);
+    }
+  }
+
+  /** Has the wave of each blast, and the hot air above it, bend what is behind them. */
+  waver(shimmer: Shimmer, camera: THREE.PerspectiveCamera): void {
+    for (const { group, fire, age } of this.blasts) {
+      if (age >= HOT_AIR) continue;
+      const radius = fire.radius!.value as number, t = age / HOT_AIR, out = 1 - (1 - Math.min(1, age / RIPPLE)) ** 2.5;
+      const place = HERE.copy(group.position).setY(group.position.y + radius * 0.4 * t);
+      shimmer.add(camera, place, place, radius * (0.35 + 0.95 * out), radius * 0.09 * (1 - t) ** 1.5, { ring: [0.8, radius * 0.16 * (1 - out)], own: group.position.x % 1 });
     }
   }
 }

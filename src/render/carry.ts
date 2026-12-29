@@ -60,14 +60,20 @@ export interface Carried {
   sink: number;
   /** Whether the hunter is on the move. */
   walking: boolean;
+  /** How fast the hand moves through the air, for its fire: to the right, up and towards the eye, in metres a second. */
+  moves: [number, number, number];
+  /** How far they look up, in radians. */
+  pitch: number;
 }
 
-export const STILL: Carried = { place: [0, 0, 0], arm: [0, 0], roll: 0, wrist: [0, 0], fingers: [0, 0, 0, 0, 0], lean: 0, sink: 0, walking: false };
+export const STILL: Carried = { place: [0, 0, 0], arm: [0, 0], roll: 0, wrist: [0, 0], fingers: [0, 0, 0, 0, 0], lean: 0, sink: 0, walking: false, moves: [0, 0, 0], pitch: 0 };
 
 /** How fast someone falls when a landing jolts the hand fully, in metres a second. */
 const HARD = 11;
 /** How far the hand can trail behind a turn, in radians, and how quickly it catches up. */
 const TRAILS = 0.3, CATCHES = 11;
+/** How far from the eye the hand is swept through the air by a turn: to the right, up and ahead, in metres. */
+const SWEPT = [0.25, -0.15, 0.7] as const;
 
 export class Carry {
   now: Carried = STILL;
@@ -161,6 +167,13 @@ export class Carry {
       lean: -across * 0.011 * calm,
       sink: min(0, knees) * calm + step(0) * 0.006 * calm,
       walking,
+      // The way they go, as seen along their gaze, and the way a turn swings the hand round their eyes.
+      moves: [
+        right * w.run - (turned / dt) * SWEPT[2],
+        vel.y * cos(pitch) - front * w.run * sin(pitch) + (tipped / dt) * SWEPT[2],
+        -front * w.run * cos(pitch) - vel.y * sin(pitch) + (tipped / dt) * SWEPT[1] - (turned / dt) * SWEPT[0],
+      ],
+      pitch,
     };
     return this.now;
   }

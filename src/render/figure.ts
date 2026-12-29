@@ -4,6 +4,7 @@ import { SPELLS, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change, Shine } from './change';
 import type { Heard } from './expression';
+import type { Flame } from './flame';
 import type { Force } from './flick';
 import type { Morph } from './morph';
 
@@ -20,6 +21,8 @@ export interface Motion {
   change: Change;
   /** Free space around an animal, for the parts that reach further than its body. */
   space: Space;
+  /** How many metres fit on the screen from top to bottom where they stand. Lights that have to be seen from afar grow with it. */
+  span: number;
   /** Whether loose cloth is worth moving this frame. It rests while out of view, and moves every other frame far away. */
   billow: boolean;
   /** What can be heard from them. Only Kestrel's mouth follows it. */
@@ -31,6 +34,8 @@ export interface Figure {
   group: THREE.Group;
   /** Where spells leave from. */
   focus?: THREE.Object3D;
+  /** The fire in its hand, while it is hot enough to bend the light behind it. */
+  flame?: Flame;
   /** Between a hunter's eyes, for your view to leave from and return to. */
   eyes?: THREE.Object3D;
   /** Called when the player casts, so the arm can strike. `force` is how hard a Bolt is thrown. */

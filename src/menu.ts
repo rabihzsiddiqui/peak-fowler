@@ -44,7 +44,7 @@ export function setupChoices(settings: Settings, changed: (key: keyof typeof CHO
 }
 
 const GRAPHICS_NAMES: Record<keyof Graphics, string> = {
-  resolution: 'Resolution', shadows: 'Shadows', surfaces: 'Stone and wood', mist: 'Ground fog', castle: 'Castles in the distance', reflections: 'Reflections', spellLight: 'Light from spells',
+  resolution: 'Resolution', shadows: 'Shadows', surfaces: 'Stone and wood', mist: 'Ground fog', castle: 'Castles in the distance', reflections: 'Reflections', spellLight: 'Light from spells', shimmer: 'Heat distortion',
 };
 
 /** Fills the graphics page: a row of presets, then a row for each part of the picture. */

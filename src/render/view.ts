@@ -18,6 +18,7 @@ import { type Figure, openHand } from './figure';
 import { Dust } from './dust';
 import { groundOf, Shockwaves } from './shockwave';
 import { Eruptions, faceNear } from './eruption';
+import { Fireballs } from './fireball';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
@@ -31,6 +32,7 @@ import { buildPickup, buildTarget } from './props';
 import { buildScenery, type Scenery } from './scenery';
 import { buildStands, type Stands } from './stands';
 import { LAYERS, reveal, Sight } from './sight';
+import { Shimmer } from './shimmer';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
@@ -65,7 +67,6 @@ const BURST: Spray = { color: OVERCHARGED, spread: 0.2, speed: 9, life: 0.6, siz
 const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.27, weight: -6 };
 /** Embers thrown off by the fire in Tusk's hand. */
 const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
-const TAIL: Spray = { ...FLAME, spread: 0.2 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
 /** Where a Bolt lands: how far its light flies in metres for a quick one on a wall and on a hunter, from no charge to a full one and for a gold one, and the motes it leaves. */
 const SPLASH = { quick: 0.36, struck: 0.24, least: 0.35, full: 1.15, gold: 1.6 };
@@ -151,11 +152,13 @@ export class View {
   private air = new NightAir();
   private stirring = new Stirring();
   private spellLights = new SpellLights();
+  private shimmer = new Shimmer();
   private theme: Theme = 'castle';
   private reflections = new Map<Theme, THREE.Texture>();
   private scenery!: Scenery;
   private blooms!: Blooms;
   private eruptions!: Eruptions;
+  private fireballs!: Fireballs;
   private splashes!: Splashes;
   private downfalls!: Downfalls;
   private rays: Beam[] = [];
@@ -164,7 +167,7 @@ export class View {
   private sparks!: Sparks;
   private dust!: Dust;
   private shockwaves!: Shockwaves;
-  /** Where each shot in the air left its caster's hand, where it really was then, and the seconds until it is let go. */
+  /** Where each shot in the air left its caster's hand, where it really was then, and the seconds until it is let go, which are less than 0 from then on. */
   private launches = new Map<number, { hand: THREE.Vector3; start: THREE.Vector3; held: number }>();
   private rayCasts: { by: number; to: Vec3 }[] = [];
 
@@ -222,7 +225,7 @@ export class View {
     const armWarmth = new THREE.DirectionalLight(0xffd9c4, 1.5);
     armWarmth.position.set(-3, 5, 6);
     this.armScene.add(armWarmth);
-    this.scene.add(this.world, this.wind.mesh);
+    this.scene.add(this.world, this.wind.mesh, this.shimmer.mesh);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -248,6 +251,7 @@ export class View {
     this.air.haze = haze.thickness;
     this.air.mist = MIST[mist];
     this.spellLights.on = this.graphics.spellLight === 'on';
+    this.shimmer.on = this.graphics.shimmer === 'on';
     if (mirrored === 'on' && !this.reflections.has(this.theme)) this.reflections.set(this.theme, reflections(this.renderer, this.theme));
     for (const scene of [this.scene, this.armScene]) scene.environment = mirrored === 'on' ? this.reflections.get(this.theme)! : null;
     for (const sky of this.skyGlow) {
@@ -350,6 +354,8 @@ export class View {
     add(this.blooms.group);
     this.eruptions = new Eruptions(game.room.solids);
     add(this.eruptions.group);
+    this.fireballs = new Fireballs(EMBER.gravity, JOIN_DISTANCE);
+    add(this.fireballs.mesh);
     this.splashes = new Splashes(game.room.solids);
     add(this.splashes.group);
     this.downfalls = new Downfalls();
@@ -376,6 +382,7 @@ export class View {
     this.carry = new Carry(game.players[0]!.hunter);
     // Otherwise the game would pause for a moment whenever something is first seen.
     this.renderer.compile(this.scene, this.camera);
+    this.renderer.compile(this.armScene, this.armCamera);
     // Cleared away last, so that the new game can go on using the same shaders.
     for (const part of old) discard(part);
   }
@@ -713,12 +720,25 @@ export class View {
 
     this.spellLights.update(this.camera, step);
 
+    const handed = !this.outside && this.inside && you.health > 0;
+    this.waver(handed);
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
-    if (!this.outside && this.inside && you.health > 0) {
+    if (handed) {
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
+  }
+
+  /** Has every fire in view bend the light behind it. `handed` is whether your own hand is drawn over the arena. */
+  private waver(handed: boolean): void {
+    const { shimmer, camera } = this;
+    shimmer.strength = this.still.matches ? 0.4 : 1;
+    if (handed) this.arm.flame.waver(shimmer, this.armCamera, true);
+    for (const { hunter } of this.avatars) if (hunter.group.visible) hunter.flame?.waver(shimmer, camera);
+    this.fireballs.waver(shimmer, camera);
+    this.eruptions.waver(shimmer, camera);
+    shimmer.update(this.time);
   }
 
   /** Leans the view into a strafe and sinks it on a landing. The middle of the screen stays exactly on your aim. */
@@ -827,8 +847,8 @@ export class View {
     const seen = this.sight.of(pos);
     reveal(hunter.group, seen);
     reveal(form.group, seen);
-    const near = this.camera.position.distanceTo(pos) < 12;
-    const billow = seen === 'seen' && (near || (this.frame + p.id) % 2 === 0);
+    const far = this.camera.position.distanceTo(pos), span = 2 * far * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const billow = seen === 'seen' && (far < 12 || (this.frame + p.id) % 2 === 0);
 
     if (alive && p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible || own);
@@ -838,7 +858,7 @@ export class View {
       figure.group.position.copy(pos);
       // The boar leans by himself.
       figure.group.rotation.set(0, yaw, p.hunter === 'tusk' ? 0 : -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible, heard: this.heard(p.id) });
+      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, span, billow: billow && figure.group.visible, heard: this.heard(p.id) });
       if (!fall) continue;
       fall.carry(figure.group);
       figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));
@@ -904,44 +924,50 @@ export class View {
 
     this.shots.forEach(({ core, glow }, i) => {
       const shot = game.shots[i];
-      core.visible = glow.visible = !!shot;
+      core.visible = glow.visible = !!shot && shot.kind !== 'ember';
       if (!shot) return;
       const velocity = new THREE.Vector3().copy(shot.vel);
       const place = new THREE.Vector3().copy(shot.pos).addScaledVector(velocity, -TICK * (1 - alpha));
       let launch = this.launches.get(shot.id);
       if (!launch) this.launches.set(shot.id, (launch = { hand: this.handOf(game.players[shot.owner]!), start: place.clone(), held: this.holds(shot) }));
-      if (launch.held > 0) {
-        launch.held -= dt;
+      const holding = launch.held > 0;
+      launch.held -= dt;
+      if (holding) {
         launch.hand = this.handOf(game.players[shot.owner]!);
         launch.start = place.clone();
-        core.visible = glow.visible = launch.held <= 0;
+        if (launch.held > 0) core.visible = glow.visible = false;
         if (launch.held > 0) return;
       }
 
       // Leave from the hand, then join the true path further on.
       const joined = Math.min(1, place.distanceTo(launch.start) / JOIN_DISTANCE);
+      // Your own hand would be bleached by a spell that has only just left it.
+      const { strength, reach } = flightLight(shot), lit = { strength: strength * (0.35 + 0.65 * Math.min(1, joined * 3)), reach };
+      if (shot.kind === 'ember') {
+        // It keeps its own curve all the way, so it leaves along the swing of the arm. The rules move it in steps, and this is its speed in between.
+        const speed = velocity.setY(velocity.y + EMBER.gravity * TICK * (0.5 - alpha)), aside = launch.hand.clone().sub(launch.start);
+        const radius = 0.06 * (0.8 + (1.4 * shot.size) / EMBER.size) * (0.45 + 0.55 * joined);
+        this.spellLights.shine(this.fireballs.show(shot.id, { place, speed, start: launch.start, aside, age: -launch.held, radius, heat: shot.burn ? shot.charge : 0 }), SPELL_COLOURS.ember, lit);
+        return;
+      }
       const flown = velocity.clone().multiplyScalar(-TICK * joined);
       const ahead = velocity.multiplyScalar(0.1).add(place);
-      // Ember keeps its own curve all the way, so it leaves along the swing of the arm.
-      if (shot.kind === 'ember') place.addScaledVector(launch.hand.clone().sub(launch.start), 1 - joined);
-      else place.lerpVectors(launch.hand, place, joined);
+      place.lerpVectors(launch.hand, place, joined);
       core.position.copy(place);
       core.lookAt(ahead);
       glow.position.copy(place);
       const color = shot.over ? OVERCHARGED : SPELL_COLOURS[shot.kind];
-      core.material.color.set(color).lerp(WHITE, shot.over || shot.burn ? 0.2 : 0.45);
+      core.material.color.set(color).lerp(WHITE, shot.over ? 0.2 : 0.45);
       glow.material.color.set(color);
       if (shot.over) this.sparks.spray(often(320, dt), place, GLITTER, flown);
-      if (shot.burn) this.sparks.spray(often(130 * joined, dt), place, TAIL, flown);
       // Close to the eye a spell would look huge, so it grows to full size on the way.
       const grown = 0.17 + 0.83 * joined;
-      const size = (shot.kind === 'ember' ? 0.8 + (1.4 * shot.size) / EMBER.size + Math.sin(this.time * 40 + i) * 0.3 : 0.6 + shot.size * 7) * grown;
-      core.scale.set(size, size, shot.kind === 'ember' ? size : size + 3 * joined);
+      const size = (0.6 + shot.size * 7) * grown;
+      core.scale.set(size, size, size + 3 * joined);
       glow.scale.setScalar(size * 0.7);
-      // Your own hand would be bleached by a spell that has only just left it.
-      const { strength, reach } = flightLight(shot);
-      this.spellLights.shine(place, color, { strength: strength * (0.35 + 0.65 * Math.min(1, joined * 3)), reach });
+      this.spellLights.shine(place, color, lit);
     });
+    this.fireballs.update(dt);
   }
 }
 
