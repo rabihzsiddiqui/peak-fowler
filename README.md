@@ -63,9 +63,10 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `carry.ts` is how the body carries that arm along: the swing of the steps, and its weight as you turn, stop, jump and land. `spring.ts` is what makes loose things trail and swing.
     - `recoil.ts` is what Ray's shot does to the hand that casts it, in first person and from outside.
     - `idle.ts` has what hands and bodies do at rest: breathing, shifting weight, and playing with the spell in hand after a few quiet seconds.
-    - `flame.ts` is the fire in Tusk's hand, which grows as he charges Ember.
+    - `flame.ts` is Ember's fire in the hand, for both hunters. It bends along a line that the air pushes around, so it trails behind whatever the hand does, and it grows as Tusk charges. `fireball.ts` is Ember in the air, with a tail along its real path. Each is one thing to draw, and `fire.ts` has the flames and colours that they share.
+    - `shimmer.ts` bends the picture behind Ember's fire, as hot air does. It copies and redraws only the pixels around each fire, and does nothing without one.
     - `windup.ts` is how a body charges Bolt, and `gathering.ts` the light it gathers: threads that stream in and a ball that shines on whoever holds it.
-    - `sparks.ts` has the trails, bursts and flames of the two hunters' charged spells.
+    - `sparks.ts` has the trails and bursts of the hunters' spells, and the flames on whoever burns.
     - `props.ts` has the pickups and the jump pads.
     - `lob.ts` is the timing of Ember's throw, shared by the hand, the body and the fireball.
     - `flick.ts` is the cast of a quick Bolt in first person: the arm, the wrist and each finger, and how one shot flows into the next.

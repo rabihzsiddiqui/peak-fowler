@@ -249,7 +249,7 @@ export class Tusk implements Figure {
   private grip = { ...HAND_POSES.guard };
   private opened = 0;
   private magic = glowSprite(SPELL_COLOURS.ember, 0.3);
-  private flame = new Flame();
+  readonly flame = new Flame();
   private blaze = 0;
   private flash = 0;
   private fighter = new Fighter(this.body, STYLE, 'tusk');
@@ -373,7 +373,7 @@ export class Tusk implements Figure {
     this.flash *= Math.exp(-dt * 6);
     this.blaze = peak ? this.blaze + (1 - this.blaze) * (1 - Math.exp(-dt * 14)) : 0;
     const { blaze, flash } = this;
-    this.flame.update(time, fed ? 0.2 + fed * 0.3 + blaze * 0.15 + flash * 0.3 : 0, fed ? 0.3 + fed * 0.6 + blaze * 0.3 + flash * 0.4 : 0, Math.max(fed * 0.6, blaze));
+    this.flame.update(dt, fed ? 0.12 + fed * 0.15 + blaze * 0.08 + flash * 0.15 : 0, fed ? 0.25 + fed * 0.5 + blaze * 0.25 + flash * 0.35 : 0, Math.max(fed * 0.6, blaze));
     this.ember.update(time, fed * 0.6 + blaze * 0.4 + flash);
     // Holding a full charge, he snarls the hardest.
     this.expression.update(peak && !p.over ? { ...p, over: 1 } : p, dt);

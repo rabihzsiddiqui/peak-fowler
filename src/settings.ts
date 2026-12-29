@@ -24,14 +24,16 @@ export const GRAPHICS = {
   reflections: ['off', 'on'],
   /** Whether spells light up the walls, floors and hunters around them. */
   spellLight: ['off', 'on'],
+  /** Whether hot air bends what is behind Ember's fire. */
+  shimmer: ['off', 'on'],
 } as const;
 export type Graphics = { -readonly [K in keyof typeof GRAPHICS]: (typeof GRAPHICS)[K][number] };
 
 /** Ready-made picks for all of them. */
 export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
-  low: { resolution: 'low', shadows: 'off', surfaces: 'simple', mist: 'off', castle: 'simple', reflections: 'off', spellLight: 'off' },
-  medium: { resolution: 'medium', shadows: 'soft', surfaces: 'simple', mist: 'light', castle: 'simple', reflections: 'on', spellLight: 'off' },
-  high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on', spellLight: 'on' },
+  low: { resolution: 'low', shadows: 'off', surfaces: 'simple', mist: 'off', castle: 'simple', reflections: 'off', spellLight: 'off', shimmer: 'off' },
+  medium: { resolution: 'medium', shadows: 'soft', surfaces: 'simple', mist: 'light', castle: 'simple', reflections: 'on', spellLight: 'off', shimmer: 'off' },
+  high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on', spellLight: 'on', shimmer: 'on' },
 };
 
 export interface Settings {

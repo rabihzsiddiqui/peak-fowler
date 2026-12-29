@@ -4,6 +4,7 @@ import { SPELLS, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change, Shine } from './change';
 import type { Heard } from './expression';
+import type { Flame } from './flame';
 import type { Force } from './flick';
 import type { Morph } from './morph';
 
@@ -31,6 +32,8 @@ export interface Figure {
   group: THREE.Group;
   /** Where spells leave from. */
   focus?: THREE.Object3D;
+  /** The fire in its hand, for those who can have one. */
+  flame?: Flame;
   /** Between a hunter's eyes, for your view to leave from and return to. */
   eyes?: THREE.Object3D;
   /** Called when the player casts, so the arm can strike. `force` is how hard a Bolt is thrown. */
