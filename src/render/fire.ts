@@ -74,18 +74,22 @@ vec3 hot(float t) {
  */
 export const TONGUES = /* glsl */ `
 uniform sampler2D stir;
-/** One tongue: more than 0 inside it, and 1 along its middle. They all start from the same round foot and part on the way up. */
-float tongue(vec2 p, float mid, float wide, float tall, float t, float own) {
-  if (p.y < 0.0 || p.y > tall) return -1.0;
-  float up = p.y / tall, foot = max(0.0, 1.0 - p.y * 5.0), body = max(0.0, up - 0.25) * 1.3333;
-  float bend = mid * min(1.2, 0.3 + 2.2 * p.y) + (0.04 + 0.24 * up) * up * sin(up * 5.0 - t * 6.4 + own * 6.2832);
+/** Where the middle of a tongue is at this height, and how wide it is there. They all start from the same round foot and part on the way up. */
+vec2 course(float y, float mid, float wide, float tall, float t, float own) {
+  float up = y / tall, foot = max(0.0, 1.0 - y * 5.0), body = max(0.0, up - 0.25) * 1.3333;
+  float bend = mid * min(1.2, 0.3 + 2.2 * y) + (0.04 + 0.24 * up) * up * sin(up * 5.0 - t * 6.4 + own * 6.2832);
   float width = sqrt(1.0 - foot * foot) * (1.0 - body * sqrt(body));
   // A waist runs up along it and pinches off its tip.
   float waist = abs(fract(up * 0.9 - t * 1.25 + own) - 0.5);
   width *= 1.0 - smoothstep(0.35, 0.9, up) * (1.0 - smoothstep(0.0, 0.16, waist));
-  width *= wide;
+  return vec2(bend, width * wide);
+}
+/** One tongue: more than 0 inside it, and 1 along its middle. */
+float tongue(vec2 p, float mid, float wide, float tall, float t, float own) {
+  if (p.y < 0.0 || p.y > tall) return -1.0;
+  vec2 way = course(p.y, mid, wide, tall, t, own);
   // Where it gets as thin as a hair it is gone, as that would only leave a dotted line.
-  return 1.0 - abs(p.x - bend) / max(0.004, width) - max(0.0, 0.035 - width) * 28.0;
+  return 1.0 - abs(p.x - way.x) / max(0.004, way.y) - max(0.0, 0.035 - way.y) * 28.0;
 }
 /** The larger of the two, grown together where they meet. */
 float join(float a, float b) { float near = max(0.5 - abs(a - b), 0.0); return max(a, b) + near * near * 0.5; }

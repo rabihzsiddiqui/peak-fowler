@@ -5,6 +5,7 @@ import type { Carried } from './carry';
 import { gathered, openHand } from './figure';
 import { Shine } from './change';
 import { Flame } from './flame';
+import { Firelight } from './firelight';
 import { Flick, type Force, releaseOf } from './flick';
 import { Hand } from './hand';
 import { handIdle, Idle } from './idle';
@@ -186,7 +187,7 @@ const MOTES = 5;
 /** How much more the hand's own movements bend its flame than the hunter's do. They are small, and right before your eyes. */
 const SWINGS = 3;
 
-const ELBOW = new THREE.Vector3(), FINGERTIP = new THREE.Vector3();
+const ELBOW = new THREE.Vector3(), FINGERTIP = new THREE.Vector3(), HEART = new THREE.Vector3();
 
 /**
  * Where a flame sits in a cupped hand, in the palm's space, and how far apart the outer knuckles are, in metres. It comes
@@ -210,7 +211,8 @@ export class CastingArm {
   private core = glowSprite(0xffffff, 1);
   private flare = flareSprite(0xffffff, 1);
   private motes = Array.from({ length: MOTES * 2 }, () => glowSprite(0xffffff, 0.012));
-  readonly flame = new Flame();
+  readonly flame = new Flame(true);
+  private firelight: Firelight;
   private cup: ReturnType<typeof cup>;
   private idle: Idle;
   /** The line of light that an idle finger draws: where each point is and how old, the newest first. */
@@ -279,6 +281,7 @@ export class CastingArm {
 
     this.magic.add(this.halo, this.core, this.flare, this.light, this.flame.mesh, ...this.motes);
     this.shine = new Shine(this.group, 0xffffff);
+    this.firelight = new Firelight(this.group);
     this.hand.palm.add(this.magic);
   }
 
@@ -504,10 +507,14 @@ export class CastingArm {
     const tilt = Math.max(-0.6, Math.min(0.6, carried.pitch * 0.6));
     const wide = 0.05 + this.cup.across * 0.8 + fed * 0.07 + this.swell * 0.04 + this.pop * 0.07, high = 0.07 + this.cup.across * 0.8 + fed * 0.14 + this.swell * 0.04 + this.pop * 0.13;
     this.flame.update(dt, burning ** 1.5 * wide, burning * high, Math.max(fed * 0.6, this.swell, 1 - burning), MOVES.fromArray(carried.moves), RISE.set(0, Math.cos(tilt), -Math.sin(tilt)), SWINGS);
+    // A fire lights up the hand by itself, and already does as its sparks gather. Its light sways with the tongues.
+    const fire = ember ? Math.max(burning, making.flare * 0.5, making.gather * 0.12) : 0;
+    this.flame.middle(HEART).x += wide * (0.12 * Math.sin(this.time * 6.4) + 0.05 * Math.sin(this.time * 2.3));
+    this.firelight.update(dt, fire, HEART, high * Math.max(burning, 0.5), flicker ** 2 * (1 + fed * 0.5 + this.pop));
     this.light.color.copy(color);
     // Held off the palm a little, so it lights the hand softly.
     this.light.position.set(0, goal.focus ? -0.06 : 0, goal.focus ? -0.03 : 0);
-    this.light.intensity = (0.05 * this.lit + p.charge * 0.22 + this.swell * 0.25 + this.pop * 0.5 + this.flash * 0.3 + making.flare * 0.15) * Math.max(making.flame, making.flare, making.gather * 0.3) * (p.spell === 'bolt' ? 1 : 1.6) * (ember ? flicker ** 2 : 1);
+    this.light.intensity = ember ? 0 : (0.05 * this.lit + p.charge * 0.22 + this.swell * 0.25 + this.pop * 0.5 + this.flash * 0.3) * (p.spell === 'bolt' ? 1 : 1.6);
     // Sparks gather for a new flame, and for Ray's next shot.
     const gather = p.spell === 'ray' ? THREE.MathUtils.smoothstep(ready, 0.45, 1) : making.gather;
     this.motes.forEach((mote, i) => {

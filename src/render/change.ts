@@ -211,7 +211,7 @@ export class Shine {
   private wound = { value: new THREE.Vector4() };
   private ward = wardUniforms();
   /** A light that shines on it from close by. The last number of its place is how bright it is. And how much it is spared from others. */
-  private near = { uLamp: { value: new THREE.Vector4() }, uLampColor: { value: new THREE.Color() }, uSpared: { value: 0 } };
+  private near = { uLamp: { value: new THREE.Vector4(0, 0, 0, 0) }, uLampColor: { value: new THREE.Color() }, uSpared: { value: 0 } };
 
   constructor(private group: THREE.Object3D, color: number) {
     this.color = new THREE.Color(color);

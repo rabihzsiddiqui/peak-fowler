@@ -7,7 +7,7 @@ import type { Shimmer } from './shimmer';
  * the flame streams back when you run, trails behind a turn, is pressed down as you jump, stretches as you fall and leaps
  * up as you land. What happens at the hand reaches the tip a moment later, and that is what makes it whip.
  *
- * All of one flame is a single thing to draw: its glow, two sheets of tongues and the embers that rise from it.
+ * All of one flame is a single thing to draw: its glow, its tongues and the embers that rise from it.
  */
 
 /** Points along the flame, from its foot to its tip. */
@@ -95,6 +95,72 @@ void main() {
   gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);
 }`;
 
+/**
+ * The same fire right before your eyes, where it needs depth. Each tongue is a thin sheet of light that you can see through,
+ * with threads that run up inside it, so it gets brighter where more of them lie behind each other. It has no colours of its own:
+ * they come from how strongly it burns, as on film.
+ */
+const CLOSE = /* glsl */ `
+uniform float clock, heat, torn, lit;
+uniform vec2 size;
+varying vec2 at;
+flat varying float kind;
+varying float fade;
+varying vec3 leap;
+${TONGUES}
+/** What a fire this strong leaves on film: red where it is faint, then orange, yellow and almost white. */
+vec3 film(float much) { return 1.0 - exp(-vec3(2.5 * much, 0.5 * much * sqrt(much), 0.05 * much * much)); }
+/** How strongly one of the tongues burns here. 'rough' is how much is torn off its edge. */
+float sheet(vec2 p, float mid, float wide, float tall, float t, float own, float rough) {
+  if (p.y < 0.0 || p.y > tall) return 0.0;
+  vec2 way = course(p.y, mid, wide, tall, t, own);
+  float up = p.y / tall, across = (p.x - way.x) / max(0.004, way.y), loose = 0.1 + 0.5 * up;
+  // How far inside it this is. The seams in the noise only ever take some away.
+  float inside = 1.0 - abs(across) - max(0.0, 0.05 - way.y) * 28.0 - rough * (0.3 + 0.6 * up) + 0.45 * loose;
+  if (inside <= 0.0) return 0.0;
+  // The threads draw together towards its tip. A larger fire has more of them.
+  float many = sqrt(size.y * 8.0);
+  vec3 grain = textureLod(stir, vec2(across * (0.1 + 0.16 * way.y / wide) * many + own * 3.7, p.y * 0.34 * many - t * 0.95), 0.0).rgb;
+  inside -= grain.b * loose;
+  if (inside <= 0.0) return 0.0;
+  float thread = 1.0 - abs(2.0 * grain.r - 1.0), hair = 1.0 - abs(2.0 * grain.g - 1.0);
+  // It thins out towards its edge, squared, as a screen shows faint light so bright that it would still end in a hard line.
+  float thick = smoothstep(0.0, 0.8, inside);
+  return thick * thick * (0.7 + 0.5 * inside) * (0.08 + 0.7 * grain.r * grain.r + 1.4 * thread * thread * thread + 0.9 * hair * hair * hair) * (1.1 - 0.7 * up * up);
+}
+void main() {
+  float far = dot(at, at);
+  if (kind < 0.5) {
+    // Its glow takes some of the blue away from what is behind it, or stone at night would look pink.
+    float near = max(0.0, 1.0 - far), much = near * near * lit;
+    gl_FragColor = vec4(vec3(0.34, 0.125, 0.02) * much, 0.45 * much);
+    return;
+  }
+  if (kind == 2.0) {
+    gl_FragColor = vec4(film((exp(-far * 16.0) * 5.0 + exp(-far * 4.0) * max(0.0, 1.0 - far) * 0.35) * fade), 1.0);
+    #include <colorspace_fragment>
+    gl_FragColor.a = 0.0;
+    return;
+  }
+  // The five tongues of fire.ts, each on its own.
+  float t = clock;
+  vec2 p = vec2(at.x, at.y * 1.04 - 0.02);
+  vec3 slow = texture2D(stir, vec2(p.x * 0.12 + 0.2, p.y * 0.3 - t * 0.5)).rgb;
+  vec3 lick = texture2D(stir, vec2(p.x * 0.3 + slow.g * 0.2, p.y * 0.36 - t * 0.95)).rgb;
+  p.x += (slow.r - 0.5) * 0.7 * p.y;
+  float rough = max(-0.12, lick.b * 0.75 + lick.g * 0.4 - 0.4) * (1.0 + torn);
+  float back = sheet(p, -0.2, 0.56, leap.y, t * 0.9, 0.35, rough) + sheet(p, 0.26, 0.5, 0.84 * leap.z, t * 0.95, 0.8, rough);
+  float front = sheet(p, 0.04, 0.48, 0.74 * leap.x, t, 0.0, rough) + sheet(p, -0.32, 0.32, 0.5 * leap.z, t * 1.1, 0.55, rough) + sheet(p, 0.36, 0.3, 0.46 * leap.y, t * 1.15, 0.2, rough);
+  // It is hottest low down in the middle, and its foot melts into the palm.
+  float heart = exp(-p.x * p.x * 5.0 - (p.y - 0.16) * (p.y - 0.16) * 9.0);
+  float much = back * (0.3 + 0.5 * heart) * (1.0 - 0.5 * min(1.0, front)) + front * (0.4 + 0.9 * heart);
+  much *= smoothstep(0.0, 0.16, p.y) * (0.95 + 0.35 * heat);
+  gl_FragColor = vec4(film(much), 1.0);
+  #include <colorspace_fragment>
+  // It covers more of what is behind it the stronger it burns.
+  gl_FragColor = vec4(gl_FragColor.rgb, 0.95 - 0.95 * exp(-much * 4.5)) * lit;
+}`;
+
 /** The shape that all flames share. */
 let shape: THREE.BufferGeometry | undefined;
 function flameShape(): THREE.BufferGeometry {
@@ -135,7 +201,8 @@ export class Flame {
   private clock = Math.random() * 50;
   private torn = 0;
 
-  constructor() {
+  /** `close` is for one that you hold yourself, and see from close by. */
+  constructor(close = false) {
     const material = new THREE.ShaderMaterial({
       uniforms: {
         stir: { value: noise() }, spine: { value: this.spine }, size: { value: new THREE.Vector2() },
@@ -143,7 +210,7 @@ export class Flame {
         // How many metres it is drawn nearer to the eye than it is, so that nothing beside it cuts into it.
         nearer: { value: 0 },
       },
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
+      vertexShader: VERTEX, fragmentShader: close ? CLOSE : FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(flameShape(), material);
     this.mesh.frustumCulled = false;
@@ -187,6 +254,11 @@ export class Flame {
     uniforms.heat!.value = heat;
     uniforms.torn!.value = this.torn;
     (uniforms.size!.value as THREE.Vector2).set(width, height);
+  }
+
+  /** Where most of its light comes from, in the world. */
+  middle(out: THREE.Vector3): THREE.Vector3 {
+    return this.mesh.getWorldPosition(out).add(this.spine[3]!);
   }
 
   /** Has the hot air around it, and well past its tip, bend what is behind it. `over` is for a flame drawn over the arena. */
