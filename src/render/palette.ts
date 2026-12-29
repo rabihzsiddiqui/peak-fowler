@@ -28,7 +28,7 @@ const magic = (deep: number, light: number) => ({ deep: new THREE.Color(deep), l
 /** Each hunter as designed, then in their other colours: Hawk's russet, and Ivory. */
 const SKINS: Record<HunterId, [Skin, Skin]> = {
   kestrel: [magic(0x7a2cff, 0x62b8ff), { dye: 0xa3441a, ...magic(0xff4a12, 0xffb070) }],
-  tusk: [{ dye: 0x2a3fc4, ...magic(0xff5a10, 0xff8422) }, { dye: 0x17604c, pale: true, ...magic(0x5fd8a8, 0xffeccb) }],
+  tusk: [{ dye: 0x1f2f7c, ...magic(0xff5a10, 0xff8422) }, { dye: 0x17604c, pale: true, ...magic(0x5fd8a8, 0xffeccb) }],
 };
 export const skinOf = (p: Player): Skin => SKINS[p.hunter][p.alternate ? 1 : 0];
 
@@ -91,7 +91,7 @@ export function recoloured(shape: THREE.BufferGeometry, change: (color: THREE.Co
 export const BRUTE = { skin: 0x88624a, gold: 0xc08a3a, ember: 0xff7a2a };
 export const SKIN: Record<HunterId, number> = { kestrel: HERO.skin, tusk: BRUTE.skin };
 
-interface Look {
+export interface Look {
   map?: THREE.Texture;
   /** Which way the surface faces, for seams and other detail too fine to build. */
   facing?: THREE.Texture;
@@ -110,8 +110,11 @@ interface Look {
   coloured?: boolean;
   /** Fine threads, for surfaces that have `facing`: how many times the weave repeats over the picture in each direction, and how much it shows. */
   weave?: { repeat: [number, number]; strength: number };
-  /** Fine grain for hide, fur and stone: how strong it is, and how many specks there are to a metre in each direction. */
-  grain?: { strength: number; scale: [number, number, number] };
+  /**
+   * Fine grain for hide, fur and stone: how strong it is, how many specks there are to a metre in each direction, and how far they
+   * sink for every metre towards the back, as fur does.
+   */
+  grain?: { strength: number; scale: [number, number, number]; lean?: number };
 }
 
 const GRAIN = `
@@ -142,6 +145,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
     roughness: look.roughness ?? 0.7,
     metalness: look.metalness ?? 0,
     emissive: look.glow === undefined ? 0 : color,
+    emissiveMap: look.glow === undefined ? null : (look.map ?? null),
     emissiveIntensity: look.glow ?? 0,
     side: look.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     vertexColors: look.coloured ?? false,
@@ -186,7 +190,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec3 spot = vRest * vec3(${grain.scale.map((x) => x.toFixed(1)).join(', ')});
+        vec3 spot = ${grain.lean ? `(vRest + vec3(0.0, vRest.z * ${grain.lean.toFixed(2)}, 0.0))` : 'vRest'} * vec3(${grain.scale.map((x) => x.toFixed(1)).join(', ')});
         // It fades out in the distance, where it would only flicker.
         float clear = 1.0 - smoothstep(0.25, 1.1, length(fwidth(spot)));
         float grain = (blotch(spot) * 0.6 + blotch(spot * 2.3) * 0.4 - 0.5) * clear;
@@ -201,7 +205,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
       );
   };
-  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
+  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale},${grain.lean ?? 0}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
   return material;
 }
 

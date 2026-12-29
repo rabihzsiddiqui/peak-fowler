@@ -66,7 +66,7 @@ export class Boar implements Figure {
   constructor(skin: Skin) {
     this.group.add(this.animal);
     this.animal.add(this.trunk);
-    wearHide(this.body, skin, [120, 90, 34]);
+    wearHide(this.body, skin, { strength: 0.52, scale: [150, 125, 24], lean: 0.55 });
     this.ember = new Ember((this.body.facts as { jewel: ConstructorParameters<typeof Ember>[0] }).jewel, 1.05);
     this.body.anchor('chest').add(this.ember.group);
     this.shine = new Shine(this.animal, skin.pale ? skin.light.getHex() : BRUTE.ember);

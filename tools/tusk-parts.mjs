@@ -1,6 +1,5 @@
 // Small parts that Tusk and his boar share: paint, fur, horn, ears, eyes and metal.
 import * as THREE from 'three';
-import { bar, blend, mesh as clay, pair, path } from './clay.mjs';
 import { band } from './mesh.mjs';
 
 export { band };
@@ -18,8 +17,8 @@ export const random = () => {
 // ---- Paint. Colours are [r, g, b] from 0 to 1, as seen on a screen ----
 export const hex = (n) => [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 export const COLOURS = {
-  SKIN: hex(0x88624a), DEEP: hex(0x573a2a), PINK: hex(0x8c5850), MANE: hex(0x2e2320), HORN: hex(0x4a4136), IVORY: hex(0xdcc7a0),
-  WRAP: hex(0x3b2f2a), GOLD: hex(0xcf9a48), SLATE: hex(0x73899a),
+  SKIN: hex(0x8a614a), DEEP: hex(0x4c3022), LIGHT: hex(0xab7d62), PINK: hex(0x8a5a50), MANE: hex(0x2e2320), HORN: hex(0x4a4136), IVORY: hex(0xdcc7a0),
+  SLATE: hex(0x768e9b),
 };
 export const mix = (a, b, t) => a.map((x, i) => lerp(x, b[i], clamp(t, 0, 1)));
 export const shade = mix;
@@ -73,27 +72,24 @@ export function cone(points, radii, root, tip, around = 8, steps = 4) {
   return { verts, faces };
 }
 
-/** An ivory tusk with growth lines, dark at the root. A broken one ends in splinters. */
+/** An ivory tusk with growth lines, dark at the root. A broken one ends in splinters round a dark hollow. */
 export function tusk(points, radii, color, root, broken = false) {
-  const m = cone(points.map((p) => V(...p)), radii, color, color, 12, 7);
-  const rows = (points.length - 1) * 7;
+  const m = cone(points.map((p) => V(...p)), radii, color, color, 12, 7), rows = (points.length - 1) * 7;
+  const way = V(...points.at(-1)).sub(V(...points.at(-2))).normalize(), wood = hex(0x5a3d22);
   m.verts.forEach((v, i) => {
     const t = Math.min(1, Math.floor(i / 12) / rows), c = i % 12;
     v.c = mix(mix(root, color, smoothstep(t, 0, 0.35)), root, 0.35 * noise(V(c * 0.9, t * 0.6, 0), 3) + 0.2 * (Math.sin(t * 60) > 0.6));
-    if (!broken || t < 0.6) return;
-    const jag = [1, 0.2, 0.75, 0.05, 0.6, 0.3, 0.95, 0.1, 0.5, 0.25, 0.8, 0.4][c];
-    const way = V(...points.at(-1)).sub(V(...points.at(-2))).normalize();
-    if (i === m.verts.length - 1) v.p.addScaledVector(way, -0.014);
-    else v.p.addScaledVector(way, (t - 0.6) * 2.5 * (jag - 0.35) * 0.018);
-    v.c = mix(v.c, hex(0x5a3d22), smoothstep(t, 0.75, 1) * 0.9);
+    if (!broken || t < 0.6 || i === m.verts.length - 1) return;
+    v.p.addScaledVector(way, (t - 0.6) * 2.5 * ([1, 0.2, 0.75, 0.05, 0.6, 0.3, 0.95, 0.1, 0.5, 0.25, 0.8, 0.4][c] - 0.35) * 0.018);
+    v.c = mix(v.c, wood, smoothstep(t, 0.75, 1) * 0.9);
   });
+  if (!broken) return m;
+  // The hollow has an edge of its own, which faces inwards.
+  const rim = m.verts.slice(rows * 12, rows * 12 + 12), middle = rim.reduce((sum, v) => sum.add(v.p), V()).divideScalar(12), first = m.verts.length;
+  for (const v of rim) m.verts.push({ p: v.p.clone(), n: middle.clone().sub(v.p).addScaledVector(way, 0.02).normalize(), w: new Map(), c: mix(wood, [0, 0, 0], 0.3) });
+  Object.assign(m.verts[first - 1], { p: middle.addScaledVector(way, -0.013), n: way.clone(), c: hex(0x1a0f08) });
+  m.faces = m.faces.map((f) => (f.length === 3 ? f.map((i) => (i === first - 1 ? i : first + (i % 12))) : f));
   return m;
-}
-
-/** A round-headed stud. */
-export function stud(p, n, radius, color) {
-  const g = new THREE.SphereGeometry(radius, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), turn = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), n.clone().normalize());
-  return fromGeometry(g, (v) => { v.p.applyQuaternion(turn).add(p); v.n.applyQuaternion(turn); v.c = color; });
 }
 
 export function fromGeometry(g, change) {
@@ -102,19 +98,20 @@ export function fromGeometry(g, change) {
   return { verts, faces: Array.from({ length: index.length / 3 }, (_, i) => [index[i * 3], index[i * 3 + 1], index[i * 3 + 2]]) };
 }
 
-/** An eyeball looking along `look`. Its iris is amber unless told otherwise. */
-export function eye(at, radius, look, iris, inner = hex(0xffc04a), white = hex(0xb79a80)) {
+/** An eyeball looking along `look`. `wide` is how far its iris reaches from the middle, in radians. */
+export function eye(at, radius, look, iris, inner = hex(0xffc04a), white = hex(0xb79a80), wide = 0.64) {
   const turn = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), look.clone().normalize());
   return fromGeometry(new THREE.SphereGeometry(radius, 20, 22), (v) => {
     const angle = Math.acos(clamp(v.n.y, -1, 1));
-    v.c = angle < 0.24 ? hex(0x0a0504) : angle < 0.64 ? mix(inner, iris, smoothstep(angle, 0.25, 0.6)) : angle < 0.74 ? hex(0x2a1208) : white;
+    const far = angle / wide;
+    v.c = far < 0.38 ? hex(0x0a0504) : far < 1 ? mix(inner, iris, smoothstep(far, 0.4, 0.94)) : far < 1.16 ? hex(0x2a1208) : white;
     v.p.applyQuaternion(turn).add(at);
     v.n.applyQuaternion(turn);
   });
 }
 
 /** A pointed, cupped ear with a nicked edge. It opens towards `front`. */
-export function ear({ base, tip, front: open, width, cup, side, outside, inside, edge }) {
+export function ear({ base, tip, front: open, width, cup, side, outside, inside, edge, taper = 0 }) {
   const AROUND = 20, ROWS = 16, verts = [], faces = [];
   const axis = tip.clone().sub(base), s = V().crossVectors(axis, open).normalize();
   if (s.y > 0) s.negate();
@@ -123,7 +120,8 @@ export function ear({ base, tip, front: open, width, cup, side, outside, inside,
   for (let r = 0; r <= ROWS; r++) for (let c = 0; c < AROUND; c++) {
     const t = r / ROWS, a = (c / AROUND) * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
     const nick = x > 0.5 ? 0.16 * Math.max(0, Math.sin(t * 19 + 1)) ** 3 * smoothstep(t, 0.2, 0.4) : 0;
-    const w = width * (t < 0.3 ? lerp(0.72, 1, Math.sin((t / 0.3) * Math.PI / 2)) : Math.cos(((t - 0.3) / 0.7) * Math.PI / 2) ** 0.85) * (1 - nick);
+    const leaf = t < 0.3 ? lerp(0.72, 1, Math.sin((t / 0.3) * Math.PI / 2)) : Math.cos(((t - 0.3) / 0.7) * Math.PI / 2) ** 0.85;
+    const w = width * lerp(leaf, (1 - t) ** 0.9, taper) * (1 - nick);
     const p = base.clone().addScaledVector(axis, t).addScaledVector(s, w * x + 0.012 * Math.sin(t * Math.PI)).addScaledVector(front, cup * w * (x * x - 0.5) * (1 - t * 0.5) + y * (0.004 + 0.012 * (1 - t) ** 3));
     p.x *= side;
     verts.push({ p, w: new Map(), c: y > 0.15 ? mix(inside, mix(inside, [0, 0, 0], 0.55), (1 - Math.abs(x)) * (1 - t)) : mix(outside, edge, smoothstep(Math.abs(x), 0.85, 1) * 0.6) });
@@ -166,9 +164,9 @@ export function scatter({ verts, faces }, count, mask, gap = 0) {
 }
 
 /** Pointed locks of fur. Each root has a place, the skin's direction, the way it grows and its bone weights. */
-export function tufts(roots, { length, width, root, tip, bend = 0.15, fine = false }) {
+export function tufts(roots, { length, width, root, tip, bend = 0.15, fine = false, rings }) {
   // Fine fur is so small that it can be simpler.
-  const RINGS = fine ? [[0, 1], [0.5, 0.75]] : [[0, 0.85], [0.35, 1], [0.7, 0.62]], SIDES = fine ? 3 : 4, last = (RINGS.length - 1) * SIDES;
+  const RINGS = rings ?? (fine ? [[0, 1], [0.5, 0.75]] : [[0, 0.85], [0.35, 1], [0.7, 0.62]]), SIDES = fine ? 3 : 4, last = (RINGS.length - 1) * SIDES;
   const verts = [], faces = [];
   for (const { p, n, way, w, sway, size = 1 } of roots) {
     /** What moves it, at a distance along it. Its tip can hang from bones of its own. */
@@ -201,14 +199,6 @@ export const solid = (m) => {
 };
 const ray = new THREE.Raycaster();
 export const reach = (body, from, way, limit = 0.4) => { ray.set(from, way.clone().normalize()); const hit = ray.intersectObject(body)[0]; return hit && hit.distance < limit ? hit.distance : null; };
-/** A ring around a middle point, pulled tight like a belt. `ahead` and `aside` span the plane it lies in. */
-export function ring(body, middle, ahead, aside, count = 72, rounds = 40, limit = 0.4) {
-  let r = Array.from({ length: count }, (_, i) => { const a = (i / count) * Math.PI * 2; return reach(body, middle, ahead.clone().multiplyScalar(Math.cos(a)).addScaledVector(aside, Math.sin(a)), limit); });
-  r = r.map((x, i) => x ?? r[(i + count - 1) % count] ?? 0.25);
-  const c = Math.cos((Math.PI * 2) / count);
-  for (let k = 0; k < rounds; k++) r = r.map((x, i) => { const a = r[(i + 1) % count], b = r[(i + count - 1) % count]; return Math.max(x, ((2 * a * b) / (a + b)) * c); });
-  return r.map((x, i) => { const a = (i / count) * Math.PI * 2, out = ahead.clone().multiplyScalar(Math.cos(a)).addScaledVector(aside, Math.sin(a)); return { p: middle.clone().addScaledVector(out, x), n: out }; });
-}
 /** Gives a mesh the bone weights of the nearest skin. */
 export function cling(m, { verts }) {
   for (const v of m.verts) {
@@ -218,32 +208,94 @@ export function cling(m, { verts }) {
   return m;
 }
 
-
 // ---- Metal and straps ----
-export const goldRing = (list, half, thick, closed = true) => paint(band(list, half, thick, closed), (p) => shade(COLOURS.GOLD, hex(0x6b4418), 0.7 * noise(p, 60)));
-/** Nearly white, because the game dyes it in each player's colour. */
-export const leatherStrap = (list, half) => paint(band(list, half, 0.006, true), (p) => shade(hex(0xffffff), hex(0x8a8a96), 0.5 * noise(p, 50)));
+// Their pictures are painted by src/render/tuskGear.ts. The one for gold has the boar's face for the buckle in its upper left
+// quarter and the plate round the ember in its upper right one, then the belt, and plain beaten gold at the bottom.
+const PLATE = { buckle: [0.25, 0.75], ember: [0.75, 0.75] }, BEATEN = [0.02, 0.2], BELT = [0.25, 0.5];
+/** Goes back and forth between 0 and 1, so that a picture never breaks off. */
+const sway = (x) => Math.abs((((x % 2) + 2) % 2) - 1);
+/** Beaten gold for a point some way along and around a piece, in metres. */
+const beaten = (long, round) => [0.02 + 0.96 * sway(long / 0.55), lerp(...BEATEN, sway(round / 0.11))];
 
-/** A round gold plate with a boar's face on it: his own head, pressed flat. It faces -z and is 15 cm across. */
-export function badge(head) {
-  const plate = blend(0.004,
-    (x, y, z) => Math.max(Math.hypot(x, y) - 0.074, Math.abs(z) - 0.007) - 0.002,
-    (x, y, z) => Math.hypot(Math.hypot(x, y) - 0.068, z + 0.006) - 0.006,
-    (x, y, z) => head(x / 0.42, y / 0.42 + 1.655, z / 0.34 - 0.18) * 0.34,
-    pair(bar([0.036, 0.034, -0.008], [0.056, 0.05, -0.006], 0.009, 0.003)),
-    pair(path([[0.034, -0.025, -0.03, 0.007], [0.048, -0.016, -0.03, 0.006], [0.05, 0.004, -0.026, 0.002]])));
-  const m = clay((x, y, z) => Math.max(plate(x, y, z), z - 0.008, Math.hypot(x, y) - 0.077), [-0.082, -0.082, -0.07], [0.082, 0.082, 0.014], 0.0044);
-  const hollow = hollows(m);
-  return paint(m, (p, v, i) => shade(COLOURS.GOLD, hex(0x4a2c10), clamp(0.1 + hollow[i] * 70, 0, 0.8) + 0.15 * noise(p, 90)));
+/** Gives a band from `band` a place on the picture for every point. */
+function lay(m, line, half, sides = 8) {
+  let long = 0;
+  line.forEach(({ p }, i) => {
+    if (i) long += p.distanceTo(line[i - 1].p);
+    for (let k = 0; k < sides; k++) m.verts[i * sides + k].uv = beaten(long, half * (1 - Math.cos((k / sides) * Math.PI * 2)));
+  });
+  return m;
+}
+export const goldRing = (list, half, thick, closed = true) => lay(band(list, half, thick, closed, 8, 0), list, half);
+
+/** A round-headed gold stud. */
+export function stud(p, n, radius) {
+  const g = new THREE.SphereGeometry(radius, 9, 3, 0, Math.PI * 2, 0, Math.PI / 2), turn = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), n.clone().normalize());
+  return fromGeometry(g, (v) => { v.uv = beaten(v.p.x + 0.2, v.p.z + 0.05); v.p.applyQuaternion(turn).add(p); v.n.applyQuaternion(turn); });
 }
 
-/** The gold ring that holds the ember, 12 cm across, facing -z. */
-export function emberSetting() {
-  const m = clay((x, y, z) => {
-    const r = Math.hypot(x, y), a = Math.atan2(y, x) / (Math.PI / 9);
-    const bead = Math.hypot(r - 0.0465, ((((a % 1) + 1.5) % 1) - 0.5) * 0.0162, z + 0.006) - 0.0042;
-    return blend(0.003, () => Math.max(r - 0.058, Math.abs(z) - 0.006, 0.034 - r) - 0.002, () => Math.hypot(r - 0.056, z + 0.006) - 0.005, () => Math.hypot(r - 0.036, z + 0.008) - 0.0045, () => bead)(x, y, z);
-  }, [-0.066, -0.066, -0.018], [0.066, 0.066, 0.012], 0.0036);
-  const hollow = hollows(m);
-  return paint(m, (p, v, i) => shade(COLOURS.GOLD, hex(0x4a2c10), clamp(0.1 + hollow[i] * 90, 0, 0.9)));
+/** A round plate facing -z, turned from a line of [radius, how far it stands out], with its picture laid on flat. */
+function plate(outline, [u, v], size, around = 36) {
+  const verts = [], faces = [];
+  outline.forEach(([r, z], k) => {
+    const [r0, z0] = outline[Math.max(0, k - 1)], [r1, z1] = outline[Math.min(outline.length - 1, k + 1)], slope = V(z1 - z0, 0, -(r1 - r0)).normalize();
+    for (let i = 0; i < around; i++) {
+      const a = (i / around) * Math.PI * 2, x = Math.sin(a), y = Math.cos(a), at = Math.min(1, r / size) * 0.246;
+      verts.push({ p: V(x * r, y * r, -z), n: V(-x * slope.x, -y * slope.x, slope.z).normalize(), w: new Map(), uv: [u - x * at, v + y * at] });
+      if (k + 1 < outline.length) { const j = (i + 1) % around; faces.push([k * around + i, k * around + j, (k + 1) * around + j, (k + 1) * around + i]); }
+    }
+  });
+  // The innermost ring of a plate without a hole is a single point.
+  return { verts, faces: (outline[0][0] < 1e-4 ? faces.map((f, i) => (i < around ? [f[0], f[2], f[3]] : f)) : faces).map((f) => [...f].reverse()) };
 }
+/** The buckle, 17 cm across: a boar's face in relief inside a raised rim. */
+export const badge = () => plate([[0.00001, 0.024], [0.03, 0.022], [0.055, 0.015], [0.07, 0.009], [0.0735, 0.013], [0.08, 0.0135], [0.084, 0.009], [0.0845, -0.006]], PLATE.buckle, 0.084);
+/** The plate that holds the ember, 12.5 cm across. */
+export const emberSetting = () => plate([[0.0275, -0.002], [0.029, 0.011], [0.033, 0.0135], [0.037, 0.0105], [0.05, 0.0085], [0.0545, 0.0115], [0.0595, 0.0115], [0.0625, 0.0075], [0.063, -0.005]], PLATE.ember, 0.0625);
+
+/** A line round a body that lies on it like a strap: at every step a row of points across it, `half` to each side. */
+export function wrapped(body, middle, ahead, aside, { half, count, rows = 5, rounds = 30, limit = 0.5, raise = 0.004 }) {
+  const across = V().crossVectors(aside, ahead).normalize(), dirs = Array.from({ length: count }, (_, i) => { const a = (i / count) * Math.PI * 2; return ahead.clone().multiplyScalar(Math.cos(a)).addScaledVector(aside, Math.sin(a)).normalize(); });
+  const c = Math.cos((Math.PI * 2) / count);
+  let far = Array.from({ length: rows }, (_, k) => {
+    const s = (k / (rows - 1)) * 2 - 1;
+    let r = dirs.map((d, i) => reach(body, middle.clone().addScaledVector(across, s * (typeof half === 'function' ? half(i / count) : half)), d, limit));
+    r = r.map((x, i) => x ?? r[(i + count - 1) % count] ?? 0.25);
+    // Pulled tight, it bridges the hollows.
+    for (let t = 0; t < rounds; t++) r = r.map((x, i) => { const a = r[(i + 1) % count], b = r[(i + count - 1) % count]; return Math.max(x, ((2 * a * b) / (a + b)) * c); });
+    return r;
+  });
+  // Leather is stiff across: no edge dips far below the middle.
+  far = far.map((r, k) => r.map((x, i) => Math.max(x, (far[Math.max(0, k - 1)][i] + far[Math.min(rows - 1, k + 1)][i]) / 2)));
+  return dirs.map((d, i) => far.map((r, k) => ({ p: middle.clone().addScaledVector(across, ((k / (rows - 1)) * 2 - 1) * (typeof half === 'function' ? half(i / count) : half)).addScaledVector(d, r[i] + raise), n: d })));
+}
+
+/** Closes rows of points into a strap with a face and two cut edges. `at` gives each point its place on the picture. */
+export function strapOf(rows, thick, at, closed = true) {
+  const verts = [], faces = [], n = rows.length, wide = rows[0].length + 2;
+  let long = 0;
+  const all = closed ? [...rows, rows[0]] : rows;
+  all.forEach((row, i) => {
+    const middle = row[row.length >> 1];
+    if (i) long += middle.p.distanceTo(all[i - 1][row.length >> 1].p);
+    const low = (v) => ({ p: v.p.clone().addScaledVector(v.n, -thick), n: v.n });
+    [low(row[0]), ...row, low(row.at(-1))].forEach(({ p }, k) => {
+      const s = clamp((k - 1) / (row.length - 1), 0, 1);
+      verts.push({ p: p.clone(), w: new Map(), uv: at(long, s, i) });
+    });
+    if (i + 1 < all.length) for (let k = 0; k + 1 < wide; k++) faces.push([i * wide + k, i * wide + k + 1, (i + 1) * wide + k + 1, (i + 1) * wide + k]);
+  });
+  const m = { verts, faces }, face = (f) => verts[f[1]].p.clone().sub(verts[f[0]].p).cross(verts[f[2]].p.clone().sub(verts[f[0]].p));
+  if (face(faces[wide >> 1]).dot(rows[0][1].n) < 0) m.faces = faces.map((f) => [...f].reverse());
+  for (const v of verts) v.n = V();
+  for (const f of m.faces) for (const i of f) verts[i].n.add(face(f));
+  if (closed) for (let k = 0; k < wide; k++) { const a = verts[k].n, b = verts[n * wide + k].n; a.add(b); b.copy(a); }
+  for (const v of verts) v.n.normalize();
+  return m;
+}
+/** Where a strap of a certain length lies on the picture of dyed leather: up and down its right side, every 40 cm or so. */
+export const strapAt = (total) => (long, s) => [0.8 + 0.18 * s, sway((long / total) * 2 * Math.round(total / 0.8))];
+/** Where the straps over his insteps lie on the picture of leather wraps. */
+export const footAt = (long, s) => [sway(long / 0.5), lerp(0.062, 0.122, s)];
+/** Where a belt lies on the picture of gold, from its middle in front (0) round either way to the back (1). */
+export const beltAt = (round, s) => [0.004 + 0.992 * round, lerp(BELT[0] + 0.004, BELT[1] - 0.004, s)];
