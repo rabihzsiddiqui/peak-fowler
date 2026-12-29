@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Body } from './body';
 import { bend, type LookId } from './expression';
 import { LOWER, UNIT, UPPER } from './face';
-import { line, parting } from './lips';
+import { line, parting, WIDE } from './lips';
 import { type Along, type Inside, isLow, type Lips, openMouth, part, type Scale } from './mouth';
 
 /*
@@ -59,13 +59,13 @@ const upperLid = line(UPPER.map(([x, y]) => [x, -y])), lowerLid = line(LOWER.map
 /** Her lips part along the line painted between them. */
 const LIPS: Lips = {
   line: parting,
-  half: 15.6, cut: 17.4, front: 100, thick: [4.3, 8.8], reach: [13, 16, 22], corner: 0.4, soft: 1.6,
+  half: 15.6 * WIDE, cut: 17.4 * WIDE, front: 100, thick: [4.3, 8.8], reach: [13, 16, 22], corner: 0.4, soft: 1.6,
 };
 const MOUTH: Inside = {
   deep: 36, roof: 8, floor: 8,
   rows: [
-    { low: false, count: 0, half: 17.2, arch: 3, front: 127, root: -54, edge: -62.6, curve: -0.6, thick: 2.4, point: 0, uneven: 0 },
-    { low: true, count: 0, half: 12.5, arch: 4, front: 125.5, root: -69, edge: -60, curve: 0.6, thick: 2.2, point: 0, uneven: 0 },
+    { low: false, count: 0, half: 17.2 * WIDE, arch: 3, front: 127, root: -54, edge: -62.6, curve: -0.6, thick: 2.4, point: 0, uneven: 0 },
+    { low: true, count: 0, half: 12.5 * WIDE, arch: 4, front: 125.5, root: -69, edge: -60, curve: 0.6, thick: 2.2, point: 0, uneven: 0 },
   ],
   tongue: { at: [0, -64, 106], size: [10.5, 6.5, 15] },
   colors: { lip: 0xb04552, flesh: 0x7c2632, throat: 0x24080e, tooth: 0xffffff, tongue: 0xc45360 },
@@ -119,7 +119,7 @@ function shift(look: Look, x: number, y: number, stiff: boolean, out: THREE.Vect
   const cheek = of(look.cheek) * bump(a - 36, 17) * bump(y + 27, 13);
 
   // The corners of the mouth carry the skin around them along, further up the cheek than down to the chin.
-  const u = a / 17, near = bump(y + 60, y > -60 ? 17 : 12);
+  const u = a / (17 * WIDE), near = bump(y + 60, y > -60 ? 17 : 12);
   const across = Math.sign(x) * of(look.out) * u * Math.exp((1 - u * u) / 2) * near;
   const curl = (of(look.up) * u * u * Math.exp(1 - u * u) + look.middle * bump(x, 9)) * near;
   const thin = -look.press * (y + 60.3) * bump(y + 60.3, 8) * bump(x, 24);

@@ -119,23 +119,26 @@ function ridge(x, y, z) {
 }
 const wing = egg([4.9, -39.3, 134.2], [3.7, 5.4, 6.6], [-0.35, -0.25, 0]), nose = blend(5, ridge, wing);
 
+/** Her mouth is this much wider than on her sheet, as Rabih likes it. The same number is in src/render/lips.ts. */
+const WIDE = 1.14;
+const across = (points) => along(points.map(([x, y]) => [x * WIDE, y]));
 /** The lines of the mouth, from the middle to the corner: between the lips, and the outer edges of the upper lip, which has a bow, and of the lower one. */
-const parting = along([[0, -60.8], [1.5, -60.65], [3, -60.25], [4.5, -59.95], [6.5, -59.75], [9, -59.7], [12, -59.7], [14.5, -59.65], [16.5, -59.4], [18.2, -59]]);
-const over = along([[0, -56.5], [1.5, -56.25], [3, -55.85], [4.5, -55.85], [6, -56.1], [8, -56.7], [10, -57.3], [12, -57.9], [14.5, -58.4], [18.2, -58.1]]);
-const under = along([[0, -69.4], [3, -69.2], [4.5, -68.8], [6, -68.1], [8, -66.9], [10, -65.2], [12, -63.3], [14, -61.7], [16, -60.6], [18.2, -59.6]]);
+const parting = across([[0, -60.8], [1.5, -60.65], [3, -60.25], [4.5, -59.95], [6.5, -59.75], [9, -59.7], [12, -59.7], [14.5, -59.65], [16.5, -59.4], [18.2, -59]]);
+const over = across([[0, -56.5], [1.5, -56.25], [3, -55.85], [4.5, -55.85], [6, -56.1], [8, -56.7], [10, -57.3], [12, -57.9], [14.5, -58.4], [18.2, -58.1]]);
+const under = across([[0, -69.4], [3, -69.2], [4.5, -68.8], [6, -68.1], [8, -66.9], [10, -65.2], [12, -63.3], [14, -61.7], [16, -60.6], [18.2, -59.6]]);
 /** How far forward the line between the lips is. It follows the arch of her teeth. */
 const arch = along([[0, 133.6], [5, 133], [8, 132], [11, 130.6], [14, 129.3], [16.5, 128], [18.2, 127], [23, 124]]);
 /** The lips from the side: how far they stand out in front of that line, from the edge of the upper lip (1) over the line (0) to the edge of the lower one (-1). They flatten towards the corners. */
 const lips = through([[1, 4.3], [0.8, 4.35], [0.55, 3.9], [0.3, 2.8], [0.12, 1.5], [0, 0], [-0.08, -0.5], [-0.2, -0.25], [-0.4, 0.15], [-0.6, 0.25], [-0.8, -0.2], [-1, -1.7]]);
-const full = along([[0, 1], [4, 1], [8, 0.78], [11, 0.42], [14, 0.14], [17, 0.03], [19, 0]]);
+const full = across([[0, 1], [4, 1], [8, 0.78], [11, 0.42], [14, 0.14], [17, 0.03], [19, 0]]);
 /** The mouth, laid over the face around it. */
 function mouth(x, y, face) {
-  const line = parting(x), up = Math.max(0.9, over(x) - line), down = Math.max(0.9, line - under(x)), at = y > line ? (y - line) / up : (y - line) / down;
+  const out = x / WIDE, line = parting(x), up = Math.max(0.9, over(x) - line), down = Math.max(0.9, line - under(x)), at = y > line ? (y - line) / up : (y - line) / down;
   const beyond = Math.max(0, y > line ? y - line - up : line - down - y);
   // Towards the corners all of it slopes back as the cheeks do there, or a ledge would catch the light. Under the lower lip the skin dips.
-  const slope = (y > line ? 0.34 : 0.5) * smoothstep(x, 8, 17), dip = y < line ? 0.9 * full(x) ** 1.5 + 0.42 * smoothstep(x, 4, 12) - slope : 0;
+  const slope = (y > line ? 0.34 : 0.5) * smoothstep(out, 8, 17), dip = y < line ? 0.9 * full(x) ** 1.5 + 0.42 * smoothstep(out, 4, 12) - slope : 0;
   const z = arch(x) + full(x) * lips(clamp(at, -1, 1)) + slope * clamp(y - line, -14, 10) - dip * Math.min(beyond, 8);
-  const share = (1 - smoothstep(x, 13, 22)) * (1 - smoothstep(beyond, 0, 8));
+  const share = (1 - smoothstep(out, 13, 22)) * (1 - smoothstep(beyond, 0, 8));
   return lerp(face, z, share);
 }
 
