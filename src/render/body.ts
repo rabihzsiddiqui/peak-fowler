@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BootPlaces } from './boots';
 
 // A character's body: meshes that share one skeleton, made by the tools/bake-*.mjs scripts. At rest a hunter
 // faces -z with their feet on the ground and their arms half lowered.
@@ -32,6 +33,7 @@ interface Measures {
   picture: { low: number; high: number; bodice: number; sleeve: { from: number; to: number; margin: number } };
   /** The collar's top edge on her right, from her back round to the base of her throat, as angles and heights. */
   collar: [number, number][];
+  boots: BootPlaces;
 }
 
 /** The bones that hold a point, and how much each one does. */
@@ -104,7 +106,7 @@ const LIGHT = Array.from({ length: 256 }, (_, i) => new THREE.Color().setRGB(i /
 /** How far away points of a surface still count when it is smoothed, in metres. */
 const BLEND = 0.0075;
 /** A picture is divided into this many cells each way, to find what lies at a point of it. */
-const CELLS = 48;
+const CELLS = 48, EDGE = 1e-4;
 
 /** The four bones that hold a point most. */
 function strongest(holds: Map<number, number>): Holds {
@@ -255,7 +257,9 @@ export class Body {
       const [a, b, c] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)] as const;
       if (side && position!.getX(a) * side < 0) continue;
       const us = [uv!.getX(a), uv!.getX(b), uv!.getX(c)], vs = [uv!.getY(a), uv!.getY(b), uv!.getY(c)];
-      for (let x = cell(Math.min(...us)); x <= cell(Math.max(...us)); x++) for (let y = cell(Math.min(...vs)); y <= cell(Math.max(...vs)); y++) {
+      // A little more than they cover, so that places right on their edge find them too.
+      const [left, right, low, high] = [Math.min(...us) - EDGE, Math.max(...us) + EDGE, Math.min(...vs) - EDGE, Math.max(...vs) + EDGE].map(cell) as [number, number, number, number];
+      for (let x = left; x <= right; x++) for (let y = low; y <= high; y++) {
         const list = cells.get(x * CELLS + y);
         if (list) list.push(t);
         else cells.set(x * CELLS + y, [t]);

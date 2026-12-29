@@ -99,7 +99,7 @@ const { lerp } = THREE.MathUtils;
 const STILL = new THREE.Quaternion();
 const AT = new THREE.Vector3(), HIPS = new THREE.Matrix4(), HELD = new THREE.Matrix4();
 /** How thick her thigh is under her skirt, at the hip and at the knee: when she stands, and when it is raised. */
-const THIGH = { hip: [0.066, 0.086], knee: [0.056, 0.064] } as const;
+const THIGH = { hip: [0.066, 0.086], knee: [0.061, 0.069] } as const;
 /** The bones that her clothes hang from and lie on, each after the one it hangs from. */
 const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].flatMap((s) => ['clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf', 'foot'].map((name) => `${name}_${s}`))];
 const GILDED = new THREE.Color(OVERCHARGED);
@@ -155,7 +155,7 @@ export class Hero implements Figure {
     // Her thigh is fuller in front of the bone than behind it, and slim at the hip, so that the skirt lies flat there.
     const fuller = (name: string, end: 'start' | 'end', by: number) => rest(name)[end].clone().setZ(rest(name)[end].z - by);
     return [
-      limb('thigh', [THIGH.hip[0], THIGH.knee[0]], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.058, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
+      limb('thigh', [THIGH.hip[0], THIGH.knee[0]], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.062, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
       limb('upperarm', [0.04, 0.032]), limb('lowerarm', [0.032, 0.024], rest('lowerarm').start, reach),
     ];
   });

@@ -146,21 +146,36 @@ export interface Ribbon {
   aside?: number;
   /** Rounded like piping, in place of a sharp ridge. */
   round?: boolean;
+  /** It lies on something that is never seen from inside, so it needs no underside. */
+  lying?: boolean;
 }
+/** A ribbon's sides, each a row of points in pairs. They don't share points, so that every edge between them stays crisp. */
+export type Strips<T> = { left: T[]; right: T[] }[];
 
-/** How a ribbon is shaped across: so far from its middle, and so high. It is closed underneath, for cloth seen from inside. */
+/** How a ribbon is shaped across: so far from its middle, and so high. Its last side is the underside, for cloth seen from inside. */
 const RIDGE: readonly Point[] = [[-1, -0.35], [-1, 0.45], [0, 1], [1, 0.45], [1, -0.35], [-1, -0.35]];
 const ROLL: readonly Point[] = [[-1, -0.35], [-0.8, 0.65], [0, 1], [0.8, 0.65], [1, -0.35], [-1, -0.35]];
 /** A turn sharper than this is a corner with a crease across it. */
 const CORNER = 0.6;
 
-/**
- * Lays a raised ribbon along a line. It comes back as strips, each a row of points in pairs. Strips don't share points, so
- * that every edge between them stays crisp.
- */
-export function ribbon(line: readonly Point[], look: Ribbon, span: Span = () => 1): { left: Raised[]; right: Raised[] }[] {
-  const { width, height, closed = false, shape, aside = 0, round = false } = look, n = line.length;
-  const profile = round ? ROLL : RIDGE;
+/** Goes along a ribbon's joints with its outline. `place` says where a point of the outline is at a joint. */
+function strips<J extends { corner: boolean }, T>(joints: J[], { closed, round, lying }: Ribbon, place: (joint: J, point: Point) => T): Strips<T> {
+  const outline = round ? ROLL : RIDGE, n = joints.length, out: Strips<T> = [];
+  for (let f = 0; f < outline.length - (lying ? 2 : 1); f++) {
+    let strip: Strips<T>[number] | undefined;
+    for (let i = 0; i <= (closed ? n : n - 1); i++) {
+      const joint = joints[i % n]!, left = place(joint, outline[f]!), right = place(joint, outline[f + 1]!);
+      if (strip) strip.left.push(left), strip.right.push(right);
+      if (!strip || joint.corner) out.push((strip = { left: [left], right: [right] }));
+    }
+  }
+  return out.filter(({ left }) => left.length > 1);
+}
+const isCorner = (straight: number) => straight < Math.cos(CORNER);
+
+/** Lays a raised ribbon along a line on a pattern. */
+export function ribbon(line: readonly Point[], look: Ribbon, span: Span = () => 1): Strips<Raised> {
+  const { width, height, closed = false, shape, aside = 0 } = look, n = line.length;
   /** The way along from a point to the next, in metres. */
   const heading = (i: number): Point => {
     const a = line[(i + n) % n]!, b = line[(i + 1 + n) % n]!, x = (b[0] - a[0]) * span(...a), y = b[1] - a[1], long = Math.hypot(x, y) || 1;
@@ -171,22 +186,31 @@ export function ribbon(line: readonly Point[], look: Ribbon, span: Span = () => 
     // Where it turns, both sides meet on the line that halves the corner.
     const mx = -(before[1] + after[1]), my = before[0] + after[0], size = Math.max(0.35, (mx * mx + my * my) / 2);
     const wide = (width / 2) * (shape ? widthAt(shape, i / (n - (closed ? 0 : 1))) : 1);
-    return { at, across: [mx / size, my / size] as Point, wide, corner: before[0] * after[0] + before[1] * after[1] < Math.cos(CORNER) };
+    return { at, across: [mx / size, my / size] as Point, wide, corner: isCorner(before[0] * after[0] + before[1] * after[1]) };
   });
-  const place = ({ at, across, wide }: (typeof joints)[number], [side, up]: Point): Raised => {
+  return strips(joints, look, ({ at, across, wide }, [side, up]): Raised => {
     const off = (side + aside * 2) * wide;
     return [at[0] + (across[0] * off) / span(...at), at[1] + across[1] * off, up * height * Math.min(1, (wide * 2) / width + 0.15)];
-  };
-  const strips: { left: Raised[]; right: Raised[] }[] = [];
-  for (let f = 0; f < profile.length - 1; f++) {
-    let strip: (typeof strips)[number] | undefined;
-    for (let i = 0; i <= (closed ? n : n - 1); i++) {
-      const joint = joints[i % n]!, left = place(joint, profile[f]!), right = place(joint, profile[f + 1]!);
-      if (strip) strip.left.push(left), strip.right.push(right);
-      if (!strip || joint.corner) strips.push((strip = { left: [left], right: [right] }));
-    }
-  }
-  return strips.filter(({ left }) => left.length > 1);
+  });
+}
+
+/** A place on something in space, and the way out from it there. */
+export interface Spot {
+  at: THREE.Vector3;
+  out: THREE.Vector3;
+}
+/** Lays a raised ribbon through places in space, for what no flat pattern fits. */
+export function band<S extends Spot>(line: readonly S[], look: Ribbon): Strips<S> {
+  const { width, height, closed = false, shape, aside = 0 } = look, n = line.length;
+  const heading = (i: number) => line[(i + 1 + n) % n]!.at.clone().sub(line[(i + n) % n]!.at).normalize();
+  const joints = line.map((spot, i) => {
+    const before = closed || i > 0 ? heading(i - 1) : heading(i), after = closed || i < n - 1 ? heading(i) : before, both = before.clone().add(after);
+    const wide = (width / 2) * (shape ? widthAt(shape, i / (n - (closed ? 0 : 1))) : 1);
+    return { spot, across: new THREE.Vector3().crossVectors(spot.out, both).divideScalar(Math.max(0.35, both.lengthSq() / 2)), wide, corner: isCorner(before.dot(after)) };
+  });
+  return strips(joints, look, ({ spot, across, wide }, [side, up]) => ({
+    ...spot, at: spot.at.clone().addScaledVector(across, (side + aside * 2) * wide).addScaledVector(spot.out, up * height * Math.min(1, (wide * 2) / width + 0.15)),
+  }));
 }
 
 function widthAt(shape: readonly number[], t: number): number {
@@ -194,8 +218,8 @@ function widthAt(shape: readonly number[], t: number): number {
   return lerp(shape[i]!, shape[i + 1]!, at - i);
 }
 
-/** Makes ribbons into one mesh's shape. `place` puts a point of the pattern where it goes. */
-export function trims(ribbons: ReturnType<typeof ribbon>, place: (at: Raised, out: THREE.Vector3) => void): THREE.BufferGeometry {
+/** Makes ribbons into one mesh's shape. `place` puts a point of them where it goes. */
+export function trims<T = Raised>(ribbons: Strips<T>, place: (at: T, out: THREE.Vector3) => void): THREE.BufferGeometry {
   const positions: number[] = [], index: number[] = [], point = new THREE.Vector3();
   for (const { left, right } of ribbons) {
     left.forEach((_, i) => {

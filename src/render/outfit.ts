@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import type { Body } from './body';
+import { bootLeather, gildBoots } from './boots';
 import { makeCape } from './cape';
 import type { Sheet } from './fabric';
-import { ARM, type Cloth, deep, garbCloth, onBodice, onSleeve, REACH, trimmings, type Trimming } from './garb';
+import { ARM, type Cloth, garbCloth, onBodice, onSleeve, REACH, trimmings, type Trimming } from './garb';
 import { cutStone, FRAME, gemstone, worn } from './gem';
 import { Gilding } from './gilding';
 import { jewels } from './jewels';
 import { divide, type Point, ribbon } from './needlework';
-import { glowSprite, HERO, shaded, surface, type Dyes } from './palette';
+import { glowSprite, HERO, shaded, type Dyes } from './palette';
 import { makeSkirt } from './skirt';
 
 // Her clothes, fitted around the body: her gem, all of her gold, and what the rest is made of. The bodice's and the sleeves'
-// picture is in garb.ts, the skirt in skirt.ts and the cape in cape.ts. Heights are in metres from the ground, and angles run from
+// picture is in garb.ts, that of her boots in boots.ts, the skirt in skirt.ts and the cape in cape.ts. Heights are in metres from the ground, and angles run from
 // the front (0) towards her right. The skirt's panels are all sewn onto one sheet and the cape's tails onto another, so no piece can
 // pass through the next (see fabric.ts).
 
@@ -59,7 +60,7 @@ function makeFinery(body: Body): Finery {
       gold.lay(ribbon(look.closed ? line.slice(0, -1) : line, look, () => width), ([x, y, lift], out) => cloth(...(sleeve ? onSleeve(body, x, -y / REACH) : onBodice(body, x, y)), lift, out));
     }
   }
-  gold.take('gilt');
+  gildBoots(body, gold);
   jewels(body, gold, gems);
   return { gold: gold.geometry(), gems: gems.geometry(true), heart };
 }
@@ -77,8 +78,7 @@ export const sleeveCloth = (body: Body, dyes: Dyes): Cloth => ({ material: garbC
 export function dress(body: Body, dyes: Dyes): Outfit {
   finery ??= makeFinery(body);
   shaded(body.wear(body.geometry('bodice'), garbCloth(body, dyes, frameOn(body), { lies: 'under' })));
-  // Shoes: pointed toes and heel cups with straps across, on slim heels.
-  shaded(body.wear(body.geometry('shoes'), surface(deep(dyes), { roughness: 0.38, rim: 0.08, doubleSided: true, grain: { strength: 0.12, scale: [560, 560, 560] } })));
+  shaded(body.wear(body.geometry('boots'), bootLeather(body, dyes)));
   // Gold is too thin to cast a shadow that shows.
   body.wear(finery.gold, worn(0.3, 0.05)).receiveShadow = true;
   body.wear(finery.gems, cutStone()).receiveShadow = true;
