@@ -59,8 +59,8 @@ void main() {
     vec3 along = mat3(viewMatrix) * (next - spot);
     vec3 across = cross(normalize(seen.xyz), normalize(along));
     seen.xyz += normalize(across + vec3(1e-5, 0.0, 0.0)) * position.x * wide * 2.1;
-    // Seen from right behind, a flat tail would look like wings. The flames around the ball take over there.
-    fade = smoothstep(0.03, 0.2, length(across));
+    // Seen from behind or ahead, a flat tail would look like wings. The flames around the ball take over there.
+    fade = smoothstep(0.18, 0.5, length(across)) * smoothstep(0.4, 1.8, -seen.z);
     nearer = wide;
   } else if (kind < 2.5) {
     // An ember falls out of the fire somewhere along the way, and floats there until it has gone out.
@@ -94,11 +94,12 @@ ${HOT}
 ${TONGUES}
 /** Flames all around the ball. 'turn' goes from 0 to 1 around it, and 'bent' is how far the air has pushed them to one side. */
 float crown(float far, float turn, float bent, float count, float tall, float t) {
-  float s = max(0.0, far - 0.31) / tall, x = turn * count, one = mod(floor(x + bent * s), count);
+  float up = max(0.0, far - 0.3) / tall, x = turn * count + bent * up, one = mod(floor(x), count);
   // Each has its own height, and beats at its own pace.
   float own = fract(one * 0.618 + count * 0.21), beats = fract(t * (0.5 + 0.35 * own) + own * 7.0);
-  s /= (0.45 + 0.55 * own) * (0.55 + 0.45 * sin(beats * 3.1416));
-  return s > 1.0 ? -1.0 : 1.0 - abs(fract(x + bent * s) - 0.5) * 2.0 / max(0.01, 1.0 - s * sqrt(s)) - s * 0.15;
+  float s = up / ((0.5 + 0.5 * own) * (0.55 + 0.45 * sin(beats * 3.1416)));
+  // They end in a point, but not in a hair.
+  return s > 1.0 ? -1.0 : 1.0 - abs(fract(x) - 0.5) * 2.0 / max(0.01, 1.0 - s * sqrt(s)) - s * s * s * 1.15;
 }
 void main() {
   vec3 color;
@@ -118,26 +119,29 @@ void main() {
   if (kind < 1.5) {
     float back2, front;
     tongues(at, beat, vec3(0.95), 0.35, 2.2, back2, front);
+    // Where it should fade the tongues shrink, as see-through ones would look like cloth.
+    back2 -= 1.0 - fade;
+    front -= 1.0 - fade;
     float behind = smoothstep(0.0, 0.09, back2), before = smoothstep(0.0, 0.1, front);
     color = mix(hot(back2 * 0.75 + 0.14 + heat * 0.08 - at.y * at.y * 0.28), hot(front * 0.62 + 0.5 + heat * 0.16 - at.y * 0.7), before);
-    cover = max(behind, before) * (0.96 - 0.35 * at.y);
+    cover = max(behind, before) * (0.96 - 0.16 * at.y) / max(fade, 0.01);
   } else {
     vec2 p = at;
     float r = length(p);
     // What is further out has been blown further back. Seen along its way, the flames reach further around it.
-    vec2 q = p - (back * 0.65 + vec2(0.0, 0.14)) * max(0.0, r - 0.15);
+    vec2 q = p - (back * 0.65 + vec2(0.0, 0.24)) * max(0.0, r - 0.15);
     float far = length(q), turn = atan(q.y, q.x) * 0.15915494 + 0.5, along = 1.0 - 0.45 * length(back);
-    vec3 rough = texture2D(stir, q * 0.4 - back * beat * 0.3 + vec2(0.0, beat * 0.05)).rgb;
-    float around = turn + (rough.r - 0.5) * 0.2, bent = (rough.g - 0.5) * 3.0;
-    float red = join(crown(far, around, bent, 8.0, 0.68 * along, beat), 1.0 - far * 2.4) - rough.b * 0.25;
-    float gold = join(crown(far, around + 0.05, bent, 7.0, 0.4 * along, beat * 1.2 + 3.0), 1.0 - far * 2.2) - rough.g * 0.15;
-    // The ball: its skin is a sphere that flows back over itself.
+    vec3 rough = texture2D(stir, q * 0.24 - back * beat * 0.2 + vec2(0.0, beat * 0.05)).rgb;
+    float around = turn + (rough.r - 0.5) * 0.36, bent = (rough.g - 0.5) * 2.6;
+    float red = join(crown(far, around, bent, 7.0, 0.7 * along, beat), 1.0 - far * 2.3) - rough.b * 0.18;
+    float gold = join(crown(far, around + 0.05, bent, 6.0, 0.42 * along, beat * 1.2 + 3.0), 1.0 - far * 2.1) - rough.b * 0.12;
+    // The ball: its skin is a sphere that flows back over itself, white hot in the middle.
     float ball = r * 3.05, deep = sqrt(max(0.0, 1.0 - ball * ball));
-    vec3 melt = texture2D(stir, p * 1.4 / (1.0 + deep) - back * beat * 0.24 + vec2(0.3, beat * 0.03)).rgb;
-    float seams = smoothstep(0.35, 0.8, melt.b * 0.8 + melt.r * 0.3), inside = smoothstep(1.0, 0.8, ball);
+    vec3 melt = texture2D(stir, p * 1.1 / (1.0 + deep) - back * beat * 0.24 + vec2(0.3, beat * 0.05)).rgb;
+    float dim = smoothstep(0.3, 0.75, melt.r * 0.65 + melt.g * 0.35) * smoothstep(0.1, 0.8, ball), inside = smoothstep(1.0, 0.8, ball);
     float behind = smoothstep(0.0, 0.09, red), before = smoothstep(0.0, 0.1, gold);
-    color = mix(hot(red * 0.6 + 0.16 + heat * 0.08), hot(gold * 0.5 + 0.5 + heat * 0.12), before);
-    color = mix(color, hot(1.08 - seams * 0.46 - ball * ball * 0.25 + heat * 0.15), inside);
+    color = mix(hot(red * 0.6 + 0.16 + heat * 0.08), hot(gold * 0.36 + 0.52 + heat * 0.1), before);
+    color = mix(color, hot(1.1 - dim * 0.32 - ball * ball * 0.28 + heat * 0.15), inside);
     cover = max(max(behind, before), inside) * 0.97 * smoothstep(1.0, 0.85, r);
   }
   gl_FragColor = vec4(color, 1.0);
