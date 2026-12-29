@@ -17,7 +17,7 @@ export const random = () => {
 // ---- Paint. Colours are [r, g, b] from 0 to 1, as seen on a screen ----
 export const hex = (n) => [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 export const COLOURS = {
-  SKIN: hex(0x8a614a), DEEP: hex(0x4c3022), LIGHT: hex(0xab7d62), PINK: hex(0x8a5a50), MANE: hex(0x2e2320), HORN: hex(0x4a4136), IVORY: hex(0xdcc7a0),
+  SKIN: hex(0x8a614a), DEEP: hex(0x4c3022), LIGHT: hex(0xab7d62), PINK: hex(0x8a5a50), NIPPLE: hex(0x56331f), MANE: hex(0x2e2320), HORN: hex(0x4a4136), IVORY: hex(0xdcc7a0),
   SLATE: hex(0x768e9b),
 };
 export const mix = (a, b, t) => a.map((x, i) => lerp(x, b[i], clamp(t, 0, 1)));
@@ -254,16 +254,17 @@ export const badge = () => plate([[0.00001, 0.024], [0.03, 0.022], [0.055, 0.015
 export const emberSetting = () => plate([[0.0275, -0.002], [0.029, 0.011], [0.033, 0.0135], [0.037, 0.0105], [0.05, 0.0085], [0.0545, 0.0115], [0.0595, 0.0115], [0.0625, 0.0075], [0.063, -0.005]], PLATE.ember, 0.0625);
 
 /** A line round a body that lies on it like a strap: at every step a row of points across it, `half` to each side. */
-export function wrapped(body, middle, ahead, aside, { half, count, rows = 5, rounds = 30, limit = 0.5, raise = 0.004 }) {
+export function wrapped(body, middle, ahead, aside, { half, count, rows = 5, rounds = 30, limit = 0.5, raise = 0.004, sag = 0 }) {
   const across = V().crossVectors(aside, ahead).normalize(), dirs = Array.from({ length: count }, (_, i) => { const a = (i / count) * Math.PI * 2; return ahead.clone().multiplyScalar(Math.cos(a)).addScaledVector(aside, Math.sin(a)).normalize(); });
   const c = Math.cos((Math.PI * 2) / count);
   let far = Array.from({ length: rows }, (_, k) => {
     const s = (k / (rows - 1)) * 2 - 1;
     let r = dirs.map((d, i) => reach(body, middle.clone().addScaledVector(across, s * (typeof half === 'function' ? half(i / count) : half)), d, limit));
     r = r.map((x, i) => x ?? r[(i + count - 1) % count] ?? 0.25);
-    // Pulled tight, it bridges the hollows.
+    // Pulled tight, it bridges the hollows. Soft leather sags into them a little.
+    const hollow = r;
     for (let t = 0; t < rounds; t++) r = r.map((x, i) => { const a = r[(i + 1) % count], b = r[(i + count - 1) % count]; return Math.max(x, ((2 * a * b) / (a + b)) * c); });
-    return r;
+    return r.map((x, i) => lerp(x, hollow[i], sag));
   });
   // Leather is stiff across: no edge dips far below the middle.
   far = far.map((r, k) => r.map((x, i) => Math.max(x, (far[Math.max(0, k - 1)][i] + far[Math.min(rows - 1, k + 1)][i]) / 2)));

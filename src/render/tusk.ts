@@ -146,7 +146,7 @@ const shade = { h: 0, s: 0, l: 0 };
 /**
  * Puts on every part of a model made by tools/bake-tusk.mjs, and returns them by name. `coat` is the grain of the hide.
  */
-export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = { strength: 0.26, scale: [150, 150, 150] }): Map<string, THREE.Mesh> {
+export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = { strength: 0.18, scale: [210, 210, 210] }): Map<string, THREE.Mesh> {
   const worn = new Map<string, THREE.Mesh>();
   const looks = {
     flesh: surface(0xffffff, { coloured: true, roughness: 0.62, rim: 0.32, grain: coat }),
@@ -326,8 +326,14 @@ export class Tusk implements Figure {
       // raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
-      const stone = this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!;
-      stone.quaternion.copy(turn(ahead * 0.28, side * shoulder[0] * 0.7, side * (lifted * 0.5 + shoulder[1] * 0.7)));
+      const s = side > 0 ? 'r' : 'l', stone = this.body.bones.get(`mantle_${s}`)!, tipped = ahead * 0.18;
+      // It goes round the shoulder's own joint, a little less far than the shoulder does.
+      const ride = turn(0, side * shoulder[0] * 0.85 * (1 - taken), side * shoulder[1] * 0.85 * (1 - taken)), joint = this.body.rest.get(`clavicle_${s}`)!.start;
+      stone.quaternion.copy(ride).multiply(turn(tipped, 0, side * lifted * 0.5));
+      stone.position.subVectors(this.body.rest.get(stone.name)!.start, joint).applyQuaternion(ride).add(joint).sub(this.body.rest.get('spine_03')!.start);
+      // It tips over its lower end behind him, which would sink into his back otherwise.
+      stone.position.y += tipped * 0.19;
+      stone.position.z += tipped * 0.15;
       // The boar's stone plates are smaller.
       stone.scale.setScalar(lerp(1, 0.42, ease(amount, 0.18, 0.6)));
     });
