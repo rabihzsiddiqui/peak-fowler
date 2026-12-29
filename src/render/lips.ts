@@ -22,10 +22,14 @@ export function line(points: Line): (x: number) => number {
   };
 }
 
+/** Her mouth is this much wider than on her sheet, as Rabih likes it. The same number is in tools/sculpt-face.mjs. */
+export const WIDE = 1.14;
+const across = (points: Line) => line(points.map(([x, y]) => [x * WIDE, y]));
+
 /** The line between her lips, the upper edge of the upper lip with its bow, and the lower edge of the lower one. */
-export const parting = line([[0, -60.8], [1.5, -60.65], [3, -60.25], [4.5, -59.95], [6.5, -59.75], [9, -59.7], [12, -59.7], [14.5, -59.65], [16.5, -59.4], [18.2, -59]]);
-const over = line([[0, -56.5], [1.5, -56.25], [3, -55.85], [4.5, -55.85], [6, -56.1], [8, -56.7], [10, -57.3], [12, -57.9], [14.5, -58.4], [18.2, -58.1]]);
-const under = line([[0, -69.4], [3, -69.2], [4.5, -68.8], [6, -68.1], [8, -66.9], [10, -65.2], [12, -63.3], [14, -61.7], [16, -60.6], [18.2, -59.6]]);
+export const parting = across([[0, -60.8], [1.5, -60.65], [3, -60.25], [4.5, -59.95], [6.5, -59.75], [9, -59.7], [12, -59.7], [14.5, -59.65], [16.5, -59.4], [18.2, -59]]);
+const over = across([[0, -56.5], [1.5, -56.25], [3, -55.85], [4.5, -55.85], [6, -56.1], [8, -56.7], [10, -57.3], [12, -57.9], [14.5, -58.4], [18.2, -58.1]]);
+const under = across([[0, -69.4], [3, -69.2], [4.5, -68.8], [6, -68.1], [8, -66.9], [10, -65.2], [12, -63.3], [14, -61.7], [16, -60.6], [18.2, -59.6]]);
 
 type Color = [r: number, g: number, b: number];
 const EDGE: Color = [230, 146, 140], UPPER: Color = [252, 112, 120], LOWER: Color = [244, 110, 119], ROOT: Color = [224, 84, 96], SOFT: Color = [240, 138, 134], SEAM: Color = [206, 70, 80], CORNER: Color = [138, 70, 62];
@@ -36,9 +40,9 @@ const mix = (a: Color, b: Color, t: number): Color => [lerp(a[0], b[0], t), lerp
  * `middle` on the picture, and `unit` is how many of its points make one unit.
  */
 export function paintLips(c: CanvasRenderingContext2D, middle: number, unit: number): void {
-  const wide = Math.round(21 * unit), top = Math.round(middle + 53 * unit), tall = Math.round(20 * unit), picture = c.getImageData(middle - wide, top, wide * 2, tall), { data } = picture;
+  const wide = Math.round(21 * WIDE * unit), top = Math.round(middle + 53 * unit), tall = Math.round(20 * unit), picture = c.getImageData(middle - wide, top, wide * 2, tall), { data } = picture;
   for (let column = 0; column < wide * 2; column++) {
-    const a = Math.abs(column + 0.5 - wide) / unit, seam = parting(a), high = over(a), low = under(a);
+    const x = Math.abs(column + 0.5 - wide) / unit, a = x / WIDE, seam = parting(x), high = over(x), low = under(x);
     // The colour fades out before the corners do, and the lower lip is shorter than the upper one.
     const upper = 1 - smoothstep(a, 8, 18.5), lower = 1 - smoothstep(a, 9.5, 17), ends = 1 - smoothstep(a, 16, 19), side = smoothstep(a, 4, 14);
     for (let row = 0; row < tall; row++) {
