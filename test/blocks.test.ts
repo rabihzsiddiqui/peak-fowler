@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { ARENAS, type Solid } from '../src/sim/room';
-import { masonry } from '../src/render/blocks';
+import { masonry, triangles } from '../src/render/blocks';
 import { coreOf, stoneShades } from '../src/render/stoneShades';
 import { scatter } from '../src/render/scatter';
 
@@ -67,18 +67,44 @@ describe('the sides of a solid that are drawn', () => {
 
   it.each(Object.entries(ARENAS))('leave no corner halfway along another edge in the %s, so that no pixel stays open', (_, { solids }) => {
     const { block } = masonry(solids), corners = new Map<string, number[][]>(), edges: [number[], number[]][] = [];
-    /** The axis an edge runs along, and where. All of them run along one. */
+    /** The axis an edge runs along, and where. All that lie around a piece run along one. */
     const line = (at: number[], axis: number) => `${axis}:${at.filter((_, k) => k !== axis).join()}`;
+    let pieces = 0;
     for (const s of solids.filter((s) => !s.rise && s.style !== 'floor')) {
-      const pos = block(s).getAttribute('position');
+      const geometry = block(s), pos = geometry.getAttribute('position'), index = [...geometry.index!.array], inner = new Set<string>();
       const at = Array.from({ length: pos.count }, (_, i) => [pos.getX(i), pos.getY(i), pos.getZ(i)]);
       for (const corner of at) for (const axis of [0, 1, 2]) corners.set(line(corner, axis), [...(corners.get(line(corner, axis)) ?? []), corner]);
-      for (let i = 0; i < at.length; i++) edges.push([at[i]!, at[i % 4 === 3 ? i - 3 : i + 1]!]);
+      const sides = index.map((from, i) => [from, index[i % 3 === 2 ? i - 2 : i + 1]!] as const);
+      // Two triangles of a piece share an edge, going opposite ways along it. The others are around the piece.
+      for (const [from, to] of sides) inner.add(`${from} ${to}`);
+      for (const [from, to] of sides) if (!inner.has(`${to} ${from}`)) edges.push([at[from]!, at[to]!]);
+      pieces += index.length / 3;
     }
-    expect(edges.length).toBeGreaterThan(1000);
+    expect(edges.length).toBeGreaterThan(300);
+    // Every triangle costs, so there should not be many more than the stone needs.
+    expect(pieces).toBeLessThan(1600);
     for (const [from, to] of edges) {
+      expect([0, 1, 2].filter((k) => from[k] !== to[k])).toHaveLength(1);
       const axis = [0, 1, 2].find((k) => from[k] !== to[k])!, low = Math.min(from[axis]!, to[axis]!), high = Math.max(from[axis]!, to[axis]!);
       expect(corners.get(line(from, axis))!.filter((c) => c[axis]! > low && c[axis]! < high)).toHaveLength(0);
+    }
+  });
+
+  it('are cut into triangles that leave nothing out, wherever there are more corners along an edge', () => {
+    const random = scatter(9), across = (n: number) => Array.from({ length: n }, () => random()).sort((a, b) => a - b);
+    for (let i = 0; i < 200; i++) {
+      const [w, h] = [random() * 20 + 0.1, random() * 9 + 0.1], some = () => across(Math.floor(random() * 5));
+      const points: [number, number][] = [[0, 0], ...some().map((x): [number, number] => [x * w, 0]), [w, 0], ...some().map((y): [number, number] => [w, y * h]), [w, h], ...some().map((x): [number, number] => [w - x * w, h]), [0, h], ...some().map((y): [number, number] => [0, h - y * h])];
+      const index = triangles(points), rooms: number[] = [];
+      for (let k = 0; k < index.length; k += 3) {
+        const [a, b, c] = [points[index[k]!]!, points[index[k + 1]!]!, points[index[k + 2]!]!];
+        rooms.push(((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2);
+      }
+      expect(rooms).toHaveLength(points.length - 2);
+      // None is turned over or just a line.
+      expect(Math.min(...rooms)).toBeGreaterThan(0);
+      expect(rooms.reduce((sum, x) => sum + x, 0)).toBeCloseTo(w * h, 6);
+      expect(new Set(index).size).toBe(points.length);
     }
   });
 });
