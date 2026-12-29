@@ -16,13 +16,21 @@ import { GOLDEN, RADIANCE } from './radiance';
 const MOST = 48;
 /** Strands around each, and the pieces that they and the wake in their middle are made of. */
 const STRANDS = 3, PIECES = 96;
-/** How long the swirl is in metres, how many metres it takes to go around once, and how wide it gets, for a quick one, a full charge and gold. */
-const TRAIL = { long: [4, 11, 14], pitch: [1.7, 3.2, 4], wide: [0.11, 0.26, 0.4] };
+
+/** What a hunter's Bolts look like. */
+export interface Style {
+  /** One of them with everything around it, and how the graphics card draws that. */
+  shape: () => THREE.InstancedBufferGeometry;
+  vertex: string;
+  fragment: string;
+  /** How long the trail is in metres, how many metres it takes to go around once or from corner to corner, and how wide it gets, for a quick one, a full charge and gold. */
+  trail: Record<'long' | 'pitch' | 'wide', [number, number, number]>;
+}
 
 const VERTEX = /* glsl */ `
 attribute vec4 part;                  // what it belongs to, which strand, and how far back along the way
 attribute vec4 from, way, hand, own;  // see Bolts.update
-attribute vec3 swirl;
+attribute vec3 trail;
 uniform float joins;
 varying vec2 at;
 flat varying float kind;
@@ -32,7 +40,7 @@ vec3 path(float far) { return mix(hand.xyz, from.xyz + way.xyz * far, min(1.0, f
 /** Close to the eye it would look huge, so it grows to its full size on the way. */
 float grown(float far) { return 0.17 + 0.83 * min(1.0, far / joins); }
 /** How far around a strand has got. From behind the hand that lets go of it a Bolt seems slow at first, so there it only counts the metres that can be seen. */
-float around(float far) { return mix(far, min(far, far * far / joins), own.w) * 6.2832 / swirl.y; }
+float around(float far) { return mix(far, min(far, far * far / joins), own.w) * 6.2832 / trail.y; }
 void main() {
   kind = part.x;
   at = position.xy;
@@ -53,7 +61,7 @@ void main() {
     seen.xy += (along * at.y + vec2(along.y, -along.x) * at.x) * size * 0.35 * grown(far);
     bright = from.w > way.w ? 0.0 : 1.0;
   } else {
-    float back = part.z, far = from.w - back * swirl.x;
+    float back = part.z, far = from.w - back * trail.x;
     spot = clamp(far, 0.0, way.w);
     float large = mix(min(1.0, 0.25 + spot * 0.4), grown(spot), own.w);
     // Behind your own hand they leave the palm as one and open on the way. Already spread there, they would bend sharply.
@@ -62,8 +70,8 @@ void main() {
     bright = step(0.0, far) * step(far, way.w);
     vec3 side = normalize(cross(way.xyz, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0)), up = cross(side, way.xyz);
     // No two strands are alike, or they would look like a braid.
-    float wide = swirl.z * open * (0.3 + 0.7 * smoothstep(0.0, 0.3, back)) * (0.8 + 0.7 * back) * (1.0 + 0.3 * sin(spot * 1.7 + part.y * 2.4 + own.x * 3.0)) * step(1.5, kind);
-    float strand = own.x + part.y * 2.0944 + back * 1.5, turn = strand + around(spot), next = spot + 0.04 * swirl.y;
+    float wide = trail.z * open * (0.3 + 0.7 * smoothstep(0.0, 0.3, back)) * (0.8 + 0.7 * back) * (1.0 + 0.3 * sin(spot * 1.7 + part.y * 2.4 + own.x * 3.0)) * step(1.5, kind);
+    float strand = own.x + part.y * 2.0944 + back * 1.5, turn = strand + around(spot), next = spot + 0.04 * trail.y;
     vec3 place = path(spot) + (side * cos(turn) + up * sin(turn)) * wide;
     turn = strand + around(next);
     vec3 ahead = path(next) + (side * cos(turn) + up * sin(turn)) * wide;
@@ -136,6 +144,9 @@ function boltShape(): THREE.InstancedBufferGeometry {
   return shape;
 }
 
+/** The light of someone who has mastered it: strands that swirl. */
+const SWIRLING: Style = { shape: boltShape, vertex: VERTEX, fragment: FRAGMENT, trail: { long: [4, 11, 14], pitch: [1.7, 3.2, 4], wide: [0.11, 0.26, 0.4] } };
+
 /** What one Bolt in the air looks like right now. */
 export interface Flying {
   /** Where the rules have it, where its true path began, and where the hand was that let go of it. */
@@ -172,20 +183,20 @@ interface Flight {
 export class Bolts {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private flights = new Map<number, Flight>();
-  private rows: Record<'from' | 'way' | 'hand' | 'own' | 'swirl', THREE.InstancedBufferAttribute>;
+  private rows: Record<'from' | 'way' | 'hand' | 'own' | 'trail', THREE.InstancedBufferAttribute>;
 
   /** `joins` is how many metres they take to drift from the hand onto their true path. */
-  constructor(private joins: number) {
-    const shape = boltShape();
+  constructor(private joins: number, private style = SWIRLING) {
+    const shape = style.shape();
     const row = (name: string, size: number) => {
       const attribute = new THREE.InstancedBufferAttribute(new Float32Array(MOST * size), size).setUsage(THREE.DynamicDrawUsage);
       shape.setAttribute(name, attribute);
       return attribute;
     };
-    this.rows = { from: row('from', 4), way: row('way', 4), hand: row('hand', 4), own: row('own', 4), swirl: row('swirl', 3) };
+    this.rows = { from: row('from', 4), way: row('way', 4), hand: row('hand', 4), own: row('own', 4), trail: row('trail', 3) };
     this.mesh = new THREE.Mesh(shape, new THREE.ShaderMaterial({
       uniforms: { stir: { value: noise() }, joins: { value: joins }, blue: { value: new THREE.Color(SPELL_COLOURS.bolt) }, golden: { value: GOLDEN } },
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
+      vertexShader: style.vertex, fragmentShader: style.fragment, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     }));
     this.mesh.frustumCulled = this.mesh.visible = false;
     this.mesh.renderOrder = 1; // over the lines along the edges of far walls
@@ -210,7 +221,7 @@ export class Bolts {
 
   update(dt: number): void {
     let count = 0;
-    const { from, way, hand, own, swirl } = this.rows;
+    const { from, way, hand, own, trail } = this.rows, { long, pitch, wide } = this.style.trail;
     for (const [id, flight] of this.flights) {
       const kind = flight.over ? 2 : flight.charge, of = ([quick, full, gold]: number[]) => (kind > 1 ? gold! : quick! + (full! - quick!) * kind);
       // One that struck something leaves its swirl behind, which runs out into the same place.
@@ -219,13 +230,13 @@ export class Bolts {
         flight.far += flight.speed * dt;
       }
       flight.seen = false;
-      if (flight.far - of(TRAIL.long) > flight.end) this.flights.delete(id);
+      if (flight.far - of(long) > flight.end) this.flights.delete(id);
       else if (count < MOST) {
         from.setXYZW(count, flight.start.x, flight.start.y, flight.start.z, flight.far);
         way.setXYZW(count, flight.way.x, flight.way.y, flight.way.z, Math.min(flight.end, 1e6));
         hand.setXYZW(count, flight.hand.x, flight.hand.y, flight.hand.z, flight.size);
         own.setXYZW(count, (id * 2.4) % 6.2832, flight.over ? 1 : 0, Math.min(1, kind), flight.yours ? 1 : 0);
-        swirl.setXYZ(count++, of(TRAIL.long), of(TRAIL.pitch), of(TRAIL.wide));
+        trail.setXYZ(count++, of(long), of(pitch), of(wide));
       }
     }
     const { geometry } = this.mesh;

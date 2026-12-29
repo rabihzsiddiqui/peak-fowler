@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { CROOKED } from './crackle';
 import { OVERCHARGED, SPELL_COLOURS } from './palette';
 
 /*
  * The light that a hunter gathers for a charged Bolt, seen from outside. Threads of it stream in from all around and wind
- * themselves up into a ball between the hands, and that ball lights up whoever holds it.
+ * themselves up into a ball between the hands, and that ball lights up whoever holds it. What Tusk tears out of the ground
+ * doesn't stream. It leaps along crooked ways, and his ball crackles from one shape to the next.
  *
  * The graphics card moves the threads by itself, so they cost one draw call and next to no time on the processor.
  */
@@ -40,7 +42,7 @@ export class Gathering {
   private stage = 0;
 
   constructor(source: Source) {
-    this.group.add(this.threads(source), this.ball());
+    this.group.add(this.threads(source), this.ball(source));
     for (const mesh of this.group.children) mesh.frustumCulled = false;
     this.group.visible = false;
   }
@@ -69,6 +71,7 @@ export class Gathering {
       uniform vec4 middle;
       uniform vec3 drag;
       varying float bright, edge;
+      ${CROOKED}
       // From 0, where a thread begins, to 1, inside the ball. It sets off slowly and is drawn in faster and faster.
       vec3 way(float u) {
         float near = u * u * (1.6 - 0.6 * u), far = ${REACH.toFixed(2)} * (0.65 + 0.5 * fract(seed.w * 7.3)) * (1.0 - near);
@@ -76,7 +79,11 @@ export class Gathering {
         ${source === 'ground'
           ? 'float rise = mix(0.02 - middle.y, 0.0, 1.0 - pow(1.0 - near, 1.6)) + sin(u * 3.14159) * 0.12 * (seed.y - 0.5);'
           : 'float rise = max(0.03 - middle.y, (seed.y * 2.1 - 1.15) * 0.95) * (1.0 - near);'}
-        return middle.xyz + vec3(cos(turn) * far, rise, sin(turn) * far) + drag * (1.0 - near) * 0.09;
+        vec3 place = middle.xyz + vec3(cos(turn) * far, rise, sin(turn) * far) + drag * (1.0 - near) * 0.09;
+        ${source === 'ground' ? /* glsl */ `// Each of Tusk's leaps onto another crooked way a few times a second.
+        float then = (floor(clock * 8.0 + seed.z * 9.0) + seed.x) * 7.0;
+        place += vec3(crooked(u * 9.0, then), crooked(u * 9.0, then + 57.0), crooked(u * 9.0, then + 113.0)) * 0.42 * (1.0 - near) * smoothstep(0.0, 0.2, u);` : ''}
+        return place;
       }
       void main() {
         float tail = 0.3, head = fract(seed.z + clock * (0.75 + 0.5 * seed.w)) * (1.0 + tail), u = clamp(head - tail * (1.0 - position.x), 0.0, 1.0);
@@ -98,7 +105,7 @@ export class Gathering {
       }`));
   }
 
-  private ball(): THREE.Mesh {
+  private ball(source: Source): THREE.Mesh {
     return new THREE.Mesh(new THREE.PlaneGeometry(2, 2), glowing({ color: this.color, clock: this.clock, middle: this.middle }, `
       uniform vec4 middle;
       varying vec2 at;
@@ -117,7 +124,7 @@ export class Gathering {
       }
       // Bright lines that wind around the middle, and faster there than at the edge.
       float strands(float far, float speed, float size) {
-        float turn = clock * speed + 3.4 * (1.0 - far);
+        float turn = ${source === 'ground' ? 'floor(clock * 12.0) * 1.9 * speed' : 'clock * speed + 3.4 * (1.0 - far)'};
         vec2 p = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * at;
         return pow(1.0 - abs(2.0 * cloud(p * size + speed * 7.0) - 1.0), 7.0);
       }

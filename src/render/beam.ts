@@ -82,6 +82,13 @@ void main() {
   gl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)) * 0.45;
 }`;
 
+/** What a hunter's beam looks like: the shape that all of them share, and how the graphics card draws it. */
+export interface Style {
+  shape: () => THREE.BufferGeometry;
+  vertex: string;
+  fragment: string;
+}
+
 /** The beam and its strands as flat ribbons, which the graphics card turns towards the eye. */
 let shape: THREE.BufferGeometry | undefined;
 function beamShape(): THREE.BufferGeometry {
@@ -102,6 +109,8 @@ function beamShape(): THREE.BufferGeometry {
   return shape;
 }
 
+const STRAIGHT: Style = { shape: beamShape, vertex: VERTEX, fragment: FRAGMENT };
+
 /**
  * Ray's beam of light: a white-hot line in a golden glow that rushes along it, with two strands wound around it. It reaches
  * its mark at once, then leaves the finger and runs out towards what it struck.
@@ -110,13 +119,13 @@ export class Beam {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private age = Infinity;
 
-  constructor() {
-    this.mesh = new THREE.Mesh(beamShape(), new THREE.ShaderMaterial({
+  constructor({ shape, vertex, fragment }: Style = STRAIGHT) {
+    this.mesh = new THREE.Mesh(shape(), new THREE.ShaderMaterial({
       uniforms: {
-        stir: { value: noise() }, from: { value: new THREE.Vector3() }, to: { value: new THREE.Vector3(0, 0, 1) }, age: { value: 0 }, gone: { value: 0 }, own: { value: 0 },
+        stir: { value: noise() }, from: { value: new THREE.Vector3() }, to: { value: new THREE.Vector3(0, 0, 1) }, age: { value: 0 }, gone: { value: 0 }, own: { value: 0 }, yours: { value: 0 },
         color: { value: new THREE.Color(SPELL_COLOURS.ray) },
       },
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
+      vertexShader: vertex, fragmentShader: fragment, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1; // over the lines along the edges of far walls
@@ -127,12 +136,14 @@ export class Beam {
     return this.age;
   }
 
-  show(from: THREE.Vector3, to: THREE.Vector3): void {
+  /** `yours` is whether it leaves the hand right before your eyes. */
+  show(from: THREE.Vector3, to: THREE.Vector3, yours = false): void {
     const { uniforms } = this.mesh.material;
     this.age = 0;
     uniforms.from!.value.copy(from);
     uniforms.to!.value.copy(to);
     uniforms.own!.value = Math.random() * 6;
+    uniforms.yours!.value = yours ? 1 : 0;
   }
 
   update(dt: number): void {

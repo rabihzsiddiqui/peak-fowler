@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Bolts, type Flying } from '../src/render/bolts';
+import { Bolts, type Flying, type Style } from '../src/render/bolts';
+import { CRACKLING } from '../src/render/crackleBolts';
 
 const DT = 1 / 60, SPEED = 70, JOINS = 9;
 const START = new THREE.Vector3(0, 1.6, 0), HAND = new THREE.Vector3(0.3, 1.3, -0.5), AHEAD = new THREE.Vector3(0, 0, -1);
@@ -10,8 +11,8 @@ const KINDS = { quick: { size: 0.6, charge: 0, over: false }, full: { size: 2.7,
 const flying = (far: number, kind: keyof typeof KINDS = 'quick'): Flying => ({ place: START.clone().addScaledVector(AHEAD, far), start: START, hand: HAND, velocity: AHEAD.clone().multiplyScalar(SPEED), yours: true, ...KINDS[kind] });
 
 /** Seconds that a Bolt's trail can still be seen after it struck something 25 metres away. */
-function lingers(kind: keyof typeof KINDS): number {
-  const bolts = new Bolts(JOINS);
+function lingers(kind: keyof typeof KINDS, style?: Style): number {
+  const bolts = new Bolts(JOINS, style);
   let far = 0;
   for (; far < 25; far += SPEED * DT) {
     bolts.show(1, flying(far, kind));
@@ -54,6 +55,15 @@ describe('Bolts in the air', () => {
     expect(full).toBeGreaterThan(quick * 2);
     expect(gold).toBeGreaterThan(full);
     expect(gold).toBeLessThan(0.4);
+  });
+
+  it("leave Tusk's crack in the air for just as long as Kestrel's swirl, and are one thing to draw too", () => {
+    for (const kind of ['quick', 'full'] as const) expect(lingers(kind, CRACKLING)).toBeCloseTo(lingers(kind));
+    const bolts = new Bolts(JOINS, CRACKLING);
+    for (let i = 0; i < 12; i++) bolts.show(i, flying(i * 2));
+    bolts.update(DT);
+    expect(bolts.mesh.children).toHaveLength(0);
+    expect(bolts.mesh.geometry.instanceCount).toBe(12);
   });
 
   it('open their swirl on the way only behind your own hand', () => {

@@ -238,8 +238,8 @@ export class CastingArm {
   private core = glowSprite(0xffffff, 1);
   private motes = Array.from({ length: MOTES }, () => glowSprite(0xffffff, 0.012));
   /** Bolt's light in the palm and Ray's on the fingertip. Each stays where it belongs, and goes out when its spell is put away. */
-  private bolt = new Conjured(false);
-  private ray = new Conjured(true);
+  private bolt: Conjured;
+  private ray: Conjured;
   readonly flame: Flame;
   private firelight: Firelight;
   private cup: ReturnType<typeof cup>;
@@ -310,6 +310,7 @@ export class CastingArm {
     this.place = [...HANDS[hunter].place[this.held]];
     if (hunter === 'tusk') this.heavy = { cast: new Heft(), taken: new Taken(numbers(HANDS.tusk.gestures[this.held], this.place)), trailing: new Trailing(), unruly: new Unruly(), spell: 'bolt', loose: 1 };
     this.palmed = [...HANDS[hunter].gestures.bolt.focus!];
+    [this.bolt, this.ray] = [new Conjured(false, !!this.heavy), new Conjured(true, !!this.heavy)];
     if (this.held !== 'ember') this[this.held].rise();
 
     this.flame = new Flame(true, hunter === 'tusk');
@@ -609,6 +610,7 @@ export class CastingArm {
   /** The light of Bolt and Ray: how large and how bright each is in this frame. `nearer` is how much less of the hand is in front of Bolt's. */
   private conjure(p: Player, color: THREE.Color, gilt: number, ready: number, recoil: number, nearer: number, dt: number): void {
     const { swell, pop, flash, opened } = this, star = flash * STAR[this.force], bolt = p.spell === 'bolt', charge = bolt ? p.charge : 0, gold = Math.max(swell, gilt);
+    this.unleash();
     // It leaves with the cast, then gathers again.
     this.bolt.update({
       held: bolt, color: bolt ? TINT.copy(color).lerp(GOLDEN, gold) : BLUE,
@@ -621,8 +623,22 @@ export class CastingArm {
       held: ray, color: ray ? color : YELLOW, ball: 0.0085 * (0.5 + 0.5 * left) + (ray ? pop * 0.003 : 0), reach: 0.054 * (0.6 + 0.4 * left) + (ray ? pop * 0.02 + flash * 0.02 : 0), behind: 0.012,
       lit: left, charge: 0, heat: ray ? pop : 0, burst: ray ? pop * 0.5 : 0, gold: 0, gather: ray ? THREE.MathUtils.smoothstep(ready, 0.45, 1) : 1,
     }, dt);
-    if (bolt) this.firelight.update(dt, 'bolt', this.bolt.glow * (1 - recoil * 0.4), this.bolt.mesh.getWorldPosition(HEART), 0.07 + charge * 0.06, 1 + charge * 1.2 + swell + pop + star * 1.5, gold);
-    else if (ray) this.firelight.update(dt, 'ray', this.ray.glow, this.ray.mesh.getWorldPosition(HEART), 0.06, 1 + pop);
+    if (bolt) this.firelight.update(dt, 'bolt', this.bolt.glow * (1 - recoil * 0.4), this.bolt.mesh.getWorldPosition(HEART), 0.07 + charge * 0.06, (1 + charge * 1.2 + swell + pop + star * 1.5) * this.bolt.surge, gold);
+    else if (ray) this.firelight.update(dt, 'ray', this.ray.glow, this.ray.mesh.getWorldPosition(HEART), 0.06, (1 + pop) * this.ray.surge);
+  }
+
+  /** Lets Tusk's magic lash out as it bucks in his hand: Bolt's at each of his claws, and Ray's at his thumb and back along the finger that points. */
+  private unleash(): void {
+    const { heavy, hand } = this, { claws } = hand as { claws?: readonly THREE.Vector3[] };
+    if (!heavy) return;
+    for (const light of [this.bolt, this.ray]) {
+      light.lash = heavy.unruly.flare;
+      if (light.mesh.visible) light.ends.forEach((end, i) => {
+        if (i && light === this.ray) hand.bones[ALONG[i - 1]!]!.localToWorld(end.set(0, 0.018, 0));
+        else hand.bones[3 + i * 3]!.localToWorld(end.copy(claws?.[i] ?? hand.tip.position));
+        light.mesh.worldToLocal(end);
+      });
+    }
   }
 }
 
@@ -655,6 +671,8 @@ function mix(from: Gesture, to: Gesture, amount: number): Gesture {
   return pose;
 }
 
+/** The joints that Ray's flashes creep back to: three of the finger that points, and one of the next. */
+const ALONG = [6, 5, 4, 8];
 const LIFT = new THREE.Vector3(), MOVES = new THREE.Vector3(), RISE = new THREE.Vector3();
 const WHITE = new THREE.Color(0xffffff), BLUE = new THREE.Color(SPELL_COLOURS.bolt), YELLOW = new THREE.Color(SPELL_COLOURS.ray);
 const GILDED = new THREE.Color(OVERCHARGED), TINT = new THREE.Color();

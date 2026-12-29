@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CRACKLE_FRAGMENT, CRACKLE_VERTEX, crackleShape } from './crackle';
 import { noise } from './fire';
 import { RADIANCE } from './radiance';
 
@@ -15,6 +16,8 @@ import { RADIANCE } from './radiance';
 const WISPS = 4, THREADS = 20, STEPS = 18;
 /** Seconds until a light has come up, and until it is out. */
 const COMES_UP = 0.28, GOES_OUT = 0.12;
+/** For those who asked their device for less motion, Tusk's light crackles at a third of its pace and keeps its brightness. */
+const LESS = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), CALM = 0.35;
 
 const VERTEX = /* glsl */ `
 attribute vec4 part; // what it belongs to, and three things about it
@@ -198,15 +201,23 @@ export class Conjured {
   /** How far it has come up since its spell was taken up. */
   private up = 0;
   private uniforms: Record<string, THREE.IUniform>;
+  /** How hard Tusk's lashes out, from 0 to 1, and where its flashes leap to in its own space: his thumb, then whatever else is near. */
+  lash = 0;
+  readonly ends = Array.from({ length: 5 }, () => new THREE.Vector3());
+  /** How strong his is right now, around 1, how strong it is about to be, and for how many seconds. Hers is always steady. */
+  surge = 1;
+  private next = 1;
+  private lasts = 0;
 
-  constructor(sun: boolean) {
+  /** `wild` is Tusk's, which nobody has tamed. */
+  constructor(sun: boolean, private wild = false) {
     const value = (value: unknown) => ({ value });
     this.uniforms = {
       stir: value(noise()), color: value(new THREE.Color()), ball: value(0.01), reach: value(0.05), behind: value(0), clock: value(0), turned: value(0), flown: value(0),
-      gather: value(1), wind: value(0), fast: value(0), up: value(0), burst: value(0), heat: value(0), gold: value(0),
+      gather: value(1), wind: value(0), fast: value(0), up: value(0), burst: value(0), heat: value(0), gold: value(0), lash: value(0), surge: value(1), ends: value(this.ends),
     };
-    this.mesh = new THREE.Mesh(lightShape(), new THREE.ShaderMaterial({
-      uniforms: this.uniforms, defines: sun ? { SUN: 1 } : {}, vertexShader: VERTEX, fragmentShader: FRAGMENT,
+    this.mesh = new THREE.Mesh(wild ? crackleShape() : lightShape(), new THREE.ShaderMaterial({
+      uniforms: this.uniforms, defines: sun ? { SUN: 1 } : {}, vertexShader: wild ? CRACKLE_VERTEX : VERTEX, fragmentShader: wild ? CRACKLE_FRAGMENT : FRAGMENT,
       premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     }));
     this.mesh.frustumCulled = this.mesh.visible = false;
@@ -239,7 +250,18 @@ export class Conjured {
     u.heat!.value = heat;
     u.burst!.value = burst;
     u.gold!.value = gold;
-    u.clock!.value = (u.clock!.value + dt) % 1000;
+    const calm = this.wild && !!LESS?.matches;
+    if (this.wild) {
+      if ((this.lasts -= dt) < 0) {
+        this.lasts = 0.05 + Math.random() * 0.12;
+        this.next = calm ? 1 : 0.8 + Math.random() * 0.35;
+      }
+      const lash = calm ? this.lash * CALM : this.lash;
+      this.surge += (this.next + (calm ? 0 : lash * 0.35) - this.surge) * (1 - Math.exp(-dt * 45));
+      u.surge!.value = this.surge;
+      u.lash!.value = lash;
+    }
+    u.clock!.value = (u.clock!.value + dt * (calm ? CALM : 1)) % 1000;
     u.turned!.value += dt * (2.6 + charge * 5 + heat * 2);
     u.flown!.value = (u.flown!.value + dt * (0.7 + charge * 1.1)) % 1;
   }
