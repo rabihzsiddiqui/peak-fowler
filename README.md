@@ -77,6 +77,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `shockwave.ts` is the wave that runs over the ground, up walls and around corners when the boar charges into a wall or dives at the ground, and the cracks he leaves. `dust.ts` is the dust that his blows knock up, and `wind.ts` the wind that streams past the edges of the screen as he dashes.
     - `eruption.ts` is Ember's blast: fire that turns to smoke, a wave as wide as the damage, a flash of light and a scorch mark.
     - `bloom.ts` draws the bird's seeds and the burst they open into, and `beam.ts` draws Ray.
+    - `conjure.ts` is the light of Bolt and Ray in your own hand, and `bolts.ts` the Bolts in the air. What they draw is Kestrel's, who has mastered it. Tusk's is raw: `crackle.ts` is his light in the hand, `crackleBolts.ts` his shots, `crackleBeam.ts` his Ray, and `unruly.ts` the uneven moments at which it all lashes out.
     - `morph.ts` makes a hunter and their animal grow into each other: head to head, arm to wing or front leg, each part moves, turns and resizes until the two match.
     - `plumage.ts` is the feathers Kestrel's cape turns into, which open one after another along her arms.
     - `relief.ts` makes the castle's stone, wood and iron from their shape: colour, slope, shine, metal and shelter. This runs in workers (`relief.worker.ts`) while the rest of the game loads. `stonework.ts` turns those into materials and adds the damp.

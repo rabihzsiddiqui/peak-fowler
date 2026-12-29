@@ -274,7 +274,7 @@ export class Tusk implements Figure {
     this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember);
-    this.held = new Held(this.shine, 1.1);
+    this.held = new Held(this.shine, 1.1, true);
     this.focus.add(this.held.group);
     this.group.add(this.gathering.group);
   }

@@ -11,6 +11,8 @@ import { Bolts } from './bolts';
 import { Blooms } from './bloom';
 import { Carry } from './carry';
 import { advance, animalShows, ease, hunterShows, newChange, untilHunter, type Change } from './change';
+import { CREEPING } from './crackleBeam';
+import { CRACKLING } from './crackleBolts';
 import type { DebugCamera } from './debugCamera';
 import { discard } from './discard';
 import { CRUMBLE, Downfalls, Fall, GOLD_LIGHT, SHAFT_AT } from './downfall';
@@ -63,6 +65,8 @@ const PORTRAIT_TURN = 0.35; // a little to one side, in radians
 
 const FIRE = 0xff8422; // Ember's colour, deeper so that it stays warm where flames overlap
 const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.45, size: 0.06, weight: 1 };
+/** What a charged one of Tusk's spits out on its way. */
+const CRACKS: Spray = { color: SPELL_COLOURS.bolt, spread: 0.12, speed: 2.6, life: 0.4, size: 0.055, weight: 5 };
 const BURST: Spray = { color: OVERCHARGED, spread: 0.2, speed: 9, life: 0.6, size: 0.2, weight: 5 };
 const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.27, weight: -6 };
 /** Embers thrown off by the fire in Tusk's hand. */
@@ -151,11 +155,11 @@ export class View {
   private scenery!: Scenery;
   private blooms!: Blooms;
   private eruptions!: Eruptions;
-  private bolts!: Bolts;
+  private bolts!: Record<HunterId, Bolts>;
   private fireballs!: Fireballs;
   private splashes!: Splashes;
   private downfalls!: Downfalls;
-  private rays: Beam[] = [];
+  private rays!: Record<HunterId, Beam[]>;
   private puffs: { mesh: Glow; age: number }[] = [];
   private flurry!: Flurry;
   private sparks!: Sparks;
@@ -339,8 +343,8 @@ export class View {
     add(this.stands.group);
 
     const puff = new THREE.SphereGeometry(0.16, 28, 18);
-    this.bolts = new Bolts(JOIN_DISTANCE);
-    add(this.bolts.mesh);
+    this.bolts = { kestrel: new Bolts(JOIN_DISTANCE), tusk: new Bolts(JOIN_DISTANCE, CRACKLING) };
+    for (const { mesh } of Object.values(this.bolts)) add(mesh);
     this.blooms = new Blooms(game.players.map(skinOf));
     add(this.blooms.group);
     this.eruptions = new Eruptions(game.room.solids);
@@ -351,8 +355,8 @@ export class View {
     add(this.splashes.group);
     this.downfalls = new Downfalls();
     add(this.downfalls.group);
-    this.rays = Array.from({ length: RAY_POOL }, () => new Beam());
-    for (const ray of this.rays) add(ray.mesh);
+    this.rays = { kestrel: Array.from({ length: RAY_POOL }, () => new Beam()), tusk: Array.from({ length: RAY_POOL }, () => new Beam(CREEPING)) };
+    for (const ray of Object.values(this.rays).flat()) add(ray.mesh);
     this.puffs = pool(PUFF_POOL, () => bubble(puff)).map((mesh) => ({ mesh, age: Infinity }));
     this.flurry = new Flurry();
     add(this.flurry.mesh);
@@ -511,14 +515,14 @@ export class View {
         this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
         this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
       }
-      if (e.type === 'burst') this.bolts.land(e.pos);
+      if (e.type === 'burst') this.bolts[game.players[e.by]!.hunter].land(e.pos);
       if (e.type === 'burst') this.spellLights.flash(e.body ? e.pos : this.clearOf(e.pos, game, eyeOf(game.players[e.by]!)), e.over ? OVERCHARGED : SPELL_COLOURS.bolt, landingLight(e));
       if (e.type === 'burst' && quick.has(e.pos)) {
-        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), e.body ? SPLASH.struck : SPLASH.quick, SPELL_COLOURS.bolt, e.body, true);
+        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), e.body ? SPLASH.struck : SPLASH.quick, SPELL_COLOURS.bolt, e.body, { quick: true, wild: game.players[e.by]!.hunter === 'tusk' });
         this.sparks.spray(3, e.pos, { ...SPRINKLE, speed: 2.4, life: 0.4, size: 0.09 });
       } else if (e.type === 'burst' && e.charge) {
         const color = e.over ? OVERCHARGED : SPELL_COLOURS.bolt, size = e.over ? SPLASH.gold : THREE.MathUtils.lerp(SPLASH.least, SPLASH.full, e.charge);
-        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), size, color, e.body);
+        this.splashes.burst(e.pos, eyeOf(game.players[e.by]!), size, color, e.body, { wild: game.players[e.by]!.hunter === 'tusk' });
         if (!e.over) this.sparks.spray(Math.round(6 + 16 * e.charge), e.pos, { ...SPRINKLE, speed: 3 + 3 * e.charge });
       }
       if (e.type === 'burst' && e.over) {
@@ -592,13 +596,13 @@ export class View {
     return place.addScaledVector(faceNear(pos, game.room.solids)?.normal ?? UP, 0.45).add(back);
   }
 
-  private showRay(game: Game, from: THREE.Vector3, to: Vec3, struck?: 'body' | 'thing'): void {
-    const mark = this.clearOf(to, game, from);
+  private showRay(game: Game, by: Player, to: Vec3, struck?: 'body' | 'thing'): void {
+    const from = this.handOf(by), mark = this.clearOf(to, game, from);
     this.spellLights.flash(from, SPELL_COLOURS.ray, RAY_LIGHT.beam, mark);
     this.spellLights.flash(mark, SPELL_COLOURS.ray, RAY_LIGHT.mark);
-    this.rays.reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to));
+    this.rays[by.hunter].reduce((a, b) => (b.idle > a.idle ? b : a)).show(from, new THREE.Vector3().copy(to), !by.id && !this.outside);
     // Where the light lands, it scatters.
-    if (struck) this.splashes.burst(to, from, SPLASH.ray, SPELL_COLOURS.ray, struck === 'body', false, false);
+    if (struck) this.splashes.burst(to, from, SPLASH.ray, SPELL_COLOURS.ray, struck === 'body', { spills: false, wild: by.hunter === 'tusk' });
     else this.sparks.spray(1, to, { ...FLASH, color: SPELL_COLOURS.ray, size: 1.6 });
     this.sparks.spray(12, to, GLINT);
   }
@@ -701,7 +705,7 @@ export class View {
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
     this.world.updateMatrixWorld();
-    for (const { by, to, struck } of this.rayCasts.splice(0)) this.showRay(game, this.handOf(game.players[by]!), to, struck);
+    for (const { by, to, struck } of this.rayCasts.splice(0)) this.showRay(game, game.players[by]!, to, struck);
     this.updateShots(game, alpha, step);
     if (!this.showcase) for (const p of game.players) this.gleam(p, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
@@ -711,7 +715,7 @@ export class View {
     this.scenery.update(this.time, this.camera.position);
     this.flurry.update(step, this.camera.position);
     this.stirring.update(game, at, step);
-    for (const ray of this.rays) ray.update(step);
+    for (const ray of Object.values(this.rays).flat()) ray.update(step);
     for (const puff of this.puffs) {
       puff.age += step;
       puff.mesh.visible = puff.age < PUFF_TIME;
@@ -948,13 +952,14 @@ export class View {
         this.spellLights.shine(this.fireballs.show(shot.id, { place, speed, start: launch.start, aside, age: -launch.held, radius, heat: shot.burn ? shot.charge : 0 }), SPELL_COLOURS.ember, lit);
         continue;
       }
-      const flown = velocity.clone().multiplyScalar(-TICK * joined);
-      const seen = this.bolts.show(shot.id, { place, start: launch.start, hand: launch.hand, velocity, size: 0.6 + shot.size * 7, charge: shot.charge, over: shot.over, yours: !shot.owner && !this.outside });
+      const flown = velocity.clone().multiplyScalar(-TICK * joined), { hunter } = game.players[shot.owner]!;
+      const seen = this.bolts[hunter].show(shot.id, { place, start: launch.start, hand: launch.hand, velocity, size: 0.6 + shot.size * 7, charge: shot.charge, over: shot.over, yours: !shot.owner && !this.outside });
       // Right before the eye, motes would be large blobs.
       if (shot.over && joined > 0.3) this.sparks.spray(often(240, dt), seen, GLITTER, flown);
+      if (hunter === 'tusk' && shot.charge && joined > 0.3) this.sparks.spray(often(90 * shot.charge, dt), seen, CRACKS, flown);
       this.spellLights.shine(seen, shot.over ? OVERCHARGED : SPELL_COLOURS.bolt, lit);
     }
-    this.bolts.update(dt);
+    for (const bolts of Object.values(this.bolts)) bolts.update(dt);
     this.fireballs.update(dt);
   }
 }

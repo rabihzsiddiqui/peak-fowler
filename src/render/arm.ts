@@ -17,6 +17,7 @@ import { GOLDEN } from './radiance';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { grid } from './shape';
 import { Streak } from './streak';
+import { Fits } from './unruly';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
 // moves every joint from one gesture to the next.
@@ -213,8 +214,10 @@ export class CastingArm {
   private core = glowSprite(0xffffff, 1);
   private motes = Array.from({ length: MOTES }, () => glowSprite(0xffffff, 0.012));
   /** Bolt's light in the palm and Ray's on the fingertip. Each stays where it belongs, and goes out when its spell is put away. */
-  private bolt = new Conjured(false);
-  private ray = new Conjured(true);
+  private bolt: Conjured;
+  private ray: Conjured;
+  /** When Tusk's magic lashes out. Kestrel's never does. */
+  private fits?: Fits;
   readonly flame = new Flame(true);
   private firelight: Firelight;
   private cup: ReturnType<typeof cup>;
@@ -273,6 +276,8 @@ export class CastingArm {
     this.held = HUNTERS[hunter].spell;
     this.place = [...HANDS[hunter].place[this.held]];
     this.palmed = [...HANDS[hunter].gestures.bolt.focus!];
+    if (hunter === 'tusk') this.fits = new Fits();
+    [this.bolt, this.ray] = [new Conjured(false, !!this.fits), new Conjured(true, !!this.fits)];
     if (this.held !== 'ember') this[this.held].rise();
 
     const add = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => {
@@ -531,6 +536,7 @@ export class CastingArm {
   /** The light of Bolt and Ray: how large and how bright each is in this frame. */
   private conjure(p: Player, color: THREE.Color, gilt: number, ready: number, recoil: number, dt: number): void {
     const { swell, pop, flash, opened } = this, star = flash * STAR[this.force], bolt = p.spell === 'bolt', charge = bolt ? p.charge : 0, gold = Math.max(swell, gilt);
+    this.unleash(charge, dt);
     // It leaves with the cast, then gathers again.
     this.bolt.update({
       held: bolt, color: bolt ? TINT.copy(color).lerp(GOLDEN, gold) : BLUE,
@@ -543,8 +549,23 @@ export class CastingArm {
       held: ray, color: ray ? color : YELLOW, ball: 0.0085 * (0.5 + 0.5 * left) + (ray ? pop * 0.003 : 0), reach: 0.054 * (0.6 + 0.4 * left) + (ray ? pop * 0.02 + flash * 0.02 : 0), behind: 0.012,
       lit: left, charge: 0, heat: ray ? pop : 0, burst: ray ? pop * 0.5 : 0, gold: 0, gather: ray ? THREE.MathUtils.smoothstep(ready, 0.45, 1) : 1,
     }, dt);
-    if (bolt) this.firelight.update(dt, 'bolt', this.bolt.glow * (1 - recoil * 0.4), this.bolt.mesh.getWorldPosition(HEART), 0.07 + charge * 0.06, 1 + charge * 1.2 + swell + pop + star * 1.5, gold);
-    else if (ray) this.firelight.update(dt, 'ray', this.ray.glow, this.ray.mesh.getWorldPosition(HEART), 0.06, 1 + pop);
+    if (bolt) this.firelight.update(dt, 'bolt', this.bolt.glow * (1 - recoil * 0.4), this.bolt.mesh.getWorldPosition(HEART), 0.07 + charge * 0.06, (1 + charge * 1.2 + swell + pop + star * 1.5) * this.bolt.surge, gold);
+    else if (ray) this.firelight.update(dt, 'ray', this.ray.glow, this.ray.mesh.getWorldPosition(HEART), 0.06, (1 + pop) * this.ray.surge);
+  }
+
+  /** Lets Tusk's magic lash out: Bolt's at each of his claws, and Ray's at his thumb and back along the finger that points. */
+  private unleash(charge: number, dt: number): void {
+    const { fits, hand } = this, { claws } = hand as { claws?: readonly THREE.Vector3[] };
+    if (!fits) return;
+    fits.update(charge, dt);
+    for (const light of [this.bolt, this.ray]) {
+      light.lash = fits.flare;
+      if (light.mesh.visible) light.ends.forEach((end, i) => {
+        if (i && light === this.ray) hand.bones[ALONG[i - 1]!]!.localToWorld(end.set(0, 0.018, 0));
+        else hand.bones[3 + i * 3]!.localToWorld(end.copy(claws?.[i] ?? hand.tip.position));
+        light.mesh.worldToLocal(end);
+      });
+    }
   }
 }
 
@@ -574,6 +595,8 @@ function mix(from: Gesture, to: Gesture, amount: number): Gesture {
   return pose;
 }
 
+/** The joints that Ray's flashes creep back to: three of the finger that points, and one of the next. */
+const ALONG = [6, 5, 4, 8];
 const LIFT = new THREE.Vector3(), MOVES = new THREE.Vector3(), RISE = new THREE.Vector3();
 const WHITE = new THREE.Color(0xffffff), BLUE = new THREE.Color(SPELL_COLOURS.bolt), YELLOW = new THREE.Color(SPELL_COLOURS.ray);
 const GILDED = new THREE.Color(OVERCHARGED), TINT = new THREE.Color();
