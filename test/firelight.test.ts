@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Shine } from '../src/render/change';
 import { Firelight } from '../src/render/firelight';
 import { surface } from '../src/render/palette';
+import type { SpellId } from '../src/sim/arsenal';
 
 const PALM = new THREE.Vector3(0.1, -0.1, -0.4);
 
@@ -21,9 +22,10 @@ function lit() {
   const { uniforms, fragmentShader } = hand((group) => (light = new Firelight(group)));
   return {
     fragmentShader,
-    burn(seconds: number, burning: number, from = PALM, fps = 60) {
-      for (let i = 0; i < Math.round(seconds * fps); i++) light.update(1 / fps, burning, from, 0.12, 1);
+    burn(seconds: number, burning: number, from = PALM, fps = 60, spell: SpellId = 'ember') {
+      for (let i = 0; i < Math.round(seconds * fps); i++) light.update(1 / fps, spell, burning, from, 0.12, 1);
     },
+    color: () => (uniforms.fireColor!.value as THREE.Vector3).clone(),
     fire: () => (uniforms.fire!.value as THREE.Vector4).clone(),
     others: () => uniforms.others!.value as number,
   };
@@ -72,6 +74,36 @@ describe('the light of a fire on the hand', () => {
       return fire().w;
     });
     expect(slow).toBeCloseTo(fast!, 1);
+  });
+});
+
+describe('the light of Bolt and Ray on the hand', () => {
+  it.each(['bolt', 'ray'] as const)("is there for %s, but less than Ember's, and leaves most of the other lights", (spell) => {
+    const mine = lit(), ember = lit();
+    mine.burn(1, 1, PALM, 60, spell);
+    ember.burn(1, 1);
+    expect(mine.fire().w).toBeGreaterThan(0.5);
+    expect(mine.fire().w).toBeLessThan(ember.fire().w * 0.5);
+    expect(mine.others()).toBeGreaterThan(0.6);
+  });
+
+  it('never slides from one spell to the next: the old light goes out where it was before the new one comes up', () => {
+    const { burn, fire, color } = lit(), tip = new THREE.Vector3(0, 0.1, -0.6);
+    burn(1, 1, PALM, 60, 'bolt');
+    const blue = color(), bright = fire().w;
+    let last = bright, turned = 0;
+    for (let i = 0; i < 40; i++) {
+      burn(1 / 60, 1, tip, 60, 'ray');
+      const { x, y, z, w } = fire(), old = color().distanceTo(blue) < 0.01;
+      expect(new THREE.Vector3(x, y, z).distanceTo(old ? PALM : tip)).toBeCloseTo(0);
+      if (old) expect(w).toBeLessThan(last);
+      else turned ||= i;
+      last = w;
+    }
+    // That takes no longer than the hand needs to change.
+    expect(turned).toBeGreaterThan(2);
+    expect(turned).toBeLessThan(12);
+    expect(fire().w).toBeGreaterThan(bright * 0.8);
   });
 });
 

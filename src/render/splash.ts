@@ -158,8 +158,11 @@ export class Splashes {
     });
   }
 
-  /** `from` is where the shot came from, `body` whether it struck someone, `size` how far the light flies in metres, and `quick` whether it had no charge. */
-  burst(pos: Vec3, from: Vec3, size: number, color: THREE.ColorRepresentation, body: boolean, quick = false): void {
+  /**
+   * `from` is where the shot came from, `body` whether it struck someone, `size` how far the light flies in metres, and `quick` whether it had no charge.
+   * With `spills` off nothing is left of the light but its flash and its splinters.
+   */
+  burst(pos: Vec3, from: Vec3, size: number, color: THREE.ColorRepresentation, body: boolean, quick = false, spills = true): void {
     const one = (quick ? this.quick : this.full).reduce((a, b) => (b.age > a.age ? b : a)), { group, threads, uniforms } = one;
     const { radius, turn, ringed, normal2, deep, pale } = uniforms;
     group.position.copy(pos);
@@ -176,7 +179,7 @@ export class Splashes {
     if (near) back.copy(near.normal);
     else back.copy(from).sub(group.position).normalize();
     let room = 0;
-    if (near) {
+    if (near && spills) {
       TURN.setFromUnitVectors(AHEAD, near.normal);
       room = roomOn(near, TURN, size * 1.15, this.solids);
       threads.quaternion.copy(TURN);
@@ -184,7 +187,7 @@ export class Splashes {
       threads.scale.setScalar(Math.max(0.01, room));
     }
     threads.visible = room > 0;
-    ringed!.value = room > 0 ? 0 : 1;
+    ringed!.value = room > 0 || !spills ? 0 : 1;
   }
 
   update(dt: number): void {

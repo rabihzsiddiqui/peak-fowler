@@ -214,7 +214,7 @@ export function shaded<T extends THREE.Mesh>(mesh: T): T {
   return mesh;
 }
 
-let halo: THREE.Texture | undefined, flare: THREE.Texture | undefined;
+let halo: THREE.Texture | undefined;
 
 /** A soft light that always faces the camera. It stands in for the glow a real light has in dark air. */
 export function glowSprite(color: number, size: number, strength = 1): THREE.Sprite {
@@ -230,35 +230,7 @@ export function glowSprite(color: number, size: number, strength = 1): THREE.Spr
     c.fillRect(0, 0, 64, 64);
     halo = new THREE.CanvasTexture(canvas);
   }
-  return lightSprite(halo, color, size, strength);
-}
-
-/** Thin rays of light, uneven in length, that also always face the camera. */
-export function flareSprite(color: number, size: number, strength = 1): THREE.Sprite {
-  flare ??= painted(128, 128, (c) => {
-    c.translate(64, 64);
-    for (let i = 0; i < 12; i++) {
-      const length = [62, 34, 48, 28][i % 4]!;
-      const fade = c.createLinearGradient(0, 0, length, 0);
-      fade.addColorStop(0, 'rgb(255 255 255 / 0.9)');
-      fade.addColorStop(1, 'rgb(255 255 255 / 0)');
-      c.fillStyle = fade;
-      c.beginPath();
-      c.moveTo(0, -3.2);
-      c.lineTo(length, 0);
-      c.lineTo(0, 3.2);
-      c.fill();
-      c.rotate((Math.PI * 2) / 12);
-    }
-  });
-  return lightSprite(flare, color, size, strength);
-}
-
-function lightSprite(map: THREE.Texture, color: number, size: number, strength: number): THREE.Sprite {
-  const material = new THREE.SpriteMaterial({
-    map, color, opacity: strength, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  });
-  const sprite = new THREE.Sprite(material);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, color, opacity: strength, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
   sprite.scale.setScalar(size);
   return sprite;
 }
@@ -308,7 +280,7 @@ export function keep(texture: THREE.Texture): THREE.Texture {
 }
 
 /** These are shared between games, so they must outlive any one of them. */
-export const isShared = (texture: THREE.Texture | null | undefined) => texture === halo || texture === flare || lasting.has(texture!);
+export const isShared = (texture: THREE.Texture | null | undefined) => texture === halo || lasting.has(texture!);
 
 
 export const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
