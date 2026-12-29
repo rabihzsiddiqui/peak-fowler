@@ -75,6 +75,8 @@ export async function loadHand(): Promise<void> {
   });
   const [color, relief] = await Promise.all([picture(skinPicture), picture(reliefPicture)]);
   color.colorSpace = THREE.SRGBColorSpace;
+  // Heights need only one channel, which takes a quarter of the memory.
+  relief.format = THREE.RedFormat;
   model = { bones: header.bones, skin, nails, color, relief };
 }
 
