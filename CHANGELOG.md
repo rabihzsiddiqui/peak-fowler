@@ -5,6 +5,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 ## 14
 
 - **14.20** (2026-12-29) Tusk has a first-person hand of his own, sculpted after his reference sheet, where it used to be Kestrel's made wider and brown. It has thick fingers with heavy knuckles and real claws, creased skin, and hair that grows out from under a leather cuff with wound straps and a riveted gold band. Every spell gets a new pose, and the hands of his body match when you look down
+- **14.10** (2026-12-29) Kestrel follows her newest sheet: ivory and gold boots over dark leggings in place of heels and bare legs, four short spikes at the back of her hair, and a much wider cape. The sleeve on your own hand bends and folds like cloth, and its cuff has an even silver edge. Stairs are built from whole stones, so they look clean from the side
 - **14.00** (2026-12-29) Both hunters, both animals and both arenas made over. Kestrel follows her new reference sheet, with long sleeves, a two-tailed cape, a recut skirt, pointed shoes, new hair, coral lips and a slimmer nose. Tusk, his boar and the bird are closer to their sheets as well. Every slope is a flight of stone stairs that shots and blasts meet step by step, while everyone still climbs it smoothly. You can see your own body when you look down. All of it runs faster than before
 
 ## 13

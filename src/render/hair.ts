@@ -245,6 +245,7 @@ function strandTextures(): [THREE.Texture, THREE.Texture] {
   const textures = [painted(1024, 256, (c) => draw(c, true)), painted(1024, 256, (c) => draw(c, false))] as const;
   for (const texture of textures) texture.wrapS = THREE.RepeatWrapping;
   textures[1].colorSpace = THREE.NoColorSpace;
+  textures[1].format = THREE.RedFormat;
   return [...textures];
 }
 

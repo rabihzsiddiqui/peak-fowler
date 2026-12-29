@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { HunterId } from '../sim/arsenal';
 import type { Body } from './body';
 
 /*
@@ -6,8 +7,10 @@ import type { Body } from './body';
  * is folded away into its shoulder, and so is the head, which the view is inside of. Shadows are drawn by other shaders and stay whole.
  */
 
-/** All angles are in degrees below the horizon. The body comes into a view that reaches further down than `from`. */
+/** All angles are in degrees below the horizon. However a hunter moves, none of the body gets into a view that reaches no further down than this. Tusk swings his arms further ahead. */
+const SEEN: Record<HunterId, number> = { kestrel: 60, tusk: 50 };
 const LOOK = {
+  /** In a view that reaches this far down, the body shows only right at the lower edge. */
   from: 50,
   /** For every degree further down, so many more degrees of the body show from the bottom up. */
   faster: 2.4,
@@ -18,7 +21,7 @@ const LOOK = {
 const CLOSE = { gone: 0.1, whole: 0.2 };
 
 /** Whether any of your body can be in a view that reaches so many degrees down. */
-export const looksDown = (reach: number) => reach > LOOK.from;
+export const looksDown = (reach: number, hunter: HunterId) => reach > SEEN[hunter];
 
 export const OWN_VERTEX_PARS = /* glsl */ `
 #ifdef USE_SKINNING
