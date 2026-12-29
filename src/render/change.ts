@@ -212,7 +212,7 @@ export class Shine {
   private wound = { value: new THREE.Vector4() };
   private ward = wardUniforms();
   /** A light that shines on it from close by. The last number of its place is how bright it is. */
-  private near = { uLamp: { value: new THREE.Vector4() }, uLampColor: { value: new THREE.Color() } };
+  private near = { uLamp: { value: new THREE.Vector4(0, 0, 0, 0) }, uLampColor: { value: new THREE.Color() } };
 
   /** `own` is for a hunter, who can also be seen through their own eyes. */
   constructor(private group: THREE.Object3D, color: number, own?: OwnView) {

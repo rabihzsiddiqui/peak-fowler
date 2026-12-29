@@ -205,7 +205,7 @@ export class Ember {
 }
 
 /** Through his own eyes his hands are browner and their claws darker than from outside, like the one that he holds up in tuskHand.ts. */
-const HIS_VIEW = [['flesh', new THREE.Color(0.58, 0.38, 0.27)], ['horn', new THREE.Color(0.42, 0.4, 0.4)]] as const;
+const HIS_VIEW = [['flesh', new THREE.Color(0.65, 0.525, 0.17)], ['horn', new THREE.Color(0.42, 0.4, 0.4)]] as const;
 
 /** Tusk: a boar-headed brute with stone on his shoulders and an ember on his chest. */
 export class Tusk implements Figure {
