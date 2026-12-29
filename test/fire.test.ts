@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Fireballs } from '../src/render/fireball';
 import { Flame } from '../src/render/flame';
 import { type Box, Shimmer, together } from '../src/render/shimmer';
@@ -139,6 +139,21 @@ describe('the wild fire in the hand of Tusk', () => {
       return Math.max(...left);
     };
     expect(reach(0.5)).toBeLessThan(reach(0) * 0.65);
+  });
+
+  it('is calmer for those who asked for less motion', async () => {
+    const sways = async (matches: boolean) => {
+      vi.resetModules();
+      vi.stubGlobal('matchMedia', () => ({ matches }));
+      const { Wildfire } = await import('../src/render/wildfire'), fire = new Wildfire(), seen: number[] = [];
+      for (let i = 0; i < 900; i++) {
+        fire.update(i % 30 ? 0 : 1, 0, 1 / 60);
+        seen.push(Math.abs(fire.surge - 1) + fire.gust.length());
+      }
+      vi.unstubAllGlobals();
+      return seen.reduce((sum, sway) => sum + sway) / seen.length;
+    };
+    expect(await sways(true)).toBeLessThan((await sways(false)) * 0.6);
   });
 
   it('leaves the fire of Kestrel as it was', () => {

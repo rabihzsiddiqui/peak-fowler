@@ -314,8 +314,8 @@ export class CastingArm {
     if (this.held !== 'ember') this[this.held].rise();
 
     this.flame = new Flame(true, hunter === 'tusk');
-    // Its whips stay clear of the crosshair, which is to the left of the hand.
-    this.flame.wild?.away.set(0.5, 0, 0);
+    // Its whips stay clear of the crosshair, which is to the left of the hand, and of the eye.
+    this.flame.wild?.away.set(0.68, 0, -0.35);
     this.magic.add(this.halo, this.core, this.flame.mesh, ...this.motes);
     this.shine = new Shine(this.group, 0xffffff);
     this.firelight = new Firelight(this.group);
