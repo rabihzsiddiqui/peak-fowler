@@ -205,11 +205,11 @@ function holding({ P, S, F }, N, bones) {
 
 // ---- From a man's hand to a brute's ----
 /** How much thicker each digit gets, and how much shorter its last part, which is too long on the body against real bones. */
-const THICK = [1.34, 1.28, 1.28, 1.28, 1.31], SHORT = [0.97, 0.86, 0.885, 0.87, 0.9];
-/** The palm gets a little wider and a good deal thicker, most of all at the wrist. */
+const THICK = [1.47, 1.41, 1.41, 1.41, 1.44], SHORT = [0.97, 0.86, 0.885, 0.87, 0.9];
+/** The palm gets wider and a good deal thicker, most of all at the wrist. */
 function broad(p, out = V()) {
   const heel = smoothstep(p.z, -0.075, -0.005), middle = lerp(-0.0085, 0.001, smoothstep(p.z, -0.1, 0));
-  return out.set(p.x * lerp(1.05, 1.3, heel), middle + (p.y - middle) * lerp(1.1, 1.34, heel), p.z);
+  return out.set(p.x * lerp(1.12, 1.36, heel), middle + (p.y - middle) * lerp(1.2, 1.38, heel), p.z);
 }
 
 /** How much each part of a digit has of a place on it, by how far it lies past the joints. */
@@ -354,7 +354,7 @@ function relief(bones, thick) {
     if (back > 0) {
       knuckles.forEach((k, i) => {
         const size = [1, 1.05, 0.95, 0.8][i];
-        h += 2.9 * mm * size * dome(Math.hypot(p.x - k.x, (p.z - k.z + 0.001) * 0.82), 0.0108 * size) * back;
+        h += 3.6 * mm * size * dome(Math.hypot(p.x - k.x, (p.z - k.z + 0.001) * 0.82), 0.0108 * size) * back;
         // Dips between the knuckles.
         if (i < 3) { const o = knuckles[i + 1]; h -= 1.7 * mm * bell(p.x - (k.x + o.x) / 2, 0.0052) * bell(p.z - (k.z + o.z) / 2 + 0.003, 0.013) * back; }
         const [far, t] = sinews[i](p.x, p.z), live = smoothstep(t, 0.12, 0.55) * (1 - 0.75 * smoothstep(t, 0.8, 1)) * back * (1 - on);
@@ -376,8 +376,8 @@ function relief(bones, thick) {
       const parts = [1 - smoothstep(m.e, -0.004, 0.004), 0, smoothstep(e.e, -0.004, 0.004)]; parts[1] = 1 - parts[0] - parts[2];
       const up = clamp(parts.reduce((sum, w, s) => sum + w * n.dot(ups[d][s]), 0), -1, 1), top = smoothstep(up, 0.05, 0.75), below = smoothstep(-up, 0.05, 0.75), side = 1 - Math.abs(up);
       // Joints are bony at the back and the sides, and the bones between them a little slimmer.
-      h += on * size * mm * (1.35 * dome(m.e, 0.0095 * size) * dome(m.x, 0.011 * size) * top + 0.45 * bell(m.e, 0.008 * size) * side + 0.7 * dome(e.e, 0.0065 * size) * dome(e.x, 0.0098 * size) * top + 0.3 * bell(e.e, 0.0055 * size) * side);
-      h -= on * size * mm * (0.4 * bell(m.e - 0.52 * two, 0.22 * two) * (top + 0.6 * side) + 0.35 * bell(m.e + 0.42 * one, 0.17 * one) * (d ? top : 0));
+      h += on * size * mm * (1.5 * dome(m.e, 0.0095 * size) * dome(m.x, 0.011 * size) * top + 0.45 * bell(m.e, 0.008 * size) * side + 0.7 * dome(e.e, 0.0065 * size) * dome(e.x, 0.0098 * size) * top + 0.3 * bell(e.e, 0.0055 * size) * side);
+      h -= on * size * mm * (0.5 * bell(m.e - 0.52 * two, 0.22 * two) * (top + 0.6 * side) + 0.45 * bell(m.e + 0.42 * one, 0.17 * one) * (d ? top + 0.6 * side : 0));
       // Pads on the front, with a crease at each joint between them.
       h += on * below * size * mm * ((d ? 0.6 : 0.3) * bell(m.e + 0.27 * one, 0.17 * one) + 0.6 * bell(m.e - 0.5 * two, 0.3 * two) + 0.5 * bell(e.e - 0.46 * end, 0.34 * end) - 0.55 * bell(m.e, 0.0024) - 0.45 * bell(e.e, 0.0022));
     }

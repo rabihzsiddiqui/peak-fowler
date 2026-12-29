@@ -73,7 +73,7 @@ const FOLDS = [[-0.25, 0.85, 1.15, 1], [0.27, 0.85, 1.15, 1], [-0.52, 0.45, 0.8,
 
 /** Colours as light, from the sheet: brown hide that is redder on the knuckles and paler in the palm. */
 const tone = (n) => new THREE.Color(n).toArray();
-export const TONES = { hide: tone(0x603a27), deep: tone(0x311a12), warm: tone(0x8a4d3a), light: tone(0xa87058), palm: tone(0x9a6148), palmDeep: tone(0x5f3223), hair: tone(0x231913), horn: tone(0x2b241c), hornLight: tone(0x75644a), hornTip: tone(0x120e0b) };
+export const TONES = { hide: tone(0x725036), deep: tone(0x362016), warm: tone(0x9e654b), light: tone(0xbd8b6c), palm: tone(0xad7958), palmDeep: tone(0x683d2a), hair: tone(0x231913), horn: tone(0x2b241c), hornLight: tone(0x75644a), hornTip: tone(0x120e0b) };
 export const mix = (a, b, t) => { const k = t < 0 ? 0 : t > 1 ? 1 : t; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; };
 
 /** Reads the skin of a hand in the pose it was sculpted in. */

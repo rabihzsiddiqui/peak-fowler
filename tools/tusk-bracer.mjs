@@ -16,7 +16,7 @@ const apart = (a, b) => ((((a - b) % TURN) + TURN * 1.5) % TURN) - Math.PI;
 /** Where the cuff ends in front: slanting over the back of the hand, to a rounded point on the little finger's side. */
 export function edge(round) {
   const d = apart(round, 0.62), far = Math.sqrt(d * d + 0.03) - 0.173;
-  return lerp(-42, 3, smoothstep(far, d > 0 ? -0.5 : -0.35, d > 0 ? 2.15 : 1.45)) + 0.9 * Math.sin(round * 3 + 1);
+  return lerp(-43, -5, smoothstep(far, d > 0 ? -0.5 : -0.35, d > 0 ? 2.15 : 1.45)) + 0.9 * Math.sin(round * 3 + 1);
 }
 
 /** The straps, from the lowest layer to the top one: where the middle runs, half the width, how far it slants and towards which side, and how thick it is. */
