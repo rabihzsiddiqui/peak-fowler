@@ -4,8 +4,8 @@ import type { Solid } from '../src/sim/room';
 
 const floor: Solid = { min: { x: -10, y: -1, z: -10 }, max: { x: 10, y: 0, z: 10 }, style: 'floor' };
 const crate: Solid = { min: { x: 2, y: 0, z: -2 }, max: { x: 4, y: 3, z: 2 }, style: 'crate' };
-const ramp: Solid = { min: { x: -8, y: 0, z: -2 }, max: { x: -4, y: 2, z: 2 }, rise: '-x', style: 'platform' };
-const near = (x: number, y: number, z = 0) => faceNear({ x, y, z }, [floor, crate, ramp]);
+const stairs: Solid = { min: { x: -8, y: 0, z: -2 }, max: { x: -4, y: 2, z: 2 }, rise: '-x', style: 'platform' };
+const near = (x: number, y: number, z = 0) => faceNear({ x, y, z }, [floor, crate, stairs]);
 
 describe('where a blast leaves its mark', () => {
   it('is the ground under it, also when it goes off in the air', () => {
@@ -28,7 +28,7 @@ describe('where a blast leaves its mark', () => {
     expect(face.at.x).toBeLessThan(2);
   });
 
-  it('leans with a ramp', () => {
+  it('leans with a flight of stairs', () => {
     const face = near(-6, 1)!;
     expect(face.at.y).toBeCloseTo(1);
     expect(face.normal.x).toBeGreaterThan(0.3);

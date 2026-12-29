@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { curve, cut, type Point, ribbon } from '../src/render/needlework';
+import { curve, cut, type Point, ribbon, within } from '../src/render/needlework';
 
 const area = (p: readonly Point[]) => p.reduce((sum, [x, y], i) => sum + x * p[(i + 1) % p.length]![1] - p[(i + 1) % p.length]![0] * y, 0) / 2;
 /** A panel with a curved side, a point and a notch. */
@@ -29,6 +29,24 @@ describe('cutting cloth', () => {
     const open = [...edges].filter(([, count]) => count === 1).map(([name]) => name.split(',').map((i) => points[+i]!));
     const length = (line: readonly Point[]) => line.reduce((sum, [x, y], i) => sum + Math.hypot(line[(i + 1) % line.length]![0] - x, line[(i + 1) % line.length]![1] - y), 0);
     expect(open.reduce((sum, edge) => sum + length(edge) / 2, 0)).toBeCloseTo(length(PANEL), 3);
+  });
+});
+
+describe('what lies under other cloth', () => {
+  const SQUARE: Point[] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+
+  it('is measured from the edge that covers it', () => {
+    expect(within(SQUARE, [0.5, 0.7])).toBeCloseTo(0.3);
+    expect(within([...SQUARE].reverse(), [0.5, 0.7])).toBeCloseTo(0.3);
+    expect(within(SQUARE, [1.5, 0.5])).toBeCloseTo(-0.5);
+    expect(within(SQUARE, [2, 2])).toBeCloseTo(-Math.SQRT2);
+    // Across it is an angle, which is less far on a narrow waist.
+    expect(within(SQUARE, [0.5, 0.7], 0.2)).toBeCloseTo(0.1);
+  });
+
+  it('counts a notch as outside', () => {
+    expect(within(PANEL, [0.6, 0.8])).toBeGreaterThan(0.05);
+    expect(within(PANEL, [0.8, 0.5])).toBeLessThan(0);
   });
 });
 

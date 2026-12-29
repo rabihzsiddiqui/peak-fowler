@@ -1,270 +1,206 @@
 import * as THREE from 'three';
 import type { Body } from './body';
-import { type Cut, type Hold, Pattern, type Piece, Sheet } from './fabric';
-import { Needlework, type Point } from './needlework';
-import { type Dyes, keep, surface } from './palette';
+import { type Cut, type Hold, type Piece, Sheet } from './fabric';
+import { deep } from './garb';
+import { curve, Needlework, type Point, through } from './needlework';
+import { css, type Dyes, keep, surface } from './palette';
 import { scatter } from './scatter';
 
-// Kestrel's cape: heavy violet silk, gathered under a drape that lies off both shoulders, and cut into two long tails.
-// It is plain, with a rolled hem. What makes it rich are its pleats, the brushed light along them and its fine weave.
+// Kestrel's cape: two long tails of heavy violet cloth. Each is sewn on beside her collar, over the back of her shoulder, and
+// sweeps outwards in a crescent that ends in a point. They are matte, with a few long folds and a fine rolled hem.
 
 const { smoothstep, lerp } = THREE.MathUtils;
 
-/** How far the surface of her body is from the line up her middle, towards `out`, seen at an angle around her. */
-function reachOf(body: Body, angle: number, height: number, out: THREE.Vector3): number {
-  return body.onTorso(angle, height, 0, new THREE.Vector3()).setY(0).dot(out);
-}
+/** The tails move as one sheet that is cut in two: four columns for the one on her right, from its outer edge to its inner one, and four for the other. */
+const HALF = 4, CAPE = { columns: HALF * 2, rows: 9 };
+/** How far down a tail each row is. They lie closer together at the top, where the cloth lies on her back. */
+const DOWN = [0, 0.03, 0.09, 0.2, 0.34, 0.49, 0.65, 0.82, 1], ROWS = DOWN.map((_, row) => row);
+/** Its top edge: how far across the tail from its outer edge, how far aside, and how high. It lies over the ridge of her right shoulder, and ends behind that beside her collar. */
+const TOP = [[0, 0.106], [0.16, 0.0935], [0.333, 0.08], [0.5, 0.0665], [0.667, 0.053], [0.85, 0.0375, 1.4745], [1, 0.0195, 1.473]] as const;
+/** Both edges of her right tail below that: how far down the tail, how far aside, how high and how far back. They follow the sheet, but the tails are wider and longer than there. */
+const OUTER = [[0.03, 0.131, 1.413, 0.054], [0.055, 0.149, 1.377, 0.066], [0.14, 0.206, 1.284, 0.073], [0.25, 0.286, 1.162, 0.08], [0.38, 0.39, 1.016, 0.112], [0.52, 0.48, 0.862, 0.172], [0.66, 0.518, 0.702, 0.202], [0.82, 0.503, 0.52, 0.202], [1, 0.418, 0.316, 0.2]] as const;
+const INNER = [[0.03, 0.0205, 1.43, 0.071], [0.055, 0.023, 1.404, 0.088], [0.14, 0.035, 1.31, 0.11], [0.25, 0.064, 1.187, 0.145], [0.38, 0.114, 1.036, 0.21], [0.52, 0.19, 0.876, 0.274], [0.66, 0.276, 0.718, 0.3], [0.82, 0.355, 0.532, 0.276], [1, 0.366, 0.328, 0.232]] as const;
+/** How much further aside her shoulder brings the outer edge when her arm hangs down, as it does on the sheet, than when it is held out at rest. */
+const SPREAD = 0.012;
+/** Where the seen cloth starts to run out to its point. */
+const TAPER = 0.76;
 
-/** The cape hangs from under the drape, across her back. It is cut into two tails, but moves as one. */
-const CAPE = { columns: 11, rows: 9 }, CAPE_LENGTH = 1.13;
-/** How far round it reaches to either side, from the middle of her back. */
-const CAPE_HALF = 1.35;
-/** Rows of it that the drape lies on. */
-const COVERED = 4;
-const capeTop = (body: Body) => body.rest.get('upperarm_r')!.start.y - 0.045;
-const capeColumn = (angle: number) => (angle / CAPE_HALF + 1) * 0.5 * (CAPE.columns - 1);
+/** The bones that the top of the cape goes along with. */
+export const SHOULDERS = ['spine_03', 'clavicle_l', 'clavicle_r', 'upperarm_l', 'upperarm_r'] as const;
 
+/** Every Kestrel's cape is cut the same. */
+let known: Cut | undefined;
 function capeCut(body: Body): Cut {
-  const top = capeTop(body), angleOf = (column: number) => ((column / (CAPE.columns - 1)) * 2 - 1) * CAPE_HALF;
-  // Mostly straight back, so that it hangs behind her arms and not around them.
-  const outwards = (column: number, out: THREE.Vector3) => out.set(-0.35 * Math.sin(angleOf(column)), 0, 1).normalize();
-  return {
+  if (known) return known;
+  const point = new THREE.Vector3(), edges = [OUTER, INNER].map((edge) => [0, 1, 2, 3].map((k) => edge.map((at): number => at[k]!)));
+  // Places on her right tail, at even steps across it and at these rows. Near the top there are more, because there it lies over her shoulder.
+  const steps = [0, 0.25, 0.5, 0.75, 1, 1.5, ...ROWS.slice(2)], net = TOP.map(([u, aside, high]) => {
+    const bow = Math.sin(u * Math.PI) * 0.018, [y, z] = high ? [high, body.behind('bodice', aside, high)!] : body.ridge('bodice', aside), top = [aside, y + 0.001, z + 0.002];
+    const below = (v: number) => [1, 2, 3].map((k) => lerp(through(edges[0]![0]!, edges[0]![k]!, v), through(edges[1]![0]!, edges[1]![k]!, v), u));
+    const down = steps.map((row, k) => {
+      if (!k) return top;
+      const v = through(ROWS, DOWN, row), [x, y, z] = (row < 1 ? below(DOWN[1]!).map((at, axis) => lerp(top[axis]!, at, row)) : below(v)) as [number, number, number], ease = bow * smoothstep(row, 0, 3);
+      // It bows out a little between its edges, and lies on whatever is under it.
+      const back = row < 4 ? (body.behind('bodice', x, y) ?? -1) + lerp(0.003, 0.009, Math.min(1, row)) : -1;
+      return [x + ease * 0.5 - SPREAD * (1 - u) * smoothstep(row, 0, 1), y, Math.max(row < 1 ? -1 : z + ease, back)];
+    }).map((place, k) => {
+      // Up on her shoulder that is not only behind it.
+      const row = steps[k]!, point = new THREE.Vector3(...place);
+      if (row > 2) return place;
+      const { at, out } = body.near('bodice', point), off = point.dot(out) - at.dot(out);
+      return point.addScaledVector(out, Math.max(0, lerp(0.001, 0.005, Math.min(1, row)) - off)).toArray();
+    });
+    return [0, 1, 2].map((axis) => down.map((place) => place[axis]!));
+  });
+  const places = TOP.map(([u]) => u);
+  /** Which tail a column belongs to, and how far across it is, from the outer edge to the inner one. */
+  const place = (column: number) => (column < HALF - 0.5 ? { side: 1, in: column / (HALF - 1) } : { side: -1, in: 1 - (column - HALF) / (HALF - 1) });
+  const cut: Cut = {
     ...CAPE,
     closed: false,
+    split: HALF - 1,
+    yields: 0.08,
     air: 0.95,
     lift: 0.7,
     surface(column, row, out) {
-      const angle = angleOf(column), v = row / (CAPE.rows - 1), wide = 0.165 + 0.3 * Math.max(0, v) ** 1.1;
-      out.set(-Math.sin(angle) * wide, top - CAPE_LENGTH * v, Math.cos(angle) * (0.09 + (wide - 0.165) * 1.1 + 0.03 * Math.max(0, v)));
+      const { side, in: u } = place(column), [x, y, z] = [0, 1, 2].map((axis) => through(places, net.map((down) => through(steps, down[axis]!, row)), u)) as [number, number, number];
+      out.set(side * x, y, z);
     },
-    outwards,
-    body: (column, height) => (height < 0.9 ? 0 : 0.012 + reachOf(body, Math.PI + angleOf(column), height, outwards(column, new THREE.Vector3()))),
+    outwards(column, out) {
+      const { side, in: u } = place(column);
+      out.set(side * lerp(0.55, 0.12, u), 0, 1).normalize();
+    },
+    body(column, height) {
+      if (height < 0.9) return 0;
+      const { side, in: u } = place(column), out = new THREE.Vector3();
+      cut.outwards(column, out);
+      // The way out from the line up her middle to her back there, seen from the side that the cloth is on.
+      const back = 0.01 + body.onTorso(Math.PI - side * lerp(1.1, 0.3, u), height, 0, point).setY(0).dot(out);
+      // At rest it lies where it was cut to lie.
+      let row = 0;
+      while (row < CAPE.rows - 1 && (cut.surface(column, row, point), point.y > height)) row += 0.25;
+      return Math.min(back, point.setY(0).dot(out) - 0.004);
+    },
+    sewn(column) {
+      cut.surface(column, 0, point);
+      return body.near('bodice', point).holds.map(([bone, share]): Hold => [Math.max(0, SHOULDERS.indexOf(bone as (typeof SHOULDERS)[number])), share]);
+    },
   };
+  return (known = cut);
 }
 
-/** How many pleats each tail is gathered into. */
-const PLEATS = 7;
-/** Makes some pleats broad and others narrow. `evenly` turns a place among them back into a place on the tail. */
-const uneven = (u: number) => u + 0.045 * Math.sin(u * 13);
-function evenly(pleats: number): number {
-  let u = pleats;
-  for (let i = 0; i < 12; i++) u = pleats - 0.045 * Math.sin(u * 13);
-  return u;
-}
-/** The pleats at a place on a tail, from -1 in the creases to 1 on the ridges. They sway a little on the way down. */
-const pleat = (u: number, v: number) => Math.cos((uneven(u) * PLEATS + 0.22 * Math.sin(v * 5 + u * 4)) * Math.PI * 2);
+/** The long folds at a place on a tail, from -1 in the creases to 1 on the ridges. They are uneven, and drift a little on the way down. */
+const FOLDS = [[0.09, 0.028, 0.6], [0.23, 0.036, 1], [0.39, 0.048, 0.8], [0.55, 0.034, 0.9], [0.72, 0.042, 1], [0.88, 0.026, 0.6]] as const;
+const fold = (u: number, v: number) => FOLDS.reduce((sum, [at, wide, deep], i) => sum - deep * Math.exp(-(((u - at - 0.05 * Math.sin(v * 5 + i * 2)) / (wide * (1 + v))) ** 2)), 0.25);
 
-/** One of the two long tails, which curves outwards to a point. */
 const tail = (side: number): Piece => ({
-  around: 35,
-  along: 24,
-  place(across, v) {
-    // Turned round, so that its right side faces out.
-    const u = 1 - across, taper = v < 0.55 ? 1 : 1 - ((v - 0.55) / 0.45) ** 1.6, spread = (0.6 + v * 0.1) * lerp(0.62, 1, smoothstep(v, 0.1, 0.34));
-    const angle = side * (0.08 - spread - 0.35 * v ** 2) + (u - 0.5) * 2 * spread * taper * (1 - 0.15 * v);
-    // It is drawn together under the drape. The pleats are tight there, and open into a few wide folds. Where the tails meet at the top, one lies on the other.
-    const folds = pleat(outer(u, side), v) * 0.0048 * (1 - 0.7 * smoothstep(v, 0.15, 0.75)) * smoothstep(1 - v, 0, 0.25) + Math.sin(u * Math.PI * 3) * 0.018 * v;
-    return [capeColumn(angle), v * (CAPE.rows - 1), folds + (side > 0 ? 0.004 : 0)];
+  around: 24,
+  along: 42,
+  place(across, t) {
+    // Across from the outer edge to the inner one, turned round so that its right side faces out.
+    const u = side > 0 ? 1 - across : across, row = t * (CAPE.rows - 1), v = through(ROWS, DOWN, row);
+    const taper = v < TAPER ? 1 : 1 - ((v - TAPER) / (1 - TAPER)) ** 3, wide = 0.5 + (u - 0.5) * Math.max(taper, 0);
+    const lift = 0.004 * smoothstep(v, 0, 0.03) + fold(u, v) * 0.0055 * smoothstep(v, 0.01, 0.16) * taper;
+    return [side > 0 ? wide * (HALF - 1) : HALF + (1 - wide) * (HALF - 1), row, lift];
   },
-  picture: (across, v) => [outer(1 - across, side) * TAIL, 1 - v],
+  picture: (across, t) => [side > 0 ? 1 - across : across, 1 - stretch(through(ROWS, DOWN, t * (CAPE.rows - 1)))],
 });
-/** The way across a tail, from the edge at her side to the one in the middle. The two tails mirror each other. */
-const outer = (u: number, side: number) => (side > 0 ? u : 1 - u);
+/** The picture gives the top of a tail more room, where there is more to see from close by. */
+const stretch = (v: number) => Math.max(0, v) ** 0.75;
 
 // ---- Its cloth ----
 
-/** The picture's size, and how much of its width the tails have. The drape has the rest, lying on its side. */
-const SIZE = 1024, TAIL = 0.5;
-
+const W = 512, H = 1024;
 /** Every cape has the same folds, and its picture is painted once for each colour. */
 const pictures = new Map<number, THREE.Texture>();
 let folds: THREE.Texture | undefined;
 
-function silk(dyes: Dyes): THREE.MeshStandardMaterial {
+function cloth(dyes: Dyes): THREE.MeshStandardMaterial {
   let map = pictures.get(dyes.violet);
   if (!map) {
     const art = paint(dyes);
     pictures.set(dyes.violet, (map = keep(art.picture())));
-    folds ??= keep(art.facing(3.2));
+    folds ??= keep(art.facing(3));
   }
-  const cloth = surface(0xffffff, { map, facing: folds, doubleSided: true, outward: true, roughness: 0.56, rim: 0.32, inside: 0.6, glow: 0.24, weave: { repeat: [70, 70], strength: 0.2 } });
+  const made = surface(0xffffff, { map, facing: folds, doubleSided: true, outward: true, roughness: 0.68, rim: 0.3, inside: 0.85, glow: 0.24, weave: { repeat: [26, 90], strength: 0.2 } });
   // The night is so blue that violet turns black in it without a little light of its own.
-  cloth.emissiveMap = map;
-  return cloth;
+  made.emissiveMap = map;
+  return made;
 }
 
 function paint(dyes: Dyes): Needlework {
-  const art = new Needlework(SIZE, SIZE), { colour: c, height: h } = art, random = scatter(31), wide = SIZE * TAIL;
+  const art = new Needlework(W, H), { colour: c, height: h } = art, random = scatter(31);
   const tone = (color: number, light: number, alpha = 1) => {
     const made = new THREE.Color(color).multiplyScalar(light);
     return `rgb(${[made.r, made.g, made.b].map((x) => Math.round(255 * Math.min(1, new THREE.Color(x, x, x).convertLinearToSRGB().r))).join(' ')} / ${alpha})`;
   };
   const { violet, bright } = dyes, crease = tone(new THREE.Color(violet).lerp(new THREE.Color(dyes.navy), 0.3).getHex(), 0.5), light = tone(bright, 1.05);
+  const dot = ([u, v]: Point): Point => [u * W, stretch(v) * H];
+  const line = (points: readonly Point[], closed = false) => {
+    const path = new Path2D();
+    for (const point of points) path.lineTo(...dot(point));
+    if (closed) path.closePath();
+    return path;
+  };
+  /** A line down the cape that goes along with its folds. */
+  const down = (u: number, from: number, to: number, i = 0) => line(Array.from({ length: 13 }, (_, k): Point => {
+    const v = lerp(from, to, k / 12);
+    return [u + 0.05 * Math.sin(v * 5 + i * 2), v];
+  }));
   /** A soft brush stroke, in the colour and in the height: several on top of each other, each narrower than the last. */
-  const brush = (path: Path2D, color: string, alpha: number, width: number, level?: number, deep = 0) => {
+  const brush = (path: Path2D, color: string, alpha: number, width: number, level?: number, strong = 0) => {
     c.strokeStyle = color, h.strokeStyle = `rgb(${level} ${level} ${level})`;
     for (const share of [1, 0.72, 0.46, 0.24]) {
       c.globalAlpha = alpha / 4, c.lineWidth = width * share, c.stroke(path);
-      if (level !== undefined) h.globalAlpha = deep / 4, h.lineWidth = width * share, h.stroke(path);
+      if (level !== undefined) h.globalAlpha = strong / 4, h.lineWidth = width * share, h.stroke(path);
     }
     c.globalAlpha = h.globalAlpha = 1;
   };
-  /** Clips both pictures to a part of the cape while it is painted. */
-  const within = (x: number, width: number, draw: () => void) => {
-    for (const each of [c, h]) each.save(), each.beginPath(), each.rect(x, 0, width, SIZE), each.clip(), (each.lineCap = 'round');
-    draw();
-    for (const each of [c, h]) each.restore();
-  };
-  const line = (points: Point[]) => {
-    const path = new Path2D();
-    for (const point of points) path.lineTo(...point);
-    return path;
-  };
-  /** A seam sewn along a hem, and the hem's rolled edge. */
-  const hem = (edge: Path2D, seam: Path2D) => {
-    art.seam(seam, 0.5, 1.6);
-    art.piping(edge, tone(violet, 1), 9);
-  };
+  c.lineCap = h.lineCap = 'round';
 
-  // The tails: deep violet under the drape, and lighter towards their tips.
-  within(0, wide, () => {
-    const fade = c.createLinearGradient(0, 0, 0, SIZE);
-    for (const [at, color, light] of [[0, violet, 0.36], [0.2, violet, 0.5], [0.42, violet, 0.64], [0.72, violet, 0.8], [1, bright, 0.8]] as const) fade.addColorStop(at, tone(color, light));
-    c.fillStyle = fade;
-    c.fillRect(0, 0, wide, SIZE);
-    /** A line down the cape that goes along with the pleats. */
-    const down = (u: number, from: number, to: number) => line(Array.from({ length: 13 }, (_, i) => {
-      const v = lerp(from, to, i / 12);
-      return [(u - (0.22 / PLEATS) * Math.sin(v * 5 + u * 4)) * wide, v * SIZE];
-    }));
-    for (let k = 0; k <= PLEATS; k++) {
-      const dark = 0.36 + random() * 0.3, long = 0.5 + random() * 0.42;
-      // Each crease is deep where it is gathered, and runs out further down.
-      for (const share of [1, 0.7, 0.4]) brush(down(evenly((k - 0.5) / PLEATS), 0, long * share), crease, dark * 0.4, 34 - 8 * share, 98, 0.36);
-      for (const share of [1, 0.6]) brush(down(evenly((k + (random() - 0.5) * 0.2) / PLEATS), 0.1, long * share + 0.1), light, 0.09, 34, 160, 0.3);
-    }
-    // Fine creases between them, and light brushed along the threads.
-    for (let i = 0; i < 26; i++) {
-      const from = random() * 0.5;
-      brush(down(random(), from, from + 0.2 + random() * 0.4), crease, 0.16, 5 + random() * 9, 112, 0.5);
-    }
-    for (let i = 0; i < 300; i++) {
-      const from = random() * 0.95 - 0.1, kind = random();
-      brush(down(random(), from, from + 0.08 + random() * 0.34), kind < 0.5 ? crease : light, (kind < 0.5 ? 0.13 : 0.07) + 0.08 * smoothstep(from, 0.4, 0.9), 1.2 + random() * 3.4, kind < 0.5 ? 122 : 134, 0.7);
-    }
-    for (const side of [0, 1]) {
-      const at = (off: number) => Math.abs(side * wide - off);
-      hem(line([[at(4), 0], [at(4), SIZE]]), line([[at(19), 0], [at(19), SIZE]]));
-    }
+  const fade = c.createLinearGradient(0, 0, 0, H);
+  for (const [at, shade] of [[0, 0.62], [0.3, 0.72], [0.65, 0.78], [1, 0.7]] as const) fade.addColorStop(at, tone(violet, shade));
+  c.fillStyle = fade;
+  c.fillRect(0, 0, W, H);
+  FOLDS.forEach(([at, wide, deep], i) => {
+    brush(down(at, 0, 1, i), crease, 0.38 * deep, wide * 2.4 * W, 104, 0.4);
+    brush(down(at + wide * 1.7, 0, 1, i), light, 0.12, wide * 1.8 * W, 152, 0.3);
   });
-
-  // The drape: across is from its rolled top edge down to its hem, and down is all the way round her, with her back in the middle.
-  within(wide, SIZE - wide, () => {
-    const high = SIZE - wide, fade = c.createLinearGradient(wide, 0, SIZE, 0);
-    for (const [at, light] of [[0, 0.6], [0.12, 0.74], [0.35, 0.56], [0.8, 0.66], [1, 0.76]] as const) fade.addColorStop(at, tone(violet, light));
-    c.fillStyle = fade;
-    c.fillRect(wide, 0, high, SIZE);
-    /** A fold that starts at one of the front edges, or at the top, and falls more steeply the further back it gets. */
-    const fold = (half: number, start: number, drop: number, long: number) => {
-      const points: Point[] = [];
-      let v = drop;
-      for (let i = 0; i <= 16; i++) {
-        const t = start + (long * i) / 16;
-        points.push([wide + v * high, (half ? 1 - t / 2 : t / 2) * SIZE]);
-        v += (0.3 + 4.5 * smoothstep(t, 0.25, 0.8)) * (long / 16);
-      }
-      return line(points);
-    };
-    for (const half of [0, 1]) within(wide, high, () => {
-      // The folds from both sides end at the middle of her back.
-      const middle = new Path2D();
-      middle.rect(wide, (half * SIZE) / 2, high, SIZE / 2);
-      c.clip(middle), h.clip(middle);
-      const spread = (deep: number, count: number, draw: (path: Path2D, k: number) => void) => {
-        for (let k = 0; k < count; k++) {
-          const at = (k + random() * 0.6) / count, front = at < 0.4;
-          draw(front ? fold(half, 0, at * 2.2 + 0.04, deep * (0.6 + random() * 0.5)) : fold(half, (at - 0.4) * 1.6, 0.02, deep * (0.35 + random() * 0.4)), k);
-        }
-      };
-      spread(0.75, 13, (path) => { for (const wider of [1, 0.5]) brush(path, crease, 0.3, 30 * wider, 96, 0.36); });
-      spread(0.7, 13, (path) => brush(path, light, 0.07, 30, 158, 0.3));
-      spread(0.6, 150, (path, k) => brush(path, k % 2 ? crease : light, k % 2 ? 0.14 : 0.07, 1.2 + random() * 3, k % 2 ? 120 : 135, 0.7));
-    });
-    hem(line([[SIZE - 5, 0], [SIZE - 5, SIZE]]), line([[SIZE - 26, 0], [SIZE - 26, SIZE]]));
-    for (const y of [4, SIZE - 4]) art.piping(line([[wide, y], [SIZE, y]]), tone(violet, 1), 7);
-  });
+  // Finer creases between them, and light brushed along the threads.
+  for (let i = 0; i < 24; i++) {
+    const from = random() * 0.6, at = random();
+    brush(down(at, from, from + 0.15 + random() * 0.4, i), i % 3 ? crease : light, i % 3 ? 0.2 : 0.1, 5 + random() * 12, i % 3 ? 114 : 142, 0.5);
+  }
+  for (let i = 0; i < 260; i++) {
+    const from = random() * 1.05 - 0.1, dark = random() < 0.5;
+    brush(down(random(), from, from + 0.06 + random() * 0.3, i), dark ? crease : light, dark ? 0.12 : 0.08, 1 + random() * 3, dark ? 122 : 134, 0.7);
+  }
+  // The rolled hem, with a seam beside it.
+  c.lineCap = h.lineCap = 'butt';
+  for (const side of [0, 1]) {
+    const at = (off: number) => Math.abs(side - off / W);
+    art.seam(line([[at(15), 0], [at(15), 1]]), 0.5, 1.6);
+    art.piping(line([[at(3), 0], [at(3), 1]]), tone(bright, 0.8), 5);
+  }
+  // Over her shoulder it turns into the blue of her bodice.
+  const over = c.createRadialGradient(0, 0, 0, 0, 0, 1), clear = new THREE.Color(deep(dyes));
+  for (const [at, strong] of [[0, 1], [0.3, 1], [0.55, 0.6], [0.8, 0.15], [1, 0]] as const) over.addColorStop(at, tone(clear.getHex(), 0.9, strong));
+  c.save(), c.scale(0.62 * W, stretch(0.055) * H);
+  c.fillStyle = over, c.fillRect(0, 0, 1, 1), c.restore();
+  // A pointed flap of her bodice's blue is sewn down over the top of it.
+  const flap = [...curve([[0.3, -0.02], [0.35, 0.012], [0.42, 0.034], [0.49, 0.06]], 0.02), ...curve([[0.49, 0.06], [0.54, 0.036], [0.62, 0.012], [0.67, -0.02]], 0.02)];
+  const blue = line(flap, true);
+  c.fillStyle = css(deep(dyes));
+  c.fill(blue);
+  h.fillStyle = 'rgb(168 168 168)';
+  h.fill(blue);
+  art.seam(line(flap), 1, 4);
   return art;
 }
 
-// ---- The drape ----
-
-/**
- * The top of the cape. It starts beside the neckline, falls off both shoulders and wraps the upper arms, and closes across the
- * back on top of the tails. The parts lying on the arms move with them, and the part at the back moves with the cape.
- */
-export class Drape {
-  readonly mesh: THREE.Mesh;
-  private shoulder: THREE.Vector3;
-
-  constructor(body: Body, private cape: Sheet, cloth: THREE.Material) {
-    this.shoulder = body.rest.get('upperarm_r')!.start;
-    const level = this.shoulder.y, chest = cape.spare, point = new THREE.Vector3(), behind = new THREE.Vector3();
-    const pattern = new Pattern();
-    pattern.grid(112, 22, (across, v) => {
-      // Turned round, so that its right side faces out.
-      const u = 1 - across;
-      // Measured from the front. The front edges run outwards as they fall, so the bodice stays in view.
-      const open = lerp(0.62, 1.2, v ** 0.8);
-      const angle = Math.PI + (u * 2 - 1) * (Math.PI - open);
-      const from = Math.min(angle, Math.PI * 2 - angle);
-      const top = level + 0.05 - 0.088 * smoothstep(from, 0.55, 1.35) + 0.03 * smoothstep(from, 1.9, Math.PI);
-      const fall = 0.09 + 0.1 * smoothstep(from, 0.6, 1.5) + 0.09 * smoothstep(from, 1.7, 2.7) + 0.012 * Math.sin(from * 9);
-      const y = top - fall * v;
-      body.onTorso(angle, Math.min(y, level + 0.055), 0.015, point);
-      // Wide enough at the sides to go around the arms.
-      const armed = smoothstep(level + 0.045 - y, 0, 0.09);
-      const oval = Math.hypot(Math.sin(angle) / (0.212 + 0.02 * v), Math.cos(angle) / (Math.cos(angle) > 0 ? 0.142 : 0.125));
-      const reach = lerp(Math.hypot(point.x, point.z), Math.max(1 / oval, Math.hypot(point.x, point.z)), armed);
-      // A rolled upper edge, and folds that fan out from the neckline.
-      const roll = 0.007 * Math.exp(-(((v - 0.08) / 0.1) ** 2));
-      const folds = (Math.sin(from * 9 - v * 5) * 0.0055 + Math.sin(from * 17 + v * 3) * 0.0025) * (0.35 + v);
-      point.set(Math.sin(angle) * (reach + roll + folds), y, -Math.cos(angle) * (reach + roll + folds));
-      // At the back it lies on the tails instead.
-      const back = smoothstep(from, 1.75, 2.35) * smoothstep(v, 0.05, 0.3), column = capeColumn(angle - Math.PI), row = ((level - 0.045 - y) / CAPE_LENGTH) * (CAPE.rows - 1);
-      point.lerp(cape.lie(column, Math.max(0, row), 0.02 + folds, behind).setY(y), back);
-      const arm = smoothstep(Math.abs(point.x), 0.11, 0.18) * smoothstep(level + 0.018 - y, 0.02, 0.1) * 0.9 * (1 - back);
-      // Only the cloth near the shoulder turns with the arm. The rest hangs from it.
-      const holds: Hold[] = [[chest, 1 - arm - back], [chest + (point.x > 0 ? 3 : 1) + (y < level - HANGS ? 1 : 0), arm]];
-      for (const [bone, share] of cape.holdFirmly(column, row)) holds.push([bone, share * back]);
-      return { point, holds, at: [lerp(TAIL, 1, v), 1 - u] };
-    });
-    this.mesh = pattern.mesh(cloth, cape.threads);
-  }
-
-  /** Moves the cloth with the arms, given how far each has turned from hanging straight down, left then right. */
-  follow(turns: THREE.Quaternion[]): void {
-    const { shoulder, cape } = this;
-    turns.forEach((turn, i) => {
-      TURN.makeRotationFromQuaternion(turn);
-      PIVOT.set(shoulder.x * (i ? 1 : -1), shoulder.y, shoulder.z);
-      TURN.setPosition(MOVED.copy(PIVOT).applyQuaternion(turn).negate().add(PIVOT));
-      cape.threads.set(cape.spare + 1 + i * 2, TURN);
-      // Below the edge that the arm carries, it hangs more and turns less.
-      MOVED.copy(PIVOT.setY(PIVOT.y - HANGS)).applyMatrix4(TURN);
-      TURN.makeRotationFromQuaternion(HALF.identity().slerp(turn, 0.6));
-      TURN.setPosition(MOVED.sub(PIVOT.applyMatrix4(TURN)));
-      cape.threads.set(cape.spare + 2 + i * 2, TURN);
-    });
-  }
-}
-
-/** How far below the shoulder the drape stops turning with the arm. */
-const HANGS = 0.1;
-const TURN = new THREE.Matrix4(), HALF = new THREE.Quaternion(), PIVOT = new THREE.Vector3(), MOVED = new THREE.Vector3();
-
-/** Makes her cape and drape. They hang from `chest`, which moves with her upper spine. */
-export function makeCape(body: Body, dyes: Dyes, chest: THREE.Group): { cape: Sheet; drape: Drape } {
-  const cloth = silk(dyes), cape = new Sheet(capeCut(body), COVERED, 5), drape = new Drape(body, cape, cloth);
-  chest.add(drape.mesh, cape.sew([-1, 1].map(tail), cloth));
-  return { cape, drape };
+/** Makes her cape. It hangs from `chest`, which moves with her upper spine. */
+export function makeCape(body: Body, dyes: Dyes, chest: THREE.Group): Sheet {
+  const cape = new Sheet(capeCut(body));
+  chest.add(cape.sew([-1, 1].map(tail), cloth(dyes)));
+  return cape;
 }

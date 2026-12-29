@@ -26,7 +26,12 @@ interface Placing {
   crease?: number;
   /** Darkens a part from place to place, as where it meets the ground. It gets the height before the part is moved. */
   shade?: (height: number) => number;
+  /** Colours a part from place to place, starting from the colour of its finish. It also gets the place before the part is moved. */
+  tint?: (color: THREE.Color, at: THREE.Vector3) => void;
 }
+
+/** Whether light gets into a box of the room. */
+export type Reached = (box: THREE.Box3) => boolean;
 
 /** Darkest where a thing stands on the floor. */
 export const grounded = (height: number) => 0.5 + 0.5 * THREE.MathUtils.smoothstep(height, 0, 0.14);
@@ -34,14 +39,14 @@ export const grounded = (height: number) => 0.5 + 0.5 * THREE.MathUtils.smoothst
 export class Fixtures {
   private parts: THREE.BufferGeometry[] = [];
 
-  add(shape: THREE.BufferGeometry, { color, rough, metal, glow = 0 }: Finish, { at, crease = 0.6, shade }: Placing = {}): this {
+  add(shape: THREE.BufferGeometry, { color, rough, metal, glow = 0 }: Finish, { at, crease = 0.6, shade, tint }: Placing = {}): this {
     const part = toCreasedNormals(shape, crease);
     for (const name of Object.keys(part.attributes)) if (name !== 'position' && name !== 'normal') part.deleteAttribute(name);
-    const pos = part.getAttribute('position'), { r, g, b } = new THREE.Color(color);
+    const pos = part.getAttribute('position'), own = new THREE.Color(color), here = new THREE.Color(), place = new THREE.Vector3();
     const colors = new Float32Array(pos.count * 3), finish = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
-      const light = shade ? shade(pos.getY(i)) : 1;
-      colors.set([r * light, g * light, b * light], i * 3);
+      tint?.(here.copy(own), place.fromBufferAttribute(pos, i));
+      (tint ? here : here.copy(own)).multiplyScalar(shade ? shade(pos.getY(i)) : 1).toArray(colors, i * 3);
       finish.set([rough, metal, glow], i * 3);
     }
     part.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -57,8 +62,9 @@ export class Fixtures {
     return this;
   }
 
-  build(): THREE.Mesh {
-    const material = surface(0xffffff, { coloured: true, rim: 0.6, grain: { strength: 0.3, scale: [12, 12, 12] } });
+  /** Parts that light has not `reached` throw no shadow. They stand in the shade of stone, which darkens all behind them already. */
+  build(reached: Reached = () => true): THREE.Mesh {
+    const material = surface(0xffffff, { coloured: true, rim: 0.6, grain: { strength: 0.3, scale: [12, 12, 12], flat: 0.65 } });
     const before = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
@@ -67,14 +73,28 @@ export class Fixtures {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vFinish;')
-        // Metal is smooth.
-        .replace('float grain = (', 'float grain = (1.0 - vFinish.y * 1.3) * (')
+        // Metal is smooth, and so is anything polished.
+        .replace('vec4 coarse = ', 'clear *= (1.0 - vFinish.y * 1.3) * smoothstep(0.3, 0.55, vFinish.x);\nvec4 coarse = ')
+        // What shines by itself needs no edge of light to stand out.
+        .replace('totalEmissiveRadiance += rimColor', 'totalEmissiveRadiance += (1.0 - smoothstep(0.0, 0.4, vFinish.z)) * rimColor')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x + grain * 0.35, 0.05, 1.0);')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vFinish.z;');
     };
     material.customProgramCacheKey = () => 'fixtures';
-    return shaded(new THREE.Mesh(mergeGeometries(this.parts), material));
+    const lit: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [];
+    for (const part of this.parts) {
+      part.computeBoundingBox();
+      (reached(part.boundingBox!) ? lit : dark).push(part);
+    }
+    // The lit parts come first, so that the shadow can stop after them.
+    const mesh = shaded(new THREE.Mesh(mergeGeometries([...lit, ...dark]), material)), { geometry } = mesh;
+    if (dark.length) {
+      const count = lit.reduce((sum, part) => sum + part.getAttribute('position').count, 0);
+      mesh.onBeforeShadow = () => geometry.setDrawRange(0, count);
+      mesh.onAfterShadow = () => geometry.setDrawRange(0, Infinity);
+    }
+    return mesh;
   }
 }
 

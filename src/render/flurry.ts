@@ -32,7 +32,7 @@ export class Flurry {
   private next = 0;
 
   constructor() {
-    const feather = strand([[0, 0, 1], [0, 0.1, 0.4], [0, 0.12, -0.3], [0, 0, -1]], 0.17, 0.035, [1, 0, 0], 0.4, 0.3);
+    const feather = strand([[0, 0, 1], [0, 0.1, 0.4], [0, 0.12, -0.3], [0, 0, -1]], 0.17, 0.035, [1, 0, 0], 0.4, 0.3, [6, 8]);
     this.mesh = new THREE.InstancedMesh(feather, surface(0xffffff, { rim: 0.8, roughness: 0.6 }), COUNT);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
@@ -72,9 +72,20 @@ export class Flurry {
 
   /** `eye` is the camera, which motes shrink away from so that none fills the view. */
   update(dt: number, eye?: THREE.Vector3): void {
-    const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
+    // As many are drawn as it takes to reach the last one in the air. Most of the time that is none.
+    let count = 0;
     this.motes.forEach((mote, i) => {
       mote.age += dt;
+      if (mote.age < mote.life) count = i + 1;
+    });
+    this.mesh.visible = count > 0;
+    if (!count) {
+      this.next = 0;
+      return;
+    }
+    this.mesh.count = count;
+    const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
+    this.motes.slice(0, count).forEach((mote, i) => {
       const left = Math.max(0, 1 - mote.age / mote.life);
       if (left > 0) {
         mote.speed.y -= mote.weight * dt;

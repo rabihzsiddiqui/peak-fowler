@@ -3,7 +3,7 @@ import { EMBER, HUNTERS, MINE, RAM, type HunterId } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type GameEvent, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
-import type { Theme } from '../sim/room';
+import type { Solid, Theme } from '../sim/room';
 import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
@@ -22,6 +22,7 @@ import { Dust } from './dust';
 import { groundOf, Shockwaves } from './shockwave';
 import { Eruptions, faceNear } from './eruption';
 import { Fireballs } from './fireball';
+import type { Reached } from './fixtures';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
@@ -31,19 +32,22 @@ import { forceOf, RELEASE, releaseOf } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
 import { growTogether } from './morph';
+import { looksDown } from './ownView';
 import { buildPickup, buildTarget } from './props';
 import { buildScenery, type Scenery } from './scenery';
 import { buildStands, type Stands } from './stands';
-import { LAYERS, reveal, Sight } from './sight';
 import { Shimmer } from './shimmer';
+import { LAYERS, reveal, Sight, watch } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
 import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
+import { stairsBy } from './treads';
 import { Tusk } from './tusk';
 import { nextGust, Wind } from './wind';
 import { WARD_LIGHT, wardOf } from './ward';
+import { World } from './world';
 
 const VERTICAL_FOV = 68;
 const RAY_POOL = 4;
@@ -56,6 +60,8 @@ const PUFF_TIME = 0.24;
 const FLIGHT = { out: 0.42, back: 0.34, from: 0.55, after: 0.07, wide: 17 };
 /** Metres behind the eyes where the back of the head is. Any closer, and the view is inside it. */
 const HEAD: Record<HunterId, number> = { kestrel: 0.3, tusk: 0.38 };
+/** Metres that your body keeps behind your eyes when you look down at it, so that the neck stays out of view. */
+const BACK: Record<HunterId, number> = { kestrel: 0.14, tusk: 0.17 };
 const FORM_CAMERA_DISTANCE = 4.2;
 const HAND_DEPTH = 0.62; // how far in front of the eye spells appear in first person, in metres
 const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its true path
@@ -131,7 +137,7 @@ type Glow = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 export class View {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private world = new THREE.Group();
+  private world = new World();
   private camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.05, 400);
   // The arm is drawn in a second pass, so it never pokes through walls.
   private armScene = new THREE.Scene();
@@ -178,6 +184,8 @@ export class View {
   rehearsed = false;
   private posing = false; // whether the last frame was drawn that way
   private sight!: Sight;
+  /** Every flight of stairs in the arena. */
+  private flights: Solid[] = [];
   private frame = 0;
   private outside = false; // whether your own hunter is in view
   private fov = VERTICAL_FOV;
@@ -218,6 +226,7 @@ export class View {
     shadow.normalBias = 0.03;
     Object.assign(shadow.camera, { near: 10, far: 110 });
     shadow.camera.layers.enable(LAYERS.shade);
+    watch(this.camera);
     this.fill.position.set(-8, 5, 12);
     this.scene.add(this.fill);
     // A little warmth keeps skin and gold from going grey.
@@ -282,12 +291,14 @@ export class View {
     this.rehearsed = false;
     this.theme = game.room.theme;
     this.applyLight();
-    this.scenery = buildScenery(game.room);
+    this.sight = new Sight(game.room, SKIES[this.theme].from.clone().normalize());
+    const reached: Reached = (box) => this.sight.reaches(box);
+    this.scenery = buildScenery(game.room, reached);
     this.scenery.adjust(this.graphics);
     this.world.add(this.scenery.group);
     this.stirring.enter(game.room);
     this.stirring.adjust(this.graphics);
-    this.sight = new Sight(game.room, SKIES[this.theme].from.clone().normalize());
+    this.flights = game.room.solids.filter((s) => s.rise);
     // Anything outside the shadows' reach would be lit through the walls.
     const { max } = game.room.solids.find((s) => s.style === 'floor')!;
     const reach = Math.hypot(max.x, max.z) + 1;
@@ -339,7 +350,7 @@ export class View {
       return add(object);
     };
     this.pickups = game.pickups.map((p) => at(buildPickup(p.kind), p.pos));
-    this.stands = buildStands(game.room.theme, game.pickups, game.room.pads);
+    this.stands = buildStands(game.room.theme, game.pickups, game.room.pads, reached);
     add(this.stands.group);
 
     const puff = new THREE.SphereGeometry(0.16, 28, 18);
@@ -371,7 +382,7 @@ export class View {
     this.rayCasts = [];
 
     if (this.arm) this.armScene.remove(this.arm.group);
-    this.arm = new CastingArm(game.players[0]!.hunter);
+    this.arm = new CastingArm(game.players[0]!.hunter, this.avatars[0]!.hunter.sleeve?.());
     this.armScene.add(this.arm.group);
     this.formBlend = this.through = this.lowered = this.rush = this.gust = this.quake = 0;
     this.carry = new Carry(game.players[0]!.hunter);
@@ -390,8 +401,9 @@ export class View {
     if (this.rehearsed) return;
     this.rehearsed = true;
     const { renderer } = this;
-    const size = renderer.getViewport(new THREE.Vector4());
+    const size = renderer.getViewport(new THREE.Vector4()), { layers } = this.sunlight[0]!.shadow.camera, shades = layers.mask;
     renderer.setViewport(0, 0, 4, 4);
+    layers.enableAll();
     for (const [scene, camera] of [[this.scene, this.camera], [this.armScene, this.armCamera]] as const) {
       const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
       scene.traverse((object) => {
@@ -403,7 +415,7 @@ export class View {
       for (const object of culled) object.frustumCulled = false;
       camera.layers.enableAll();
       renderer.render(scene, camera);
-      camera.layers.set(LAYERS.seen);
+      watch(camera);
       for (const object of hidden) object.visible = false;
       for (const object of culled) object.frustumCulled = true;
     }
@@ -411,6 +423,7 @@ export class View {
     const gl = renderer.getContext();
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     renderer.setViewport(size);
+    layers.mask = shades;
   }
 
   resize(): void {
@@ -704,7 +717,6 @@ export class View {
     this.lowered = this.inside ? this.lowered * Math.exp(-step * 13) : 1;
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
-    this.world.updateMatrixWorld();
     for (const { by, to, struck } of this.rayCasts.splice(0)) this.showRay(game, game.players[by]!, to, struck);
     this.updateShots(game, alpha, step);
     if (!this.showcase) for (const p of game.players) this.gleam(p, step);
@@ -816,7 +828,7 @@ export class View {
         y: pivot.y - dir.y * FORM_CAMERA_DISTANCE + 0.9,
         z: pivot.z - dir.z * FORM_CAMERA_DISTANCE,
       };
-      const clear = Math.max(0, (firstSolidHit(pivot, far, game.room.solids) ?? 1) - 0.06);
+      const clear = Math.max(0, (firstSolidHit(pivot, far, game.room.solids, 'steps') ?? 1) - 0.06);
       const behind = new THREE.Vector3().copy(pivot).lerp(new THREE.Vector3().copy(far), clear);
       // From above the animal, the way back levels out into a straight line through the head, along your gaze.
       const line = new THREE.Vector3().copy(dir).multiplyScalar(-Math.max(0, eyes.clone().sub(behind).dot(dir)));
@@ -832,7 +844,7 @@ export class View {
   private updateAvatar(game: Game, p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const avatar = this.avatars[p.id]!;
     const { hunter, form, change } = avatar;
-    const alive = p.health > 0, { fall } = avatar;
+    const alive = p.health > 0, { fall } = avatar, stairs = stairsBy(this.flights, pos);
     if (fall) this.scatterFall(p, fall, dt);
     // The body stays as it was at the final blow while it crumbles.
     const shown = alive || (!!fall && !fall.over);
@@ -842,7 +854,11 @@ export class View {
     // You see your own hunter for as long as the camera is outside their head. An animal has to be further from it, and a
     // wall close behind can stop the camera from ever getting that far.
     const own = p.id === 0 && !this.outside, clear = !own || this.camera.position.distanceTo(pos) > 1.2;
-    hunter.group.visible = shown && (!own || (alive ? !this.inside : clear && this.away > 1.1)) && hunterShows(change);
+    // From inside it, you see the rest of your body as you look down, and your shadow wherever it falls into view.
+    const reach = this.camera.fov / 2 - THREE.MathUtils.radToDeg(pitch), inside = own && alive && this.inside, within = inside && looksDown(reach, p.hunter);
+    const shade = inside && !within && this.graphics.shadows !== 'off' && this.sight.shaded(pos);
+    hunter.group.visible = shown && (!own || (alive ? !this.inside || within || shade : clear && this.away > 1.1)) && hunterShows(change);
+    hunter.own?.look(within ? reach : undefined);
     form.group.visible = shown && clear && animalShows(change);
 
     // In first person your own flames would hide everything, so the life bar burns instead.
@@ -851,10 +867,10 @@ export class View {
     }
 
     const seen = this.sight.of(pos);
-    reveal(hunter.group, seen);
+    reveal(hunter.group, shade ? 'shade' : seen, within ? hunter.own : undefined);
     reveal(form.group, seen);
-    const far = this.camera.position.distanceTo(pos), span = 2 * far * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const billow = seen === 'seen' && (far < 12 || (this.frame + p.id) % 2 === 0);
+    const far = this.camera.position.distanceTo(pos), span = 2 * far * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), near = far < 12 && !shade;
+    const billow = (seen === 'seen' || seen === 'bare') && (near || (this.frame + p.id) % 2 === 0);
 
     if (alive && p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible || own);
@@ -864,7 +880,7 @@ export class View {
       figure.group.position.copy(pos);
       // The boar leans by himself.
       figure.group.rotation.set(0, yaw, p.hunter === 'tusk' ? 0 : -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, span, billow: billow && figure.group.visible, heard: this.heard(p.id) });
+      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, span, billow: billow && figure.group.visible, heard: this.heard(p.id), climb: stairs && { stairs, pos, yaw }, within: own && alive ? 1 - ease(this.away, 0.05, 1) : 0 });
       if (!fall) continue;
       fall.carry(figure.group);
       figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));
@@ -877,22 +893,27 @@ export class View {
       // Fighting stances are lower than your view, and heads bob. Near the camera the body shifts a little, so that it
       // leaves from right between the eyes and goes back in there.
       const gap = EYES.copy(pos).setY(pos.y + EYE_HEIGHT).sub(hunter.eyes!.getWorldPosition(new THREE.Vector3())).clampLength(0, 0.6);
+      // Seen from inside, the feet stay on the ground, and the body a little further back.
+      const deep = 1 - ease(this.away, 0, HEAD[p.hunter]);
+      gap.y *= 1 - deep;
+      gap.x += Math.sin(yaw) * BACK[p.hunter] * deep;
+      gap.z += Math.cos(yaw) * BACK[p.hunter] * deep;
       hunter.group.position.addScaledVector(gap, (1 - ease(this.away, 0.8, 3)) * (1 - ease(change.amount, 0.1, 0.4)));
     }
-    if (alive && hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
+    if (alive && !inside && hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
       this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);
     }
-    this.ward(p, avatar, pos, dt);
+    this.ward(p, avatar, pos, dt, inside);
   }
 
   /** Someone who has just come back is made of light until they can be hurt. */
-  private ward(p: Player, avatar: Avatar, pos: THREE.Vector3, dt: number): void {
+  private ward(p: Player, avatar: Avatar, pos: THREE.Vector3, dt: number, inside: boolean): void {
     const { hunter, form, change } = avatar, left = p.health > 0 ? p.shield : 0, before = avatar.shield;
     avatar.shield = left;
     const tall = THREE.MathUtils.lerp(STAND_HEIGHT, HUNTERS[p.hunter].form.height, change.amount);
     const feet = pos.clone().applyMatrix4(this.camera.matrixWorldInverse), top = pos.clone().setY(pos.y + tall).applyMatrix4(this.camera.matrixWorldInverse);
     for (const { shine } of [hunter, form]) shine.guard(left, this.time, feet, top);
-    if (!hunter.group.visible && !form.group.visible) return;
+    if (inside || (!hunter.group.visible && !form.group.visible)) return;
     if (left > 0) {
       // Motes rise from wherever the light still is.
       const { front } = wardOf(left), at = { x: pos.x, y: pos.y + tall * THREE.MathUtils.lerp(front, 1, Math.random()), z: pos.z };

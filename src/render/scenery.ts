@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Room, Solid, SolidStyle, Theme } from '../sim/room';
+import { lowMist } from './banks';
 import { banners } from './banners';
 import { Beyond } from './beyond';
+import { masonry } from './blocks';
 import { type Fire, wallFires } from './fires';
-import { Fixtures } from './fixtures';
+import { Fixtures, type Reached } from './fixtures';
 import { mewsOrnaments } from './mews';
 import type { Graphics } from '../settings';
 import { discard } from './discard';
@@ -13,6 +15,8 @@ import { scatter } from './scatter';
 import { shelter } from './shelter';
 import { skyline, sliceOf } from './skyline';
 import { SKIES, skyOver } from './sky';
+import { bareStairs, stairs } from './stairs';
+import { stoneShades } from './stoneShades';
 import { carveStone, crated, weathered, wrapped } from './stonework';
 import { glowSprite, LEATHER, shaded } from './palette';
 
@@ -20,46 +24,40 @@ const MOTES = 260;
 
 interface Style {
   material: () => THREE.MeshStandardMaterial;
-  shape: (s: Solid) => THREE.BufferGeometry;
+  shape: (s: Solid, block: Block, solids: Solid[]) => THREE.BufferGeometry;
 }
+type Block = (s: Solid) => THREE.BufferGeometry;
 type Styles = Record<SolidStyle, Style>;
 
 /** Stone, wood and iron with real relief, each with its own shine and damp. */
 const CASTLE: Styles = {
   floor: { material: () => weathered('flagstones', 0xa9a8b6, { damp: 1 }), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
-  wall: { material: () => weathered('ashlar', 0x9a99a9, { damp: 0.7 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
-  platform: { material: () => weathered('ashlar', 0xc6c4d2, { damp: 0.6 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
-  crate: { material: () => weathered('planks', 0xffffff), shape: (s) => crated(solidGeometry(s), s) },
+  wall: { material: () => weathered('ashlar', 0x9a99a9, { damp: 0.7 }), shape: cut },
+  platform: { material: () => weathered('ashlar', 0xc6c4d2, { damp: 0.6 }), shape: cut },
+  crate: { material: () => weathered('planks', 0xffffff), shape: (s, block) => crated(block(s), s) },
 };
 /** The same stone, baked to rust and ochre, and dry but for a little seepage. */
 const MEWS: Styles = {
   floor: { material: () => weathered('flagstones', 0xc2a27c), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
-  wall: { material: () => weathered('ashlar', 0xb18a62, { damp: 0.25 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
-  platform: { material: () => weathered('ashlar', 0xd0a67a), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
-  crate: { material: () => weathered('planks', 0xffe2c0), shape: (s) => crated(solidGeometry(s), s) },
+  wall: { material: () => weathered('ashlar', 0xb18a62, { damp: 0.25 }), shape: cut },
+  platform: { material: () => weathered('ashlar', 0xd0a67a), shape: cut },
+  crate: { material: () => weathered('planks', 0xffe2c0), shape: (s, block) => crated(block(s), s) },
 };
 const LOOKS: Record<Theme, { styles: Styles; edges: number; motes: [number, number]; mist: [number, number] }> = {
   castle: { styles: CASTLE, edges: 0x8ea2ff, motes: [0x6f9bff, 0xa06bff], mist: [0x4a5bb8, 0x6a48b0] },
   mews: { styles: MEWS, edges: 0xffc98a, motes: [0xffb05e, 0xffd9a0], mist: [0xa0713f, 0x7d4a30] },
 };
 
-/** Box geometry for a solid, with its top corners lowered to form the slope of a ramp. */
 function solidGeometry(s: Solid): THREE.BufferGeometry {
   const size = new THREE.Vector3(s.max.x - s.min.x, s.max.y - s.min.y, s.max.z - s.min.z);
-  const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
-  geometry.translate(s.min.x + size.x / 2, s.min.y + size.y / 2, s.min.z + size.z / 2);
-  const pos = geometry.getAttribute('position');
-  if (s.rise) {
-    const axis = s.rise[1] as 'x' | 'z';
-    const lowSide = s.rise[0] === '+' ? s.min[axis] : s.max[axis];
-    for (let i = 0; i < pos.count; i++) {
-      const along = axis === 'x' ? pos.getX(i) : pos.getZ(i);
-      if (Math.abs(along - lowSide) < 1e-4) pos.setY(i, s.min.y);
-    }
-    geometry.computeVertexNormals();
-  }
-  return geometry;
+  return new THREE.BoxGeometry(size.x, size.y, size.z).translate(s.min.x + size.x / 2, s.min.y + size.y / 2, s.min.z + size.z / 2);
 }
+/** A ledge or a wall of cut stone, or the steps up to one. */
+function cut(s: Solid, block: Block, solids: Solid[]): THREE.BufferGeometry {
+  return s.rise ? stairs(s, solids) : wrapped(block(s), 'ashlar');
+}
+/** Which stone a solid is drawn in. */
+const drawnAs = (s: Solid): SolidStyle => (s.sill ? 'wall' : s.style);
 
 export interface Scenery {
   group: THREE.Group;
@@ -69,40 +67,41 @@ export interface Scenery {
   update(time: number, eye: THREE.Vector3): void;
 }
 
-/** Everything in a room that players cannot change. */
-export function buildScenery(room: Room): Scenery {
+/** Everything in a room that players cannot change. `reached` tells which places the light that casts shadows gets to. */
+export function buildScenery(room: Room, reached: Reached): Scenery {
   const group = new THREE.Group();
   const look = LOOKS[room.theme];
   shelter(room);
+  const { block } = masonry(room.solids);
   for (const style of Object.keys(look.styles) as SolidStyle[]) {
     const { material, shape } = look.styles[style];
-    const parts = room.solids.filter((s) => s.style === style).map(shape);
+    const parts = room.solids.filter((s) => drawnAs(s) === style).map((s) => shape(s, block, room.solids));
     if (!parts.length) continue;
     const mesh = new THREE.Mesh(mergeGeometries(parts), material());
     mesh.receiveShadow = true;
-    mesh.castShadow = style !== 'floor';
     group.add(mesh);
   }
-  // Edges catch a little moonlight, so ledges and ramps stay easy to read in the dark.
+  // Edges catch a little moonlight, so ledges and stairs stay easy to read in the dark.
   const raised = room.solids.filter((s) => s.style === 'platform' || s.style === 'crate');
+  group.add(stoneShades(room.solids));
   const ledges = new THREE.BufferGeometry();
-  ledges.setAttribute('position', new THREE.BufferAttribute(outerEdges(raised.map(solidGeometry), room.solids), 3));
+  ledges.setAttribute('position', new THREE.BufferAttribute(outerEdges(raised.map((s) => (s.rise ? bareStairs(s) : solidGeometry(s))), room.solids), 3));
   group.add(new THREE.LineSegments(ledges, new THREE.LineBasicMaterial({ color: look.edges, transparent: true, opacity: 0.32 })));
 
   const floor = room.solids.find((s) => s.style === 'floor')!;
   const top = Math.max(...room.solids.filter((s) => s.style === 'wall').map((s) => s.max.y));
-  const ornaments = room.theme === 'mews' ? mewsOrnaments(top) : castleOrnaments(floor, top);
+  const ornaments = room.theme === 'mews' ? mewsOrnaments(top, reached) : castleOrnaments(floor, top, reached);
   const mist = lowMist(floor, look.mist);
   const motes = driftingLights(floor, look.motes);
   const edge = Math.max(floor.max.x, floor.max.z);
   const castle = new THREE.Group();
   const beyond = new Beyond(room.theme);
   let built: Graphics['castle'] = 'off';
-  group.add(battlements(floor, top, room.theme), ornaments.group, deadWood(edge), castle, skyOver(room.theme), mist.group, motes.points);
+  group.add(battlements(floor, top, room.theme), ornaments.group, deadWood(edge), castle, skyOver(room.theme), mist.mesh, motes.points);
   return {
     group,
     adjust(graphics) {
-      carveStone(graphics.surfaces === 'deep', SKIES[room.theme].from);
+      carveStone(graphics.surfaces === 'deep', SKIES[room.theme]);
       mist.thicken(graphics.mist);
       ornaments.adjust(graphics);
       if (built === graphics.castle) return;
@@ -115,20 +114,20 @@ export function buildScenery(room: Room): Scenery {
     update(time, eye) {
       ornaments.update(time, eye);
       beyond.update(time);
-      mist.update(time, eye);
+      mist.update(time);
       motes.update(time);
     },
   };
 }
 
-function castleOrnaments(floor: Solid, top: number) {
+function castleOrnaments(floor: Solid, top: number, reached: Reached) {
   const fixtures = new Fixtures();
   const fires = wallFires(castleFires(floor, top), 'castle', fixtures);
   const cloths = banners(wallFaces(floor, 1.03).flatMap(({ x, z, turn }) => {
     const sideways = turn === 0 || turn === Math.PI;
     return [-7, 7].map((along) => ({ x: x + (sideways ? along : 0), y: top - 0.7, z: z + (sideways ? 0 : along), turn }));
   }), fixtures);
-  const group = new THREE.Group().add(fixtures.build(), cloths.mesh, fires.group);
+  const group = new THREE.Group().add(fixtures.build(reached), cloths.mesh, fires.group);
   return {
     group,
     adjust() {},
@@ -183,48 +182,6 @@ function castleFires(floor: Solid, top: number): Fire[] {
       return { pos: new THREE.Vector3(x + (sideways ? along : 0), height, z + (sideways ? 0 : along)), turn, lit };
     }),
   );
-}
-
-/** Slow banks of mist lying on the ground. Mist that can be stirred goes without them, because they would lie still in it. */
-function lowMist(floor: Solid, colours: [number, number]) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  const random = scatter(63);
-  for (let i = 0; i < 46; i++) {
-    const angle = random() * 7, far = random() * 36;
-    const x = 64 + Math.cos(angle) * far, y = 64 + Math.sin(angle) * far, r = 10 + random() * 16;
-    const puff = c.createRadialGradient(x, y, 0, x, y, r);
-    puff.addColorStop(0, 'rgb(255 255 255 / 0.16)');
-    puff.addColorStop(1, 'rgb(255 255 255 / 0)');
-    c.fillStyle = puff;
-    c.fillRect(0, 0, 128, 128);
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  const group = new THREE.Group();
-  const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const edge = floor.max.x - 1;
-  const banks = Array.from({ length: 22 }, (_, i) => {
-    const material = new THREE.MeshBasicMaterial({ map, color: colours[i % 3 ? 0 : 1], transparent: true, depthWrite: false, opacity: 0.3 });
-    const bank = new THREE.Mesh(geometry, material);
-    bank.scale.setScalar(9 + random() * 9);
-    bank.rotation.y = random() * 7;
-    group.add(bank);
-    return { bank, material, x: (random() * 2 - 1) * edge, z: (random() * 2 - 1) * edge, y: 0.12 + (i % 6) * 0.09, phase: random() * 7 };
-  });
-  return {
-    group,
-    thicken(amount: Graphics['mist']) {
-      banks.forEach(({ bank }, i) => (bank.visible = amount === 'full' || (amount === 'light' && i % 2 === 0)));
-    },
-    update(time: number, eye: THREE.Vector3) {
-      for (const { bank, material, x, z, y, phase } of banks) {
-        bank.position.set(x + Math.sin(time * 0.07 + phase) * 3, y, z + Math.cos(time * 0.05 + phase) * 3);
-        // A flat sheet seen from its own height would show as a line, so thin it out there.
-        material.opacity = 0.3 * Math.min(1, Math.abs(eye.y - y) * 0.9);
-      }
-    },
-  };
 }
 
 /** Small lights rising through the air, blue and violet. */

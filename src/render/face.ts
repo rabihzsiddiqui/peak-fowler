@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import type { Body } from './body';
+import { paintLips } from './lips';
 import { css, HERO, painted, rehue, surface } from './palette';
+import { NECK } from './skin';
 
 // Her face paint and eyes. Pictures are drawn as seen from the front and laid flat onto the head.
+
+const { lerp, smoothstep } = THREE.MathUtils;
 
 /** Half the width of the picture, in metres. */
 const HALF = 0.09;
@@ -35,6 +39,17 @@ function project(geometry: THREE.BufferGeometry, place: (x: number, y: number, z
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+/** Lays her neck in the shade of her jaw, which rises from her chin to below her ears. All Kestrels share the shape. */
+function shadeNeck(shape: THREE.BufferGeometry, eyes: number): void {
+  if (shape.hasAttribute('color')) return;
+  const position = shape.getAttribute('position'), colors = new Float32Array(position.count * 3), color = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const back = position.getZ(i), jaw = eyes - lerp(0.084, 0.05, smoothstep(back, -0.095, -0.01));
+    color.setRGB(1, 1, 1).lerp(NECK, smoothstep(jaw - position.getY(i), 0, 0.012) * smoothstep(back, -0.075, -0.045)).toArray(colors, i * 3);
+  }
+  shape.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
 /**
  * Skin with make-up. Units are those of tools/sculpt-face.mjs, about a millimetre, from the point between the
  * eyes, but with y pointing down. The eyelid lines match the ones there.
@@ -57,13 +72,18 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.restore();
     };
     c.lineCap = c.lineJoin = 'round';
-    soft(0, 39, 9, '222 124 112 / 0.22', 1.2); // the tip of the nose
-    soft(0, 86.5, 16, '222 140 126 / 0.22', 1.5); // the chin
+    soft(0, 41, 9, '224 120 104 / 0.2', 1.1); // the end of the nose
+    soft(0, 86.5, 16, '222 140 126 / 0.14', 1.5); // the chin
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
-      soft(44, 27, 24, '232 116 110 / 0.27', 1.2); // cheeks
-      soft(4.6, 43.8, 1.6, '150 74 68 / 0.5', 1.4); // nostrils
+      soft(43, 28, 25, '232 116 108 / 0.23', 1.2); // cheeks
+      // Her nostrils are small and soft, each a short arc on the underside of the nose.
+      soft(5, 43.7, 2.7, '178 84 68 / 0.5', 1.15);
+      c.fillStyle = c.shadowColor = 'rgb(132 58 48 / 0.62)';
+      c.shadowBlur = 5;
+      c.fill(new Path2D('M3.5 43.4 Q4.5 42.4 5.6 42.7 Q6.5 43 7 43.8 Q6 43.7 5.1 43.8 Q4.1 43.9 3.5 43.4 Z'));
+      c.shadowBlur = 0;
       // Warm brown under the brow and beside the bridge, and smoke at the outer corner.
       soft(17, -7, 17, '156 86 72 / 0.34', 0.8);
       soft(34, -12.5, 10, '150 80 66 / 0.5', 2.3);
@@ -98,25 +118,14 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.fillStyle = 'rgb(56 30 38 / 0.92)';
       c.fill(new Path2D(`${through([[38, 8.3], [46.3, 6.8], [51.2, 3.4], [54.4, -0.4], [57, -4.6]])} L55 -4.2 ${through([[53, -0.9], [50, 2.8], [45.7, 5.8], [38, 8]], 'L')} Z`));
       // Slim arched brows the colour of her hair, deepest at the inner end and fine at the outer one.
-      const hair = css(rehue(new THREE.Color(0x35588f), cloth).getHex());
+      const hair = css(rehue(new THREE.Color(0x36578a), cloth).getHex());
       c.fillStyle = c.shadowColor = hair;
       c.shadowBlur = 1.5;
-      c.fill(new Path2D(`${through([[16.6, -13.3], [18.8, -16], [23.2, -19.2], [28.5, -21.3], [34.5, -22.4], [42, -22.8], [51, -22.6], [61, -21.8]])} ${through([[61, -21.6], [52, -21], [45, -20], [38, -18.4], [31, -16.5], [24, -14.8], [16.6, -13.3]], 'L')} Z`));
+      c.fill(new Path2D(`${through([[18.4, -13.6], [19.6, -15.8], [23.6, -18.9], [28.5, -21], [34.5, -22.2], [42, -22.7], [51, -22.5], [61, -21.8]])} ${through([[61, -21.6], [52, -21.2], [45, -20.4], [38, -19], [31, -17.1], [25, -15.2], [20.6, -13.2], [18.4, -13.6]], 'L')} Z`));
       c.shadowBlur = 0;
       c.restore();
     }
-    // Lips.
-    c.translate(0, -1.9);
-    c.shadowBlur = 3;
-    c.fillStyle = c.shadowColor = '#cc5063';
-    c.fill(new Path2D('M-16 61.7 Q-9 59.9 -3.4 58.3 Q0 59.6 3.4 58.3 Q9 59.9 16 61.7 Q0 64.4 -16 61.7 Z'));
-    c.fillStyle = c.shadowColor = '#ea7383';
-    c.fill(new Path2D('M-13.6 62.2 Q0 64.2 13.6 62.2 Q8.6 70.2 0 70.4 Q-8.6 70.2 -13.6 62.2 Z'));
-    c.shadowBlur = 0;
-    soft(0, 67, 4, '255 214 216 / 0.45', 1.5);
-    c.strokeStyle = 'rgb(132 34 52 / 0.85)';
-    c.lineWidth = 0.8;
-    c.stroke(new Path2D('M-17 60.7 Q-7 63 0 62 Q7 63 17 60.7'));
+    paintLips(c, 512, (UNIT * 512) / HALF);
   });
 }
 
@@ -209,7 +218,8 @@ export function wearFace(body: Body, cloth?: number): { face: THREE.Mesh; lashes
   const shape = body.geometry('head');
   // The back of her head takes its colour from the plain lower edge, so the face does not show there too.
   project(shape, (x, y, z) => [0.5 - x / (HALF * 2), z > 0 ? 0.01 : 0.5 + (y - head.eyes) / (HALF * 2)]);
-  const skin = surface(0xffffff, { map: faceTexture(cloth), roughness: 0.62, rim: 0.2 });
+  shadeNeck(shape, head.eyes);
+  const skin = surface(0xffffff, { map: faceTexture(cloth), roughness: 0.66, rim: 0.12, coloured: true });
   // Hair shades the whole face, so give it a little light of its own to stay readable.
   skin.emissive.set(0xffffff);
   skin.emissiveMap = skin.map;

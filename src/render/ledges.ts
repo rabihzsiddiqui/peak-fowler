@@ -1,17 +1,17 @@
 import * as THREE from 'three';
-import { topAt } from '../sim/collision';
+import { treadAt } from '../sim/collision';
 import type { Solid } from '../sim/room';
 
 const PIECE = 0.25; // metres
 const BESIDE = 0.02; // how far to each side of an edge to look
 
 /**
- * The outer edges of a room's ledges, ramps and crates, as pairs of points. Rooms are put together from boxes that touch,
+ * The outer edges of a room's ledges, stairs and crates, as pairs of points. Rooms are put together from boxes that touch,
  * so the edges where two of them meet in a flat surface, or where one stands on another, are left out.
  */
 export function outerEdges(shapes: THREE.BufferGeometry[], solids: Solid[]): Float32Array {
   const filled = ({ x, y, z }: THREE.Vector3) =>
-    solids.some((s) => x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && y > s.min.y && y < topAt(s, x, z));
+    solids.some((s) => x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && y > s.min.y && y < treadAt(s, x, z));
   const kept: number[] = [];
   const from = new THREE.Vector3(), to = new THREE.Vector3(), way = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3();
   const middle = new THREE.Vector3(), near = new THREE.Vector3();

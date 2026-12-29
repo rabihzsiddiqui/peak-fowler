@@ -75,6 +75,7 @@ function blank(size: number): Surface {
 }
 
 interface Masonry {
+  /** How high each row of stones is, from the bottom of the picture up, and how wide the stones may be. */
   courses: number[];
   widths: [number, number];
   /** Half the gap between two stones, and how far their edges are rounded off. All in metres. */
@@ -92,61 +93,94 @@ interface Masonry {
   seed: number;
 }
 
+const STONE: Record<Exclude<ReliefKind, 'planks'>, Masonry> = {
+  ashlar: {
+    courses: [0.42, 0.55, 0.36, 0.6, 0.45, 0.5, 0.4, 0.72], widths: [0.5, 1.15],
+    joint: 0.009, bevel: 0.03, hewn: 0.03, lean: 0.012, ragged: 0.035, rough: 0.86, polish: 0.12, moss: 0.35, seed: 11,
+  },
+  flagstones: {
+    courses: [0.62, 0.86, 0.55, 0.74, 0.5, 0.73], widths: [0.6, 1.35],
+    joint: 0.008, bevel: 0.022, hewn: 0.014, lean: 0.009, ragged: 0.03, rough: 0.74, polish: 0.28, moss: 0.9, seed: 5,
+  },
+};
+
+/** A stone of a wall, in metres from the left and from the bottom of the picture, where it may run on over the right edge. */
+export interface Stone {
+  left: number;
+  bottom: number;
+  wide: number;
+  high: number;
+  cracked: boolean;
+}
+
+/** Every stone of a wall, row by row, each with a look of its own. */
+function laidStones({ courses, widths, lean, seed }: Masonry, span: number) {
+  const random = scatter(seed);
+  let bottom = 0;
+  return courses.flatMap((high) => {
+    const row: number[] = [];
+    for (let sum = 0; sum < span; sum += row.at(-1)!) row.push(mix(...widths, random()));
+    const fit = span / row.reduce((a, b) => a + b);
+    let left = random() * span;
+    const stones = row.map((share) => {
+      const stone = {
+        left, bottom, wide: share * fit, high,
+        tone: 0.4 + random() * 0.2, warm: (random() - 0.5) * 0.035, stand: random() * lean, worn: random(),
+        leanX: (random() - 0.5) * lean * 2, leanY: (random() - 0.5) * lean * 2,
+        cracked: random() < 0.16, run: random() * Math.PI, startX: 0.3 + random() * 0.4, startY: 0.3 + random() * 0.4, shift: random(),
+      };
+      left += stone.wide;
+      return stone;
+    });
+    bottom += high;
+    return stones;
+  });
+}
+
+/** Where the stones of the walls lie on their picture. */
+export const wallStones = (): Stone[] => laidStones(STONE.ashlar, RELIEF_SPAN.ashlar);
+
 /** Courses of cut stone with mortar between them. */
 function masonry(size: number, m: Masonry): Surface {
   const s = blank(size), span = 4, metre = size / span, wrap = size - 1;
-  const random = scatter(m.seed);
   const broad = blotches(size, 6, 6, 5, m.seed + 1);
   const lumps = blotches(size, 26, 26, 3, m.seed + 3);
   const fine = blotches(size, 90, 90, 3, m.seed + 2);
-  let bottom = 0;
-  for (const course of m.courses) {
-    const widths: number[] = [];
-    for (let sum = 0; sum < span; sum += widths.at(-1)!) widths.push(mix(...m.widths, random()));
-    const fit = span / widths.reduce((a, b) => a + b);
-    let left = random() * span;
-    for (const wide of widths) {
-      const width = wide * fit;
-      const tone = 0.4 + random() * 0.2, warm = (random() - 0.5) * 0.035, stand = random() * m.lean, worn = random();
-      const leanX = (random() - 0.5) * m.lean * 2, leanY = (random() - 0.5) * m.lean * 2;
-      const cracked = random() < 0.16, run = random() * Math.PI, startX = width * (0.3 + random() * 0.4), startY = course * (0.3 + random() * 0.4);
-      const runX = Math.cos(run), runY = Math.sin(run), shift = Math.floor(random() * size);
-      const y1 = Math.round((bottom + course) * metre), x0 = Math.round(left * metre), x1 = Math.round((left + width) * metre);
-      for (let py = Math.round(bottom * metre); py < y1; py++) {
-        const y = (py + 0.5) / metre - bottom, up = Math.min(y, course - y);
-        for (let px = x0; px < x1; px++) {
-          const x = (px + 0.5) / metre - left, side = Math.min(x, width - x);
-          const i = py * size + (px & wrap);
-          // Each stone looks at its own part of the blotches, so they never run on from one into the next.
-          const own = broad[((py + shift) & wrap) * size + ((px + shift * 3) & wrap)]!;
-          const grit = fine[i]!, lump = lumps[i]!;
-          // The distance in from the edge, with the corners knocked off.
-          const corner = 0.06;
-          const a = Math.max(0, corner - side), b = Math.max(0, corner - up);
-          let inside = a && b ? corner - Math.sqrt(a * a + b * b) : Math.min(side, up);
-          inside -= m.joint + (broad[i]! - 0.35) * m.ragged + (lump - 0.5) * m.ragged * 0.9 + (grit - 0.5) * 0.008;
-          const stone = smooth(-0.004, m.bevel, inside);
-          const face = stand + leanX * (x / width - 0.5) + leanY * (y / course - 0.5) + (own - 0.5) * m.hewn + (lump - 0.5) * m.hewn * 0.55 + (grit - 0.5) * 0.004;
-          // A crack runs from one edge of the stone and closes up a little past the middle.
-          const crack = cracked
-            ? stone * (1 - smooth(0.001, 0.007, Math.abs((x - startX) * runY - (y - startY) * runX + (broad[i]! - 0.5) * 0.3 + (lump - 0.5) * 0.05)))
-              * smooth(0.12, -0.05, (x - startX) * runX + (y - startY) * runY)
-            : 0;
-          // Small pits, where the stone has flaked.
-          const pit = smooth(0.6, 0.72, lump) * smooth(0.42, 0.55, own);
-          s.height[i] = mix(-0.022 + (grit - 0.5) * 0.008, face - crack * 0.012 - pit * 0.006, stone);
+  for (const { left, bottom, wide: width, high: course, tone, warm, stand, worn, leanX, leanY, cracked, run, ...own } of laidStones(m, span)) {
+    const startX = width * own.startX, startY = course * own.startY, runX = Math.cos(run), runY = Math.sin(run), shift = Math.floor(own.shift * size);
+    const y1 = Math.round((bottom + course) * metre), x0 = Math.round(left * metre), x1 = Math.round((left + width) * metre);
+    for (let py = Math.round(bottom * metre); py < y1; py++) {
+      const y = (py + 0.5) / metre - bottom, up = Math.min(y, course - y);
+      for (let px = x0; px < x1; px++) {
+        const x = (px + 0.5) / metre - left, side = Math.min(x, width - x);
+        const i = py * size + (px & wrap);
+        // Each stone looks at its own part of the blotches, so they never run on from one into the next.
+        const part = broad[((py + shift) & wrap) * size + ((px + shift * 3) & wrap)]!;
+        const grit = fine[i]!, lump = lumps[i]!;
+        // The distance in from the edge, with the corners knocked off.
+        const corner = 0.06;
+        const a = Math.max(0, corner - side), b = Math.max(0, corner - up);
+        let inside = a && b ? corner - Math.sqrt(a * a + b * b) : Math.min(side, up);
+        inside -= m.joint + (broad[i]! - 0.35) * m.ragged + (lump - 0.5) * m.ragged * 0.9 + (grit - 0.5) * 0.008;
+        const stone = smooth(-0.004, m.bevel, inside);
+        const face = stand + leanX * (x / width - 0.5) + leanY * (y / course - 0.5) + (part - 0.5) * m.hewn + (lump - 0.5) * m.hewn * 0.55 + (grit - 0.5) * 0.004;
+        // A crack runs from one edge of the stone and closes up a little past the middle.
+        const crack = cracked
+          ? stone * (1 - smooth(0.001, 0.007, Math.abs((x - startX) * runY - (y - startY) * runX + (broad[i]! - 0.5) * 0.3 + (lump - 0.5) * 0.05)))
+            * smooth(0.12, -0.05, (x - startX) * runX + (y - startY) * runY)
+          : 0;
+        // Small pits, where the stone has flaked.
+        const pit = smooth(0.6, 0.72, lump) * smooth(0.42, 0.55, part);
+        s.height[i] = mix(-0.022 + (grit - 0.5) * 0.008, face - crack * 0.012 - pit * 0.006, stone);
 
-          const light = mix(0.26 + (grit - 0.5) * 0.12, tone + (own - 0.5) * 0.26 + (lump - 0.5) * 0.12 + (grit - 0.5) * 0.1 - crack * 0.2 - pit * 0.05, stone);
-          const moss = m.moss * (1 - stone * 0.93) * smooth(0.46, 0.62, broad[i]!);
-          s.red[i] = mix(light * (1 + warm), light * 0.62, moss);
-          s.green[i] = mix(light * 0.985, light * 0.86, moss);
-          s.blue[i] = mix(light * (1.035 - warm), light * 0.6, moss);
-          s.rough[i] = mix(0.97, m.rough - m.polish * smooth(0.35, 0.7, own) * (0.5 + worn * 0.5) + (grit - 0.5) * 0.2 + crack * 0.2, stone);
-        }
+        const light = mix(0.26 + (grit - 0.5) * 0.12, tone + (part - 0.5) * 0.26 + (lump - 0.5) * 0.12 + (grit - 0.5) * 0.1 - crack * 0.2 - pit * 0.05, stone);
+        const moss = m.moss * (1 - stone * 0.93) * smooth(0.46, 0.62, broad[i]!);
+        s.red[i] = mix(light * (1 + warm), light * 0.62, moss);
+        s.green[i] = mix(light * 0.985, light * 0.86, moss);
+        s.blue[i] = mix(light * (1.035 - warm), light * 0.6, moss);
+        s.rough[i] = mix(0.97, m.rough - m.polish * smooth(0.35, 0.7, part) * (0.5 + worn * 0.5) + (grit - 0.5) * 0.2 + crack * 0.2, stone);
       }
-      left += width;
     }
-    bottom += course;
   }
   return s;
 }
@@ -259,14 +293,5 @@ function pictures(s: Surface, span: number): Relief {
 export function relief(kind: ReliefKind, size: number): Relief {
   const span = RELIEF_SPAN[kind];
   if (kind === 'planks') return pictures(planks(size), span);
-  if (kind === 'ashlar') {
-    return pictures(masonry(size, {
-      courses: [0.42, 0.55, 0.36, 0.6, 0.45, 0.5, 0.4, 0.72], widths: [0.5, 1.15],
-      joint: 0.009, bevel: 0.03, hewn: 0.03, lean: 0.012, ragged: 0.035, rough: 0.86, polish: 0.12, moss: 0.35, seed: 11,
-    }), span);
-  }
-  return pictures(masonry(size, {
-    courses: [0.62, 0.86, 0.55, 0.74, 0.5, 0.73], widths: [0.6, 1.35],
-    joint: 0.008, bevel: 0.022, hewn: 0.014, lean: 0.009, ragged: 0.03, rough: 0.74, polish: 0.28, moss: 0.9, seed: 5,
-  }), span);
+  return pictures(masonry(size, STONE[kind]), span);
 }
