@@ -16,14 +16,14 @@ const HALF = 4, CAPE = { columns: HALF * 2, rows: 9 };
 /** How far down a tail each row is. They lie closer together at the top, where the cloth lies on her back. */
 const DOWN = [0, 0.03, 0.09, 0.2, 0.34, 0.49, 0.65, 0.82, 1], ROWS = DOWN.map((_, row) => row);
 /** Its top edge: how far across the tail from its outer edge, how far aside, and how high. It lies over the ridge of her right shoulder, and ends behind that beside her collar. */
-const TOP = [[0, 0.0976], [0.333, 0.0728], [0.667, 0.05], [0.85, 0.0365, 1.4745], [1, 0.0195, 1.473]] as const;
-/** Both edges of her right tail below that, measured off the sheet: how far down the tail, how far aside, how high and how far back. */
-const OUTER = [[0.03, 0.1205, 1.414, 0.058], [0.055, 0.135, 1.379, 0.07], [0.14, 0.179, 1.29, 0.074], [0.25, 0.235, 1.174, 0.08], [0.38, 0.32, 1.037, 0.112], [0.52, 0.399, 0.889, 0.178], [0.66, 0.431, 0.741, 0.208], [0.82, 0.422, 0.573, 0.205], [1, 0.366, 0.376, 0.2]] as const;
-const INNER = [[0.03, 0.0245, 1.431, 0.07], [0.055, 0.029, 1.405, 0.086], [0.14, 0.05, 1.319, 0.106], [0.25, 0.095, 1.2, 0.138], [0.38, 0.152, 1.058, 0.2], [0.52, 0.226, 0.906, 0.262], [0.66, 0.284, 0.753, 0.29], [0.82, 0.331, 0.579, 0.268], [1, 0.335, 0.389, 0.228]] as const;
+const TOP = [[0, 0.106], [0.16, 0.0935], [0.333, 0.08], [0.5, 0.0665], [0.667, 0.053], [0.85, 0.0375, 1.4745], [1, 0.0195, 1.473]] as const;
+/** Both edges of her right tail below that: how far down the tail, how far aside, how high and how far back. They follow the sheet, but the tails are wider and longer than there. */
+const OUTER = [[0.03, 0.131, 1.413, 0.054], [0.055, 0.149, 1.377, 0.066], [0.14, 0.206, 1.284, 0.073], [0.25, 0.286, 1.162, 0.08], [0.38, 0.39, 1.016, 0.112], [0.52, 0.48, 0.862, 0.172], [0.66, 0.518, 0.702, 0.202], [0.82, 0.503, 0.52, 0.202], [1, 0.418, 0.316, 0.2]] as const;
+const INNER = [[0.03, 0.0205, 1.43, 0.071], [0.055, 0.023, 1.404, 0.088], [0.14, 0.035, 1.31, 0.11], [0.25, 0.064, 1.187, 0.145], [0.38, 0.114, 1.036, 0.21], [0.52, 0.19, 0.876, 0.274], [0.66, 0.276, 0.718, 0.3], [0.82, 0.355, 0.532, 0.276], [1, 0.366, 0.328, 0.232]] as const;
 /** How much further aside her shoulder brings the outer edge when her arm hangs down, as it does on the sheet, than when it is held out at rest. */
 const SPREAD = 0.012;
 /** Where the seen cloth starts to run out to its point. */
-const TAPER = 0.84;
+const TAPER = 0.76;
 
 /** The bones that the top of the cape goes along with. */
 export const SHOULDERS = ['spine_03', 'clavicle_l', 'clavicle_r', 'upperarm_l', 'upperarm_r'] as const;
@@ -43,6 +43,12 @@ function capeCut(body: Body): Cut {
       // It bows out a little between its edges, and lies on whatever is under it.
       const back = row < 4 ? (body.behind('bodice', x, y) ?? -1) + lerp(0.003, 0.009, Math.min(1, row)) : -1;
       return [x + ease * 0.5 - SPREAD * (1 - u) * smoothstep(row, 0, 1), y, Math.max(row < 1 ? -1 : z + ease, back)];
+    }).map((place, k) => {
+      // Up on her shoulder that is not only behind it.
+      const row = steps[k]!, point = new THREE.Vector3(...place);
+      if (row > 2) return place;
+      const { at, out } = body.near('bodice', point), off = point.dot(out) - at.dot(out);
+      return point.addScaledVector(out, Math.max(0, lerp(0.001, 0.005, Math.min(1, row)) - off)).toArray();
     });
     return [0, 1, 2].map((axis) => down.map((place) => place[axis]!));
   });
@@ -53,6 +59,7 @@ function capeCut(body: Body): Cut {
     ...CAPE,
     closed: false,
     split: HALF - 1,
+    yields: 0.08,
     air: 0.95,
     lift: 0.7,
     surface(column, row, out) {
@@ -83,16 +90,16 @@ function capeCut(body: Body): Cut {
 }
 
 /** The long folds at a place on a tail, from -1 in the creases to 1 on the ridges. They are uneven, and drift a little on the way down. */
-const FOLDS = [[0.2, 0.055, 1], [0.47, 0.075, 0.8], [0.74, 0.05, 1], [0.9, 0.035, 0.5]] as const;
+const FOLDS = [[0.09, 0.028, 0.6], [0.23, 0.036, 1], [0.39, 0.048, 0.8], [0.55, 0.034, 0.9], [0.72, 0.042, 1], [0.88, 0.026, 0.6]] as const;
 const fold = (u: number, v: number) => FOLDS.reduce((sum, [at, wide, deep], i) => sum - deep * Math.exp(-(((u - at - 0.05 * Math.sin(v * 5 + i * 2)) / (wide * (1 + v))) ** 2)), 0.25);
 
 const tail = (side: number): Piece => ({
-  around: 16,
+  around: 24,
   along: 42,
   place(across, t) {
     // Across from the outer edge to the inner one, turned round so that its right side faces out.
     const u = side > 0 ? 1 - across : across, row = t * (CAPE.rows - 1), v = through(ROWS, DOWN, row);
-    const taper = v < TAPER ? 1 : 1 - ((v - TAPER) / (1 - TAPER)) ** 1.5, wide = 0.5 + (u - 0.5) * Math.max(taper, 0);
+    const taper = v < TAPER ? 1 : 1 - ((v - TAPER) / (1 - TAPER)) ** 3, wide = 0.5 + (u - 0.5) * Math.max(taper, 0);
     const lift = 0.004 * smoothstep(v, 0, 0.03) + fold(u, v) * 0.0055 * smoothstep(v, 0.01, 0.16) * taper;
     return [side > 0 ? wide * (HALF - 1) : HALF + (1 - wide) * (HALF - 1), row, lift];
   },
@@ -173,8 +180,13 @@ function paint(dyes: Dyes): Needlework {
   for (const side of [0, 1]) {
     const at = (off: number) => Math.abs(side - off / W);
     art.seam(line([[at(15), 0], [at(15), 1]]), 0.5, 1.6);
-    art.piping(line([[at(3), 0], [at(3), 1]]), tone(bright, 0.8), 7);
+    art.piping(line([[at(3), 0], [at(3), 1]]), tone(bright, 0.8), 5);
   }
+  // Over her shoulder it turns into the blue of her bodice.
+  const over = c.createRadialGradient(0, 0, 0, 0, 0, 1), clear = new THREE.Color(deep(dyes));
+  for (const [at, strong] of [[0, 1], [0.3, 1], [0.55, 0.6], [0.8, 0.15], [1, 0]] as const) over.addColorStop(at, tone(clear.getHex(), 0.9, strong));
+  c.save(), c.scale(0.62 * W, stretch(0.055) * H);
+  c.fillStyle = over, c.fillRect(0, 0, 1, 1), c.restore();
   // A pointed flap of her bodice's blue is sewn down over the top of it.
   const flap = [...curve([[0.3, -0.02], [0.35, 0.012], [0.42, 0.034], [0.49, 0.06]], 0.02), ...curve([[0.49, 0.06], [0.54, 0.036], [0.62, 0.012], [0.67, -0.02]], 0.02)];
   const blue = line(flap, true);

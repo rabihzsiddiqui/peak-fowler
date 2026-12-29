@@ -37,6 +37,8 @@ export interface Cut {
   sewn?(column: number): Hold[];
   /** How much the threads of the first rows can give where a limb pushes them out, as a multiple of their length. The rest hardly do. */
   gives?: readonly number[];
+  /** How far what is under it can push it in a sixtieth of a second, in metres. Without this, all the way at once. */
+  yields?: number;
   /** How much the air moves it. */
   air: number;
   /** The most of its weight that a fall can take off it. */
@@ -121,6 +123,8 @@ export class Sheet {
   private was: Float32Array;
   /** The same points laid over the body and its limbs, which is what is drawn. */
   private lain: Float32Array;
+  /** How far that has moved them. */
+  private moved: Float32Array;
   /** The same points in the space it is drawn in. */
   private seen: Float32Array;
   /** At each point at rest: the way across to the next column, the way down and the way out, and its width. */
@@ -167,6 +171,7 @@ export class Sheet {
     this.at = this.rest.slice();
     this.was = this.rest.slice();
     this.lain = this.rest.slice();
+    this.moved = new Float32Array(count * 3);
     const apart = (i: number, j: number) => Math.hypot(...[0, 1, 2].map((k) => this.rest[i * 3 + k]! - this.rest[j * 3 + k]!));
     for (let i = 0; i < count; i++) {
       const c = i % columns;
@@ -338,7 +343,7 @@ export class Sheet {
    * a quick leg can't shake it up, and whatever is laid over a limb falls from there once the limb has gone.
    */
   private drape(dt: number, a: number[], rods: number, under?: Sheet): void {
-    const { columns, rows, gives } = this.cut, { at, was, lain, long, wide, floor, before, after } = this;
+    const { columns, rows, gives, yields } = this.cut, { at, was, lain, moved, long, wide, floor, before, after } = this;
     const outX = OUT.x, outY = OUT.y, outZ = OUT.z;
     const offered = under ? under.offer() : 0;
     lain.set(at.subarray(0, columns * 3));
@@ -432,10 +437,18 @@ export class Sheet {
         }
       }
     }
+    if (yields) {
+      const most = yields * dt * 60;
+      for (let n = columns * 3; n < at.length; n += 3) {
+        const x = lain[n]! - at[n]! - moved[n]!, y = lain[n + 1]! - at[n + 1]! - moved[n + 1]!, z = lain[n + 2]! - at[n + 2]! - moved[n + 2]!, far = Math.sqrt(x * x + y * y + z * z), left = far > most ? most / far - 1 : 0;
+        lain[n]! += x * left, lain[n + 1]! += y * left, lain[n + 2]! += z * left;
+      }
+    }
     // What swings is drawn along after it, without gaining speed.
     const k = 1 - (1 - CARRIED) ** (dt * 60);
     for (let n = columns * 3; n < at.length; n++) {
-      const by = (lain[n]! - at[n]!) * k;
+      const push = lain[n]! - at[n]!, by = push * k;
+      moved[n] = push - by;
       at[n]! += by, was[n]! += by;
     }
   }
