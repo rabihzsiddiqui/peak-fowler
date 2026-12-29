@@ -294,7 +294,10 @@ for (const v of baseHead.verts) v.p.z -= heldBack(v.p.y);
 const { head, eyes, lashes, irises, mouth } = sculptFace({ source: baseHead, eyeLevel: cube('joint-l-eye').y, cut: NECK - 0.014, clip, loops, normals });
 for (const p of new Set([...head.verts, ...eyes.verts, ...lashes.verts].map((v) => v.p).concat(irises))) p.z += heldBack(p.y);
 
-/** How far each point of the lower face stands out from her neck. Where the two meet, they take the light the same way. */
+/**
+ * How far each point of the lower face stands out from her neck. Where the two meet, they take the light the same way. Beside
+ * her throat the skin of the face would run down along the neck as a loose flap, so there it sinks in.
+ */
 const clear = new Map();
 {
   const parts = neck.faces.flatMap((f) => Array.from({ length: f.length - 2 }, (_, k) => [f[0], f[k + 1], f[k + 2]].map((i) => neck.verts[i]))), ray = new THREE.Ray(), hit = V(), part = V(), light = V();
@@ -309,7 +312,9 @@ const clear = new Map();
       light.set(0, 0, 0).addScaledVector(a.n, part.x).addScaledVector(b.n, part.y).addScaledVector(c.n, part.z);
     }
     if (!far) continue;
-    clear.set(p, p.distanceTo(ray.origin) - far);
+    const off = p.distanceTo(ray.origin) - far, sunk = 0.0045 * smoothstep(JAW + 0.018 - p.y, 0, 0.012) * (1 - smoothstep(-n.y, 0.4, 0.9)) * (1 - smoothstep(off, 0.003, 0.009));
+    p.addScaledVector(ray.direction, -sunk);
+    clear.set(p, off - sunk);
     n.lerp(light, 1 - smoothstep(clear.get(p), 0, 0.006)).normalize();
   }
 }
@@ -437,7 +442,12 @@ const header = {
 // each height from her eyes.
 const COVERED = [[-0.04, 0.08], [-0.03, 0.04], [-0.01, 0.031], [0, 0.02], [0.011, -0.028], [0.021, -0.053], [0.082, -0.06], [0.092, -0.11]];
 const kept = (y) => { const i = y > COVERED.at(-1)[0] ? COVERED.length - 1 : COVERED.findIndex(([h]) => h >= y), [[a, from], [b, to]] = [COVERED[i - 1], COVERED[i]]; return lerp(from, to, clamp((y - a) / (b - a), 0, 1)); };
-const shown = clip(head, (p) => (p.y - header.head.eyes < -0.04 ? Math.min(p.y - JAW + 0.012, clear.get(p) ?? 1) : kept(p.y - header.head.eyes) - p.z));
-writeModel(new URL('body.bin', OUT), header, { skin, head: join(shown, neck), eyes, lashes, bodice: garb, boots });
+const shown = clip(head, (p) => (p.y - header.head.eyes < -0.04 ? Math.min(p.y - JAW + 0.012, (clear.get(p) ?? 1) + 0.002) : kept(p.y - header.head.eyes) - p.z));
+// The net is as fine all around her head as it has to be at her lips, so what lies flat gets simpler. Around her eyes, nose and
+// mouth, where the light and her looks bend it most, nearly all of it stays.
+const FEATURES = [[0, -0.062, 0.03, 0.02, 9], [0, -0.036, 0.021, 0.024, 7], [0.037, 0.001, 0.036, 0.022, 9], [0.037, 0.022, 0.034, 0.014, 6]];
+const lean = simplify(shown, 0.00022, ({ x, y, z }) => (z > 0.02 ? 1.5 : Math.max(2.6, ...FEATURES.map(([across, up, wide, high, care]) => care * (1 - smoothstep(Math.hypot((Math.abs(x) - across) / wide, (y - header.head.eyes - up) / high), 0.75, 1.15))))));
+console.log('head from', shown.faces.reduce((n, f) => n + f.length - 2, 0), 'to', lean.faces.length, 'triangles');
+writeModel(new URL('body.bin', OUT), header, { skin, head: join(lean, neck), eyes, lashes, bodice: garb, boots });
 console.log(header.head, header.heels, 'bust', bust.toFixed(3));
 for (const n of ['head', 'neck_01', 'upperarm_r', 'lowerarm_r', 'hand_r', 'spine_01', 'pelvis', 'thigh_r', 'calf_r', 'foot_r']) console.log(n.padEnd(12), joint(n).toArray().map((x) => x.toFixed(3)).join(' '));

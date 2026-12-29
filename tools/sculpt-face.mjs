@@ -2,6 +2,7 @@
 // wide tilted eyes, a small nose and full lips. The skull and neck keep their shape. Everything about the face
 // is given in millimetres from the point between the eyes, with x towards her side and y up.
 import * as THREE from 'three';
+import { ball as egg, blend } from './clay.mjs';
 
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 const MM = 0.000972;
@@ -18,15 +19,25 @@ function through(points) {
     return v0 * (1 + 2 * t) * (1 - t) ** 2 + slope[i - 1] * long * t * (1 - t) ** 2 + v1 * t * t * (3 - 2 * t) + slope[i] * long * t * t * (t - 1);
   };
 }
-// The lines below are measured off the front and side views of the head sheet.
+/** The same for points given from left to right. A line that starts in the middle of her face is level there, as the other half mirrors it. */
+const along = (points) => through([...points].reverse().concat(points[0][0] ? [] : [[-points[1][0], points[1][1]]]));
+
+// The lines below are measured off the front, side and three-quarter views of the head sheet.
 /** Half the width of the face at each height, down to the chin. */
-const outline = through([[30, 70], [6, 67], [-8, 64], [-20, 65.5], [-32, 63], [-44, 57], [-55.6, 50.5], [-63, 44.5], [-67, 39.5], [-72, 33], [-77.7, 26], [-84, 18.5], [-90, 10], [-97, 4]]);
+const outline = through([[30, 70], [6, 67], [-8, 64], [-20, 65], [-32, 61.8], [-44, 55.4], [-50, 52.4], [-55.9, 48.7], [-62.5, 43.7], [-68, 39.2], [-72.2, 35.3], [-77.7, 29.4], [-83.2, 23.8], [-88.4, 18.6], [-91.9, 11.4], [-96, 3]]);
+/** How the face curves back from its middle to its sides: 2 and 2 is an ellipse, a higher first number is broader in front, a lower second one flatter beside the mouth. */
+const broad = through([[-10, 2.6], [-30, 2.65], [-45, 2.65], [-60, 2.55], [-70, 2.42], [-80, 2.22], [-88, 2.05], [-92, 2]]);
+const flat = through([[-10, 1.95], [-20, 1.95], [-30, 2.05], [-38, 2.2], [-46, 2.2], [-52, 2.05], [-60, 1.8], [-65, 1.58], [-70, 1.35], [-78, 1.18], [-86, 1.15], [-92, 1.3]]);
 /** How far forward the middle of the face is below the eyes, without the nose and lips. */
-const front = through([[0, 134.4], [-11.1, 134.6], [-21.2, 135.5], [-36.3, 136.3], [-48.5, 135.4], [-59.6, 132.5], [-69.7, 128.9], [-75.8, 127.2], [-81.8, 126.2], [-87.9, 125.4], [-96, 123.5]]);
+const front = through([[0, 134.4], [-11.1, 134.6], [-21.2, 135.5], [-36.3, 136.3], [-48.5, 135.4], [-55, 134], [-60, 132], [-65, 129.7], [-70, 128], [-75, 126.8], [-80, 127.5], [-85.4, 127.7], [-88, 127.6], [-91, 126.8], [-96, 123]]);
 /** How far forward the edge of the jaw is: it climbs from the chin to the corner under the ear, then goes up. */
-const jaw = through([[-21.2, 40], [-47.5, 45], [-59.6, 50], [-67.7, 58], [-79.8, 82], [-94, 108], [-99, 118]]);
-/** How far the nose stands out, from the brow to the lip: a gentle dip, then a small tip that turns up. */
-const nose = through([[24, 0], [10, 1.6], [2, 2.6], [-6, 2.7], [-13.1, 3.3], [-19.2, 4.9], [-25.7, 8.1], [-32.3, 12], [-36.7, 13.7], [-39.4, 13.6], [-41.8, 12.2], [-43.8, 9.2], [-45.6, 4.8], [-47.9, 1.3], [-50.5, 0]]);
+const jaw = through([[-21.2, 40], [-47.5, 45], [-56, 56], [-62.5, 66], [-70, 76], [-75, 83], [-80.6, 90], [-85.8, 94.5], [-88.4, 98.6], [-94, 108], [-99, 118]]);
+/** The underside of the chin in the middle: its height, from the front back to the throat. */
+const beneath = through([[122, -97], [116, -95.3], [108, -93.2], [97, -89.2], [85, -86], [70, -83.9], [50, -82.8]]);
+/** Her profile from the brow to the chin: how far forward the middle of her face is, with the nose and lips. */
+const profile = through([[12, 141.3], [6, 139.8], [0, 138.2], [-5.9, 137], [-10.3, 137.3], [-14.7, 138.3], [-19.1, 140], [-23.4, 142.2], [-27.7, 144.8], [-32, 147.7], [-34.2, 149.1], [-36.4, 150.1], [-38.4, 150.4], [-40.6, 149.7], [-42.8, 147.5], [-45.1, 143.5], [-47.4, 139.7], [-49.6, 138], [-52, 137.5], [-54.5, 137.3], [-56.7, 137.9], [-58.9, 137.4], [-60.2, 135.8], [-61.3, 133.8], [-63.3, 133.4], [-65.5, 133.8], [-67.7, 133.4], [-69.9, 130.9], [-72.1, 128.3], [-74.3, 127], [-76.5, 126.3], [-78.7, 126.2], [-80.9, 126], [-83.1, 125.6], [-85.4, 125.1], [-87.6, 124.6], [-89.8, 123.4]]);
+/** How far the root of the nose stands out between the eyes. */
+const root = through([[24, 0], [10, 1.6], [2, 2.6], [-6, 2.7], [-13.1, 3.3], [-19.2, 4.9]]);
 /** How far the forehead rounds out over the eyes, up to where her hair covers it. */
 const forehead = through([[88, 0], [66, 4], [50, 6.4], [36, 7.2], [24, 7], [15, 5.6], [8, 3.8], [2, 1.4], [-4, 0]]);
 /** The edges of the eyelids, from the inner corner to the outer one, which is the higher of the two. */
@@ -72,40 +83,80 @@ const softMax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; r
 /** Below zero inside the lower half of the face. z is how far forward. */
 function lowerFace(x, y, z) {
   const wide = outline(y), corner = jaw(y);
-  const side = (Math.sqrt((Math.abs(x) / wide) ** 2.6 + (Math.max(0, z - corner) / (front(y) - corner)) ** 2) - 1) * wide;
+  const side = (Math.sqrt((Math.abs(x) / wide) ** broad(y) + (Math.max(0, z - corner) / (front(y) - corner)) ** flat(y)) - 1) * wide;
   // Underneath, the edge of the jaw is higher than the middle, more so towards the throat.
   let edge = -94;
   for (let i = 0; i < 20; i++) edge = clamp(edge + (jaw(edge) - z) * 0.3, -94, -46);
-  const under = lerp(-94 + 7 * smoothstep(-z, -108, -50), edge, Math.min(1, Math.abs(x) / outline(edge)) ** 2);
-  return softMax(side, under - y, 7);
+  const under = lerp(beneath(z), edge, Math.min(1, Math.abs(x) / outline(edge)) ** 2);
+  return softMax(side, under - y, 4.5);
 }
 
-/** How far the face stands out from its smooth base. */
+/** How far the face stands out from its smooth base, but for the nose and lips. */
 function relief(x, y) {
   const a = Math.abs(x);
   let out = forehead(y) * bump(a, lerp(22, 38, smoothstep(y, 8, 35)));
   // The brow is broad: beside the eyes it comes forward to meet the hair.
   out += 5.5 * bump(a - 61, 12) * smoothstep(y, -4, 20) * (1 - smoothstep(y, 22, 46));
-  // A slim bridge that opens into a small round tip, with soft wings beside it.
-  const tip = smoothstep(-y, 16, 36);
-  const ridge = nose(y - 0.035 * Math.min(a, 9) ** 2) * (0.8 * Math.exp(-((a / lerp(5, 7.8, tip)) ** 2.2)) + 0.2 * bump(a, 12));
-  // The wings are small and round. They melt into the tip, and a soft crease parts them from the cheek.
-  const wing = Math.hypot((a - 6.8) / 5.2, (y + 41.2) / 5.8), full = 6.4 * (1 - smoothstep(wing, 0.1, 1.15));
-  out += softMax(ridge, full, 0.01 + 7 * smoothstep(full, 0, 6)) - 0.4 * bump(wing - 1.2, 0.26) * smoothstep(a, 7, 11);
-  // The mouth stands out a little from the cheeks.
-  out += 2.3 * bump(a, 14) * bump(y + 51, 7) - 0.8 * bump(a, 12) * bump(y + 71, 4);
   // Beside the nose the cheeks are further back, so that it stands on her face with clear sides.
-  out -= 3.6 * bump(a - 17, 9) * smoothstep(-y, 12, 24) * (1 - smoothstep(-y, 40, 68));
-  // The groove over the lips, the lips, and the hollow under them.
-  out -= 0.8 * bump(a, 2.2) * bump(y + 51, 4);
-  const line = -60.3 + 0.0016 * a * a;
-  out += 2.6 * bump(a - 2.6, 9) * bump(y - line - 3.2, 2.7) + 3.8 * bump(a, 10) * bump(y - line + 5, 3.9);
-  out -= 1.9 * bump(a, 13) * bump(y - line, 1);
-  out -= 0.8 * bump(a - 17.5, 2.6) * bump(y + 59.3, 3);
+  out -= 2.8 * bump(a - 15, 8) * smoothstep(-y, 12, 24) * (1 - smoothstep(-y, 40, 66));
+  // The mouth stands out a little from the cheeks.
+  out += 2.3 * bump(a, 13) * bump(y + 53, 7);
   // The cheekbones are the widest part of the face, below the eyes.
   out += 5 * bump(a - 47, 14) * bump(y + 27, 14);
   return out;
 }
+
+// ---- The nose and the lips ----
+// They are solid shapes that melt into the face. Each is a function of x, y and how far forward, which gives the distance to its surface, below zero inside.
+/** How round the front of the nose is at each height, and how much its sides lean: 0 is straight back, 1 is flat. */
+const round = through([[0, 4.4], [-10, 3.6], [-18, 3.4], [-25, 4.1], [-31, 4.9], [-38, 5.2], [-42, 4.6], [-46, 3.2], [-50, 3]]);
+const lean = through([[0, 0.75], [-10, 0.66], [-18, 0.56], [-26, 0.48], [-34, 0.42], [-40, 0.4], [-46, 0.35]]);
+/** The nose without its wings. At every height it is a small circle in front and a larger one behind it, with straight sides from one to the other. */
+function ridge(x, y, z) {
+  const DEEP = 14, small = round(y), cos = lean(y), sin = Math.sqrt(1 - cos * cos), back = profile(y) - 6 * smoothstep(-y, 47, 52) - small - z, on = x * cos + back * sin;
+  const d = on < 0 ? Math.hypot(x, back) - small : on > sin * DEEP ? Math.hypot(x, back - DEEP) - small - DEEP * cos : x * sin - back * cos - small;
+  return d / Math.hypot(1, (profile(y + 0.3) - profile(y - 0.3)) / 0.6);
+}
+const wing = egg([4.9, -39.3, 134.2], [3.7, 5.4, 6.6], [-0.35, -0.25, 0]), nose = blend(5, ridge, wing);
+
+/** The lines of the mouth, from the middle to the corner: between the lips, and the outer edges of the upper lip, which has a bow, and of the lower one. */
+const parting = along([[0, -60.8], [1.5, -60.65], [3, -60.25], [4.5, -59.95], [6.5, -59.75], [9, -59.7], [12, -59.7], [14.5, -59.65], [16.5, -59.4], [18.2, -59]]);
+const over = along([[0, -56.5], [1.5, -56.25], [3, -55.85], [4.5, -55.85], [6, -56.1], [8, -56.7], [10, -57.3], [12, -57.9], [14.5, -58.4], [18.2, -58.1]]);
+const under = along([[0, -69.4], [3, -69.2], [4.5, -68.8], [6, -68.1], [8, -66.9], [10, -65.2], [12, -63.3], [14, -61.7], [16, -60.6], [18.2, -59.6]]);
+/** How far forward the line between the lips is. It follows the arch of her teeth. */
+const arch = along([[0, 133.6], [5, 133], [8, 132], [11, 130.6], [14, 129.3], [16.5, 128], [18.2, 127], [23, 124]]);
+/** The lips from the side: how far they stand out in front of that line, from the edge of the upper lip (1) over the line (0) to the edge of the lower one (-1). They flatten towards the corners. */
+const lips = through([[1, 4.3], [0.8, 4.35], [0.55, 3.9], [0.3, 2.8], [0.12, 1.5], [0, 0], [-0.08, -0.5], [-0.2, -0.25], [-0.4, 0.15], [-0.6, 0.25], [-0.8, -0.2], [-1, -1.7]]);
+const full = along([[0, 1], [4, 1], [8, 0.78], [11, 0.42], [14, 0.14], [17, 0.03], [19, 0]]);
+/** The mouth, laid over the face around it. */
+function mouth(x, y, face) {
+  const line = parting(x), up = Math.max(0.9, over(x) - line), down = Math.max(0.9, line - under(x)), at = y > line ? (y - line) / up : (y - line) / down;
+  const beyond = Math.max(0, y > line ? y - line - up : line - down - y);
+  // Towards the corners all of it slopes back as the cheeks do there, or a ledge would catch the light. Under the lower lip the skin dips.
+  const slope = (y > line ? 0.34 : 0.5) * smoothstep(x, 8, 17), dip = y < line ? 0.9 * full(x) ** 1.5 + 0.42 * smoothstep(x, 4, 12) - slope : 0;
+  const z = arch(x) + full(x) * lips(clamp(at, -1, 1)) + slope * clamp(y - line, -14, 10) - dip * Math.min(beyond, 8);
+  const share = (1 - smoothstep(x, 13, 22)) * (1 - smoothstep(beyond, 0, 8));
+  return lerp(face, z, share);
+}
+
+/** How far forward the skin is where the nose and lips stand on it, given how far forward it is without them. */
+function features(x, y, bare) {
+  // Between the eyes the root of the nose rises softly out of the face.
+  const between = bare + root(y - 0.035 * Math.min(x, 9) ** 2) * (0.8 * Math.exp(-((x / 5) ** 2.2)) + 0.2 * bump(x, 12));
+  if (x > 28 || y > -3 || y < -78) return y > -3 ? between : bare;
+  bare = mouth(x, y, bare);
+  const all = blend(lerp(7, 1.8, smoothstep(-y, 26, 38)), (_x, _y, z) => (z - bare) * 0.93, nose);
+  let z = 156;
+  for (let i = 0; i < 90; i++) {
+    const d = all(x, y, z);
+    if (d < 0.004) break;
+    z -= Math.max(0.004, d * 0.95);
+  }
+  return lerp(between, z, smoothstep(-y, 4, 16));
+}
+/** How much is missing from her profile in the middle of her face at each height. It is measured once the smooth head is there. */
+let missing = () => 0;
+const mend = (x, y) => missing(y) * bump(x, y > -50 ? 4.5 : lerp(9, 18, smoothstep(-y, 66, 78)));
 
 /** The eye under its lids, well behind the bridge of the nose. */
 const arc = (away, radius) => radius - Math.sqrt(radius ** 2 - Math.min(Math.abs(away), radius * 0.95) ** 2);
@@ -122,7 +173,7 @@ function socket(x, y) {
 
 /** How far forward her skin is, given the smooth base of the head at that place. */
 function skin(x, y, smooth) {
-  const a = Math.abs(x), z = smooth + relief(x, y);
+  const a = Math.abs(x), z = features(a, y, smooth + relief(x, y)) + mend(a, y);
   if (a > 80 || y > 30 || y < -44) return z;
   // The skin sinks from the bridge, the brow and the cheek to the lids.
   const { near, top, share, level } = socket(a, y);
@@ -134,13 +185,21 @@ function skin(x, y, smooth) {
   return z + sunk + lid;
 }
 
-/** How firmly a place on the face keeps its shape when the skin is evened out: 1 at the lids, nose and lips, 0 on the open cheeks. */
+/** How firmly a place on the face keeps its shape when the skin is evened out, as a power of ten: from loose on the open cheeks to firm at the lids and firmest at the nose and lips. */
 function firm(x, y) {
   const a = Math.abs(x), lids = Math.abs(y) < 40 ? 1 - smoothstep(fromEye(x, y).d, 2, y > 0 ? 12 : 9) : 0;
-  const nose = (1 - smoothstep(a, lerp(5, 13, smoothstep(-y, 24, 36)), lerp(13, 19, smoothstep(-y, 24, 36)))) * smoothstep(-y, -12, 2) * (1 - smoothstep(-y, 46, 54));
-  const lips = (1 - smoothstep(a, 11, 20)) * smoothstep(-y, 46, 53) * (1 - smoothstep(-y, 70, 77));
+  const low = smoothstep(-y, 24, 36), sides = 1 - smoothstep(a, lerp(5, 14, low), lerp(13, 20, low)), nose = sides * smoothstep(-y, -12, 2) * (1 - smoothstep(-y, 48, 54));
+  const lips = (1 - smoothstep(a, 17, 27)) * smoothstep(-y, 51, 57) * (1 - smoothstep(-y, 70, 78));
   const chin = 0.2 * (1 - smoothstep(a, 4, 30)) * smoothstep(-y, 70, 80);
-  return Math.max(lids, nose, lips, chin);
+  return Math.max(lerp(-3.6, 0.6, Math.max(lids, nose, chin)), lerp(-3.6, 2, Math.max(nose * smoothstep(-y, 8, 18), lips)));
+}
+
+/** Angles from the first to the last one of a list, in steps that change along it as [angle, step] says. */
+function spread(list) {
+  const size = along(list), end = list.at(-1)[0], out = [list[0][0]];
+  while (out.at(-1) < end) out.push(out.at(-1) + size(out.at(-1)));
+  const [first, last] = [out[0], out.at(-1)];
+  return out.map((at) => first + ((at - first) * (end - first)) / (last - first));
 }
 
 /**
@@ -241,7 +300,8 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     p.x *= fit((p.y + centre.y - eyeLevel) / MM, p.z);
     const long = p.length(), share = below((p.y + centre.y - eyeLevel) / MM) * smoothstep(-Math.abs(turn), across(-115), across(-85));
     if (!share) return long;
-    // Follow the direction out to the edge of the lower face, or of the neck where that is further.
+    // Follow the direction out to the edge of the lower face, or of the neck where that is further. This neck is slimmer than her
+    // real one, so that the skin of the face ends inside it.
     let near = 0, far = 0.15, neck = 0;
     for (let i = 0; i < 16; i++) {
       const t = (near + far) / 2;
@@ -250,7 +310,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     for (let t = 0; t < 0.15; t += 0.001) {
       const y = (centre.y + direction.y * t - eyeLevel) / MM, z = -(centre.z + direction.z * t) / MM;
       const up = smoothstep(y, -126, -92);
-      if (y < -60 && (Math.abs(direction.x * t) / MM / 35) ** 2.2 + (Math.abs(z - lerp(-2, 22, up)) / lerp(30.5, 38, up)) ** 2.2 < 1) neck = t;
+      if (y < -60 && (Math.abs(direction.x * t) / MM / 31) ** 2.2 + (Math.abs(z - lerp(-2, 22, up)) / lerp(27, 34, up)) ** 2.2 < 1) neck = t;
     }
     return lerp(long, softMax(near, neck, 0.012), share);
   };
@@ -275,6 +335,12 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     return z + centre.z + bend(x, y) * MM;
   };
 
+  {
+    missing = () => 0;
+    const heights = Array.from({ length: 181 }, (_, i) => -i / 2), short = heights.map((y) => (profile(y) - skin(0, y, -depth(0, y) / MM)) * smoothstep(-y, 4, 12) * (1 - smoothstep(-y, 82, 90)));
+    missing = (y) => { const i = clamp(-y * 2, 0, 179.999), k = Math.floor(i); return lerp(short[k], short[k + 1], i - k); };
+  }
+
   /** How far the skin has come forward by evening it out, at a place on the face. */
   let settled = () => 0;
   /** How far forward her skin is at a place on the face. */
@@ -288,11 +354,11 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
   const point = (p, w) => ({ p, w: w ?? nearest(p) });
 
   // The head itself: a net of points that is finest around the nose, eyes and mouth.
-  const U = 150, R = 124;
+  const turns = spread([[0, 0.42], [9, 0.45], [14, 0.62], [20, 1], [34, 1.7], [64, 2.9], [110, 4.6], [180, 6]]), tilts = spread([[-89, 5], [-60, 3.2], [-44, 1.4], [-38, 1], [-26, 0.75], [-22, 0.48], [-10, 0.42], [4, 0.42], [9, 0.6], [16, 1], [24, 1.15], [34, 1.7], [50, 2.6], [89.9, 4.5]]);
+  const columns = [...turns.slice(1).reverse().map((turn) => -turn), ...turns], U = columns.length - 1, R = tilts.length - 1;
   const verts = [], faces = [];
-  const even = (t, k) => k * t + (1 - k) * t ** 3;
   for (let r = 0; r <= R; r++) for (let u = 0; u <= U; u++) {
-    const p = base(Math.PI * even((u / U) * 2 - 1, 0.2), across(clamp(-3 + 93 * even((r / R) * 2 - 1, 0.3), -89, 89.9)));
+    const p = base(across(columns[u]), across(tilts[r]));
     const x = p.x / MM, y = (p.y - eyeLevel) / MM;
     const smooth = -p.z / MM - bend(x, y);
     p.z = lerp(p.z, -skin(x, y, smooth) * MM, smoothstep(centre.z - p.z, 0.012, 0.04));
@@ -309,7 +375,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       const u = i % (U + 1);
       if (p.z > -28 || p.y < -100 || p.y > 74 || u < 2 || u > U - 2 || i < (U + 1) * 3) return Infinity;
       const edge = Math.max(smoothstep(p.z, -52, -30), smoothstep(-p.y, 90, 99), smoothstep(p.y, 40, 70));
-      return 10 ** lerp(-3.6, 0.6, Math.max(edge, firm(p.x, p.y)));
+      return 10 ** Math.max(lerp(-3.6, 0.6, edge), firm(p.x, p.y));
     });
     const moved = evenOut(at, faces, directions, hold);
     const cells = new Map(), cell = (x, y) => `${Math.floor(x / 4)},${Math.floor(y / 4)}`;
@@ -334,7 +400,6 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       return 0;
     };
     verts.forEach((v, i) => { v.p.addScaledVector(directions[i], moved[i] * MM); });
-    console.log('evened out by up to', Math.max(...moved.map(Math.abs)).toFixed(1), 'mm');
   }
   const head = clip({ verts, faces }, (p) => {
     const x = p.x / MM, y = (p.y - eyeLevel) / MM;

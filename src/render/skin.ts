@@ -6,7 +6,7 @@ import { HERO, surface } from './palette';
 
 const WARM = new THREE.Color(1.02, 0.84, 0.79);
 /** How much light is left on her neck, under her chin. Her neck is part of her face's mesh. */
-export const NECK = new THREE.Color(1, 1, 1).lerp(new THREE.Color(0.6, 0.47, 0.47), 0.35);
+export const NECK = new THREE.Color(0.42, 0.31, 0.3);
 const near = (at: THREE.Vector3, place: THREE.Vector3, reach: number) => Math.exp(-(at.distanceToSquared(place) / reach ** 2));
 
 /** Colours for every point of her skin. All Kestrels share the shape, so this is worked out once. */
