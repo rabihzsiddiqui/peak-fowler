@@ -62,6 +62,9 @@ if (uOwn > 0.0) {
 export const OWN_LIGHT = /* glsl */ `
 if (uOwn > 0.0) totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * vec3(0.477, 0.331, 0.263) * max(0.0, dot(normal, vec3(-0.359, 0.598, 0.717)));`;
 
+/** For what none of the bones move. */
+const NONE = { value: new THREE.Vector2() };
+
 export class OwnView {
   readonly uniforms = {
     uOwn: { value: 0 },
@@ -77,7 +80,7 @@ export class OwnView {
   private hidden = new Set<THREE.Object3D>();
 
   /** `figure` holds the body with everything on it. */
-  constructor(body: Body, figure: THREE.Object3D) {
+  constructor(private body: Body, figure: THREE.Object3D) {
     const { uFolded, uNeck, uShoulder, uHead } = this.uniforms, folded = new Set<number>(), numberOver = (name: string) => body.number(body.bones.get(name)!.parent!.name);
     for (const name of ['head', 'upperarm_r']) {
       body.bones.get(name)!.traverse((part) => {
@@ -95,8 +98,13 @@ export class OwnView {
     // What is left of a head without its face is the neck, right below the view, where it can't be seen.
     const above = new Set([...folded, numberOver('head')]);
     figure.traverse((part) => {
-      if (part instanceof THREE.SkinnedMesh && heldBy(part.geometry, above)) this.hidden.add(part);
+      if (body.moves(part) && heldBy((part as THREE.SkinnedMesh).geometry, above)) this.hidden.add(part);
     });
+  }
+
+  /** What a part of the body is drawn with. Cloth stays whole: it hangs from threads, whose numbers are not those of the bones. */
+  drawing(part: THREE.Object3D): OwnView['uniforms'] {
+    return this.body.moves(part) ? this.uniforms : { ...this.uniforms, uFolded: NONE };
   }
 
   /** Something else that would be in the way. */

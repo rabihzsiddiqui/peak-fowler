@@ -497,6 +497,7 @@ export class Pattern {
   private index: number[] = [];
   private bones: number[] = [];
   private shares: number[] = [];
+  private layers: number[] = [];
 
   /** The front faces outwards when u runs left to right seen from outside. */
   grid(around: number, along: number, place: (u: number, v: number) => { point: THREE.Vector3; holds: Hold[]; at?: Point }): void {
@@ -512,10 +513,11 @@ export class Pattern {
     }
   }
 
-  /** Adds one point, and returns its number. */
-  add(point: THREE.Vector3, holds: Hold[], u: number, v: number): number {
+  /** Adds one point, and returns its number. `layer` is for cloth that lies over other cloth: outer layers have higher numbers. */
+  add(point: THREE.Vector3, holds: Hold[], u: number, v: number, layer = 0): number {
     this.positions.push(point.x, point.y, point.z);
     this.uvs.push(u, v);
+    this.layers.push(layer);
     // A point can hang from four bones at most.
     const most = holds.sort((a, b) => b[1] - a[1]).slice(0, 4), total = most.reduce((sum, [, share]) => sum + share, 0);
     for (let k = 0; k < 4; k++) this.bones.push(most[k]?.[0] ?? 0), this.shares.push((most[k]?.[1] ?? 0) / total);
@@ -537,6 +539,7 @@ export class Pattern {
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
     geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.bones, 4));
     geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.shares, 4));
+    if (this.layers.some(Boolean)) geometry.setAttribute('layer', new THREE.Float32BufferAttribute(this.layers, 1));
     geometry.setIndex(this.index);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import kestrelData from '../src/assets/body/body.bin?inline';
 import tuskData from '../src/assets/tusk/tusk.bin?inline';
 import { Body } from '../src/render/body';
+import { hang, Sheet } from '../src/render/fabric';
 import { looksDown, OwnView } from '../src/render/ownView';
 import { reveal, Sight, LAYERS } from '../src/render/sight';
 import { arena, mews } from '../src/sim/room';
@@ -39,6 +40,22 @@ describe('your own body', () => {
     // The free arm, the chest and both legs stay.
     for (const name of folded) expect(name === 'head' || (name.endsWith('_r') && !/clavicle|thigh|calf|foot|ball|mantle/.test(name))).toBe(true);
     expect(folded.length).toBe(1 + [...body.bones.keys()].filter((name) => /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky).*_r$/.test(name)).length);
+  });
+
+  it('leaves cloth whole, which hangs from threads and not from bones', () => {
+    const { group, body, worn } = wear(kestrelData, ['bodice']), own = new OwnView(body, group);
+    const sheet = new Sheet({
+      columns: 20, rows: 12, closed: true, air: 0.7, lift: 0.3, body: () => 0,
+      surface: (column, row, out) => out.set(Math.sin(column), 1 - row * 0.05, Math.cos(column)),
+      outwards: (column, out) => out.set(Math.sin(column), 0, Math.cos(column)),
+    });
+    const skirt = own.drawing(hang(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), sheet.threads)), bodice = own.drawing(worn.bodice!);
+    expect(bodice.uFolded.value.length()).toBeGreaterThan(0);
+    expect(skirt.uFolded.value.length()).toBe(0);
+    // Both come into view together all the same.
+    own.look(80);
+    expect([skirt.uOwn.value, skirt.uOwnEdge.value]).toEqual([bodice.uOwn.value, bodice.uOwnEdge.value]);
+    expect(skirt.uOwn.value).toBe(1);
   });
 
   it('comes into view from the ground up as you look further down', () => {

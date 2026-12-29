@@ -41,5 +41,5 @@ export function skinOn(body: Body): THREE.SkinnedMesh {
   const geometry = body.geometry('skin');
   tint(body, geometry);
   // Fine pores that only show from close by.
-  return body.wear(geometry, surface(HERO.skin, { roughness: 0.5, rim: 0.4, coloured: true, grain: { strength: 0.1, scale: [420, 420, 420] } }));
+  return body.wear(geometry, surface(HERO.skin, { roughness: 0.5, rim: 0.4, coloured: true, lies: 'under', grain: { strength: 0.1, scale: [420, 420, 420] } }));
 }

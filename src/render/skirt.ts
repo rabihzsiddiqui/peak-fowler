@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Body } from './body';
 import { type Cut, hang, type Hold, Pattern, Sheet } from './fabric';
 import { deep, sheetOn, SILVER, type Views } from './garb';
-import { cut, curve, inset, Needlework, type Point, type Raised, ribbon, type Ribbon, through } from './needlework';
+import { cut, curve, inset, Needlework, type Point, type Raised, ribbon, type Ribbon, through, within } from './needlework';
 import { css, HERO, keep, surface, type Dyes } from './palette';
 import { scatter } from './scatter';
 
@@ -278,6 +278,8 @@ const ornaments = ({ front, side, back }: Tracing): Ornament[] => [
 
 /** How far from the sheet each layer lies. They come closer together towards the waist. */
 const raised = (layer: number, y: number) => 0.0006 + layer * (0.0004 + 0.0007 * smoothstep(1.01 - y, 0, 0.04) + 0.013 * Math.max(0, 0.99 - y));
+/** The layer as the graphics card is told it. At the waist they are sewn on, and don't cross. */
+const layered = (layer: number, y: number) => layer * (1 - smoothstep(y, 0.94, 1));
 /** How far the top of a panel that carries on from the bodice sinks into it. */
 const tucked = (y: number) => -0.011 * smoothstep(y, 1.02, 1.06);
 /** How far the top of a panel that ends under others sinks away from them. */
@@ -448,6 +450,23 @@ function sew(body: Body, sheet: Sheet): Omit<Sewn, 'facing'> {
     const left = Math.min(...xs), right = Math.max(...xs), bottom = Math.min(...ys), top = Math.max(...ys);
     return { panel, line, runs, box: { left, right, bottom, top, round: span((left + right) / 2, lerp(bottom, top, 0.4)) } };
   });
+  /** Leaves out what always stays under an outer layer, so that it can't come through in a fold. Near the edge of what covers it, it can be seen from aside. */
+  const seen = ({ points, triangles }: ReturnType<typeof cut>, layer: number): ReturnType<typeof cut> => {
+    const over = cutOut.filter(({ panel }) => panel.layer > layer).flatMap(({ panel, line, box }) => {
+      const covers = (outline: readonly Point[], left: number, right: number) => points.map(([a, y]) => a > left && a < right && y > box.bottom && y < box.top && within(outline, [a, y], span(a, y)) > 0.014 + 2.5 * (raised(panel.layer, y) - raised(layer, y)));
+      return panel.paired ? [covers(line, box.left, box.right), covers(mirror(line), -box.right, -box.left)] : [covers(line, box.left, box.right)];
+    });
+    const left: number[] = [], number = new Map<number, number>();
+    for (let i = 0; i < triangles.length; i += 3) {
+      const corners = triangles.slice(i, i + 3);
+      if (over.some((covered) => corners.every((n) => covered[n]))) continue;
+      for (const n of corners) {
+        if (!number.has(n)) number.set(n, number.size);
+        left.push(number.get(n)!);
+      }
+    }
+    return { points: [...number.keys()].map((n) => points[n]!), triangles: left };
+  };
   const smooth: [point: number, share: number, out: THREE.Vector3][] = [];
   const places = pack(cutOut.map(({ box }) => box)), cloth = new Pattern(), gold = new Pattern();
 
@@ -455,7 +474,7 @@ function sew(body: Body, sheet: Sheet): Omit<Sewn, 'facing'> {
     for (const { left, right } of ribbon(points, look, span)) {
       left.forEach((_, i) => {
         let last = 0;
-        for (const [a, y, lift] of [left[i]!, right[i]!]) last = gold.add(lay([a, y, raised(layer, y) + lift]), holds(a, y), 0, 0);
+        for (const [a, y, lift] of [left[i]!, right[i]!]) last = gold.add(lay([a, y, raised(layer, y) + lift]), holds(a, y), 0, 0, layered(layer, y));
         if (i) gold.join(last - 3, last - 2, last - 1, last - 1, last - 2, last);
       });
     }
@@ -464,8 +483,8 @@ function sew(body: Body, sheet: Sheet): Omit<Sewn, 'facing'> {
     const { x, y: down0, left, top, across, down } = places[n]!;
     for (const side of panel.paired ? [1, -1] : [1]) {
       const flip = (points: readonly Point[]) => (side > 0 ? points : mirror(points));
-      const { points, triangles } = cut([...flip(line)], CELL);
-      const ids = points.map(([a, y]) => cloth.add(lay([a, y, raised(panel.layer, y) + (panel.tucked ? tucked(y) : panel.under ? under(y) : 0)]), holds(a, y), (x + (a * side - left) * across) / SIZE[0], 1 - (down0 + (top - y) * down) / SIZE[1]));
+      const { points, triangles } = seen(cut([...flip(line)], CELL), panel.layer);
+      const ids = points.map(([a, y]) => cloth.add(lay([a, y, raised(panel.layer, y) + (panel.tucked ? tucked(y) : panel.under ? under(y) : 0)]), holds(a, y), (x + (a * side - left) * across) / SIZE[0], 1 - (down0 + (top - y) * down) / SIZE[1], layered(panel.layer, y)));
       cloth.join(...triangles.map((i) => ids[i]!));
       // Where it leaves the bodice it is lit like the bodice, so that the two read as one piece of cloth.
       if (panel.tucked) points.forEach(([a, y], i) => smooth.push([ids[i]!, smoothstep(y, 0.93, 1.04), body.near('bodice', body.onTorso(a, y, 0, skin)).out]));
@@ -509,7 +528,7 @@ export function makeSkirt(body: Body, dyes: Dyes, metal: THREE.Material, hips: T
     made ??= { ...sewn, facing: keep(art.facing(3.2)) };
   }
   tuckIn(body);
-  const cloth = surface(0xffffff, { map: picture, facing: made.facing, doubleSided: true, roughness: 0.5, rim: 0.35, inside: 0.85, outward: true, weave: { repeat: [100, 50], strength: 0.17 } });
+  const cloth = surface(0xffffff, { map: picture, facing: made.facing, doubleSided: true, roughness: 0.5, rim: 0.35, inside: 0.85, outward: true, lies: 'over', weave: { repeat: [100, 50], strength: 0.17 } });
   hips.add(hang(made.cloth, cloth, sheet.threads), hang(made.gold, metal, sheet.threads));
   return sheet;
 }

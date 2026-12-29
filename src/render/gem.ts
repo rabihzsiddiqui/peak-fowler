@@ -6,7 +6,7 @@ import { scatter } from './scatter';
 // Kestrel's blue gem in its golden frame: on her chest, on her hands, and on the bird she turns into.
 
 /** Smooth gold with a few faint dents in it. A little `glow` keeps thin trim from going dark. */
-export const worn = (roughness: number, glow?: number) => surface(HERO.gold, { metalness: 0.8, roughness, glow, doubleSided: true, grain: { strength: 0.13, scale: [170, 110, 170] } });
+export const worn = (roughness: number, glow?: number) => surface(HERO.gold, { metalness: 0.8, roughness, glow, doubleSided: true, lies: 'over', grain: { strength: 0.13, scale: [170, 110, 170] } });
 const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material) => shaded(new THREE.Mesh(geometry, material));
 
 /** The gold around her gem, as distances from the gem's middle. Facing -z, her right is on the left. */

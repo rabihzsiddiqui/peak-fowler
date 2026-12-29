@@ -298,6 +298,11 @@ export class Body {
     return this.model.header.bones.findIndex((bone) => bone.name === name);
   }
 
+  /** Whether a mesh bends with her own bones. Cloth has threads of its own instead. */
+  moves(mesh: THREE.Object3D): boolean {
+    return mesh instanceof THREE.SkinnedMesh && mesh.skeleton === this.skeleton;
+  }
+
   /** Makes a mesh that bends with her. Its geometry needs bone weights. */
   wear(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.SkinnedMesh {
     const mesh = new THREE.SkinnedMesh(geometry, material);

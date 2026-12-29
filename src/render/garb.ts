@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Body } from './body';
 import { curve, divide, inset, Needlework, type Point, type Ribbon } from './needlework';
-import { css, HERO, keep, surface, type Dyes } from './palette';
+import { css, HERO, keep, surface, type Dyes, type Look } from './palette';
 import { scatter } from './scatter';
 
 /*
@@ -399,7 +399,7 @@ export interface Cloth {
   place(angle: number, down: number): Point;
 }
 /** The cloth of her bodice and sleeves. */
-export function garbCloth(body: Body, dyes: Dyes, frame: Trimming[]): THREE.MeshStandardMaterial {
+export function garbCloth(body: Body, dyes: Dyes, frame: Trimming[], more: Look = {}): THREE.MeshStandardMaterial {
   let map = pictures.get(dyes.blue);
   if (!map) {
     const art = new Needlework(W, H), split = body.size.picture.bodice * W, brush = new Brush(art, (point) => point);
@@ -408,5 +408,5 @@ export function garbCloth(body: Body, dyes: Dyes, frame: Trimming[]): THREE.Mesh
     pictures.set(dyes.blue, (map = keep(art.picture())));
     seams ??= keep(art.facing(8));
   }
-  return surface(0xffffff, { map, facing: seams, roughness: 0.58, rim: 0.28, outward: true, weave: { repeat: [70, 32], strength: 0.11 } });
+  return surface(0xffffff, { map, facing: seams, roughness: 0.58, rim: 0.28, outward: true, weave: { repeat: [70, 32], strength: 0.11 }, ...more });
 }

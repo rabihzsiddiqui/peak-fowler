@@ -122,6 +122,19 @@ export function cut(outline: Point[], cell: Point): { points: Point[]; triangles
   return { points, triangles };
 }
 
+/** How far inside an outline a place is, and less than zero for one outside. `round` is how much further apart things are across than their numbers say. */
+export function within(outline: readonly Point[], [x, y]: Point, round = 1): number {
+  let least = Infinity, inside = false;
+  outline.forEach(([toX, toY], i) => {
+    const [fromX, fromY] = outline.at(i - 1)!, right = (fromX - x) * round, up = fromY - y, dx = (toX - fromX) * round, dy = toY - fromY;
+    // Every edge that lies to the right of it, at its own height, takes it in or out.
+    if (fromY > y !== toY > y && right > (dx * up) / dy) inside = !inside;
+    const along = THREE.MathUtils.clamp(-(right * dx + up * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    least = Math.min(least, (right + dx * along) ** 2 + (up + dy * along) ** 2);
+  });
+  return Math.sqrt(least) * (inside ? 1 : -1);
+}
+
 export interface Ribbon {
   /** Its width, and how far the ridge along its middle stands up, in metres. */
   width: number;

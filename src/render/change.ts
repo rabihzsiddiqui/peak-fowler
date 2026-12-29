@@ -215,7 +215,7 @@ export class Shine {
   private near = { uLamp: { value: new THREE.Vector4() }, uLampColor: { value: new THREE.Color() } };
 
   /** `own` is for a hunter, who can also be seen through their own eyes. */
-  constructor(private group: THREE.Object3D, color: number, private own?: OwnView) {
+  constructor(private group: THREE.Object3D, color: number, own?: OwnView) {
     this.color = new THREE.Color(color);
     const seen = new Set<THREE.Material>();
     group.traverse((object) => {
@@ -223,11 +223,11 @@ export class Shine {
       if (!(material instanceof THREE.MeshStandardMaterial) || seen.has(material)) return;
       seen.add(material);
       this.surfaces.push({ material, color: material.emissive.clone(), strength: material.emissiveIntensity });
-      this.crumble(material);
+      this.crumble(material, own?.drawing(object));
     });
   }
 
-  private crumble(material: THREE.MeshStandardMaterial): void {
+  private crumble(material: THREE.MeshStandardMaterial, own?: OwnView['uniforms']): void {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey();
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
@@ -264,8 +264,8 @@ export class Shine {
         }
         ${WARD}`,
       );
-      if (!this.own) return;
-      Object.assign(shader.uniforms, this.own.uniforms);
+      if (!own) return;
+      Object.assign(shader.uniforms, own);
       shader.vertexShader = shader.vertexShader
         .replace('#include <skinning_pars_vertex>', `#include <skinning_pars_vertex>\n${OWN_VERTEX_PARS}`)
         .replace('#include <skinbase_vertex>', `#include <skinbase_vertex>\n${OWN_VERTEX}`);
@@ -274,7 +274,7 @@ export class Shine {
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${OWN_FRAGMENT}`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${OWN_LIGHT}`);
     };
-    material.customProgramCacheKey = () => `${key} melt${this.own ? ' own' : ''}`;
+    material.customProgramCacheKey = () => `${key} melt${own ? ' own' : ''}`;
   }
 
   private dropShadow(drop: boolean): void {

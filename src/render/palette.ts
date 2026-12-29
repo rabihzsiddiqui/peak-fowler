@@ -115,7 +115,25 @@ export interface Look {
    * sink for every metre towards the back, as fur does. `flat` leaves more of it to the colour and less to the shape, from 0 to 1.
    */
   grain?: { strength: number; scale: [number, number, number]; lean?: number; flat?: number };
+  /** For the layers of her skirt, and for what is under it: see `ORDER`. */
+  lies?: keyof typeof ORDER;
 }
+
+/**
+ * Layers of cloth cross where they fold sharply, and a quick leg can come through them. The graphics card is told a slightly
+ * different depth, in metres, so that they still cover each other in the right order. Nothing else about them changes.
+ */
+const ORDER = {
+  /**
+   * An outer layer is nearer when it is seen from outside, and further from inside. Every point of the shape has its `layer`, and
+   * outside is away from the middle of her at rest. What isn't cloth has no layers, which counts as zero.
+   */
+  over: `#ifdef USE_SKINNING
+        nearer = layer * 0.004 * clamp(-4.0 * dot(normalize(normalMatrix * (skinMatrix * vec4(position.x, 0.0, position.z, 0.0)).xyz), normalize(mvPosition.xyz)), -1.0, 1.0);
+        #endif`,
+  /** Her thighs, from under the waist almost to the knees, by where they are at rest. */
+  under: 'nearer = -0.04 * smoothstep(0.64, 0.76, position.y) * (1.0 - smoothstep(0.93, 1.0, position.y)) * step(abs(position.x), 0.25);',
+};
 
 const GRAIN = `
 varying vec3 vRest;
@@ -160,6 +178,16 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
       totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim}${look.outward ? ' * smoothstep(-0.3, 0.0, away)' : ''};`,
     );
+    if (look.lies) {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${look.lies === 'over' ? '\nattribute float layer;' : ''}`).replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        float nearer = 0.0;
+        ${ORDER[look.lies]}
+        nearer /= max(0.4, -mvPosition.z);
+        gl_Position.z += projectionMatrix[3].z * nearer / (1.0 - nearer);`,
+      );
+    }
     if (inside !== undefined) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vOutward;')
@@ -205,7 +233,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
       );
   };
-  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale},${grain.lean ?? 0},${grain.flat ?? 0}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
+  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${look.lies ?? ''}${grain ? `grain${grain.strength},${grain.scale},${grain.lean ?? 0},${grain.flat ?? 0}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
   return material;
 }
 
