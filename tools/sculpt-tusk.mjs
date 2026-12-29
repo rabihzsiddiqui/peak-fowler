@@ -29,7 +29,7 @@ export const line = (list) => (at) => {
 /** Where each height of the base body goes. His chest and shoulders ride up, close under his jaw. */
 export const HEIGHT = line([[0.8, 0.8], [0.95, 0.95], [1.05, 1.06], [1.25, 1.3], [1.42, 1.485], [1.53, 1.6], [1.7, 1.77]]);
 /** By height: how far he reaches in front and behind, and to each side. */
-export const FRONT = line([[0.8, -0.17], [0.9, -0.215], [0.97, -0.26], [1.04, -0.282], [1.1, -0.302], [1.16, -0.31], [1.22, -0.298], [1.28, -0.276], [1.34, -0.262], [1.4, -0.243], [1.47, -0.205], [1.54, -0.16], [1.6, -0.13]]);
+export const FRONT = line([[0.8, -0.17], [0.9, -0.215], [0.97, -0.26], [1.04, -0.282], [1.1, -0.295], [1.16, -0.295], [1.22, -0.279], [1.28, -0.25], [1.34, -0.228], [1.4, -0.207], [1.47, -0.176], [1.54, -0.148], [1.6, -0.128]]);
 export const BACK = line([[0.8, 0.15], [0.9, 0.16], [0.97, 0.148], [1.04, 0.13], [1.1, 0.132], [1.16, 0.148], [1.22, 0.168], [1.28, 0.186], [1.34, 0.198], [1.4, 0.204], [1.47, 0.198], [1.54, 0.18], [1.6, 0.16]]);
 export const HALF = line([[0.8, 0.2], [0.9, 0.215], [0.97, 0.222], [1.04, 0.226], [1.1, 0.24], [1.16, 0.246], [1.22, 0.246], [1.28, 0.254], [1.34, 0.268], [1.4, 0.284], [1.47, 0.29], [1.54, 0.25], [1.6, 0.18]]);
 
@@ -42,19 +42,11 @@ const along = (points) => (x, y) => {
   }
   return best;
 };
-const PEC = along([[0.0, 1.335], [0.03, 1.316], [0.075, 1.301], [0.13, 1.299], [0.18, 1.315], [0.215, 1.345], [0.24, 1.39]]);
-const RIBS = [[[0.165, 1.262], [0.235, 1.225]], [[0.155, 1.222], [0.235, 1.182]], [[0.15, 1.18], [0.23, 1.145]]].map(along);
 const BLADE = [[[0.075, 1.275], [0.15, 1.305], [0.22, 1.375]], [[0.075, 1.38], [0.13, 1.35], [0.2, 1.345]]].map(along);
-/** How far his muscles stand out, or are pressed in, at a place on his trunk. `n` is the way it faces. */
+/** How far the muscles of his back and sides stand out, or are pressed in. `n` is the way the skin faces. His chest: tusk-chest.mjs. */
 export function muscle({ x, y, z }, n) {
-  const a = Math.abs(x), ahead = smoothstep(-n.z, 0.05, 0.45), behind = smoothstep(n.z, 0.05, 0.45);
+  const a = Math.abs(x), behind = smoothstep(n.z, 0.05, 0.45);
   let out = 0;
-  if (ahead) {
-    const pec = PEC(a, y), above = y > 1.3 ? 1 : 0, inner = 1 - smoothstep(a, 0.17, 0.235);
-    out += ahead * (-0.017 * inner * bump(pec, 0.013) + 0.016 * above * bump(pec, 0.05) * smoothstep(pec, 0, 0.02) * smoothstep(a, 0.005, 0.05) - 0.009 * bump(a, 0.013) * smoothstep(y, 1.31, 1.35) * (1 - smoothstep(y, 1.45, 1.5)));
-    out += ahead * (-0.006 * bump(a, 0.016) * smoothstep(y, 1.06, 1.12) * (1 - smoothstep(y, 1.26, 1.31)));
-    for (const rib of RIBS) out -= ahead * 0.006 * bump(rib(a, y), 0.01) * (1 - smoothstep(a, 0.2, 0.24));
-  }
   if (behind) {
     out += behind * (-0.016 * bump(a, 0.024) * smoothstep(y, 1.05, 1.12) + 0.007 * bump(a - 0.062, 0.035) * bump(y - 1.13, 0.09));
     for (const blade of BLADE) out -= behind * 0.008 * bump(blade(a, y), 0.016);
@@ -64,8 +56,8 @@ export function muscle({ x, y, z }, n) {
   out += 0.01 * bump(y - 1.115, 0.035) * smoothstep(a, 0.1, 0.2) * (1 - smoothstep(a, 0.29, 0.33));
   return out;
 }
-/** Where the trunk needs small triangles for its creases. */
-export const creased = ({ x, y }) => { const a = Math.abs(x); return a < 0.26 && y > 1.1 && y < 1.5 && (PEC(a, y) < 0.03 || a < 0.03 || [...RIBS, ...BLADE].some((d) => d(a, y) < 0.02)); };
+/** Where his back needs small triangles for its creases. */
+export const creased = ({ x, y, z }) => { const a = Math.abs(x); return z > 0 && a < 0.26 && y > 1.1 && y < 1.5 && (a < 0.03 || BLADE.some((d) => d(a, y) < 0.02)); };
 
 // ---- Head ----
 /** Neck and the muscles from it down to his shoulders, where they really are. */
@@ -142,15 +134,18 @@ const wrinkle = ({ x, y, z }) => (z > -0.12 ? 1 : Math.min(...LINES.map((d) => d
 /** Where his face needs smaller triangles still. */
 const scarred = (p) => scar(p.x, p.y - LIFT, p.z) < 0.007 || wrinkle(p) < 0.004;
 
-/** His head with its neck. `only` and `between` give bone weights by name. */
-export function sculptHead({ only, between }) {
+/** His head with its neck. `shared` gives bone weights by name. */
+export function sculptHead({ shared }) {
   const full = lifted(head), shape = (x, y, z) => full(x, y, z);
   // His face in small steps, and the rest of his head in larger ones.
   const m = refine(clip(clay(shape, [-0.3, 1.4, -0.375], [0.3, 1.86, 0.23], 0.0054), (p) => p.y - 1.425), scarred);
   for (const v of m.verts) {
     v.n = gradient(shape, v.p).normalize();
-    const y = v.p.y - LIFT;
-    v.w = y > 1.56 ? only('head') : between('spine_03', y > 1.5 ? 'head' : 'neck_01', smoothstep(y, 1.4, y > 1.5 ? 1.52 : 1.5));
+    // His jaw goes with his head. His neck bends above his chest, and the muscles that run out to his shoulders stay there.
+    const { x, y, z } = v.p, jaw = smoothstep(NECK(x, y, z), 0.004, 0.03), bends = smoothstep(y, 1.5, 1.64) * (1 - smoothstep(Math.abs(x), 0.15, 0.22) * (1 - smoothstep(y, 1.62, 1.68)));
+    v.w = shared({ head: lerp(bends ** 2, 1, jaw), neck_01: 2 * bends * (1 - bends) * (1 - jaw), spine_03: (1 - bends) ** 2 * (1 - jaw) });
+    // When he looks up, the skin under his jaw is drawn out and faces ahead. It is lit as if it always did, under his beard.
+    v.n.lerp(V(x * 4, -0.2, -1).normalize(), 0.8 * smoothstep(-v.n.y, 0.15, 0.7) * smoothstep(-z, 0, 0.06) * (1 - smoothstep(y, 1.6, 1.66))).normalize();
   }
   const inNostril = pair(ball([0.0245, 1.632, -0.33], [0.0128, 0.0238, 0.032], [-0.28, 0, 0.29])), inMouth = crease(0.003), socket = pair(ball([0.055, 1.706, -0.23], [0.034, 0.02, 0.02]));
   const brow = pair(path([[0.02, 1.722, -0.25, 0.004], [0.05, 1.738, -0.243, 0.005], [0.086, 1.752, -0.198, 0.004]]));
@@ -259,7 +254,7 @@ export function faceParts(only) {
  * his back. Corners are [x, y, z] on his right. Its cut edges are lighter, as on worn stone.
  */
 export const COLLAR = {
-  inner: [[0.142, 1.506, -0.172], [0.16, 1.632, -0.06], [0.17, 1.682, -0.003], [0.165, 1.688, 0.088], [0.11, 1.62, 0.17], [0.068, 1.516, 0.226]],
-  ridge: [[0.2, 1.568, -0.112], [0.288, 1.612, -0.012], [0.29, 1.608, 0.1], [0.172, 1.592, 0.178]],
-  outer: [[0.122, 1.406, -0.262], [0.2, 1.452, -0.224], [0.238, 1.492, -0.178], [0.365, 1.533, -0.08], [0.47, 1.548, 0.06], [0.345, 1.53, 0.17], [0.19, 1.498, 0.228], [0.125, 1.443, 0.246]],
+  inner: [[0.142, 1.506, -0.161], [0.16, 1.632, -0.058], [0.17, 1.682, -0.003], [0.165, 1.688, 0.088], [0.11, 1.62, 0.17], [0.068, 1.516, 0.226]],
+  ridge: [[0.2, 1.568, -0.1], [0.288, 1.612, -0.012], [0.29, 1.608, 0.1], [0.172, 1.592, 0.178]],
+  outer: [[0.122, 1.404, -0.237], [0.2, 1.452, -0.18], [0.238, 1.492, -0.131], [0.365, 1.533, -0.07], [0.47, 1.548, 0.06], [0.345, 1.53, 0.17], [0.19, 1.498, 0.228], [0.125, 1.443, 0.246]],
 };

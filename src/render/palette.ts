@@ -138,12 +138,14 @@ const ORDER = {
 const GRAIN = `
 varying vec3 vRest;
 float speck(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-float blotch(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(speck(i), speck(i + vec3(1, 0, 0)), f.x), mix(speck(i + vec3(0, 1, 0)), speck(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(speck(i + vec3(0, 0, 1)), speck(i + vec3(1, 0, 1)), f.x), mix(speck(i + vec3(0, 1, 1)), speck(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+/** Soft blotches from 0 to 1 in x, and which way they rise in yzw. */
+vec4 blotch(vec3 p) {
+  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f), rise = 6.0 * f * (1.0 - f);
+  float a = speck(i), b = speck(i + vec3(1, 0, 0)), c = speck(i + vec3(0, 1, 0)), d = speck(i + vec3(1, 1, 0));
+  float e = speck(i + vec3(0, 0, 1)), g = speck(i + vec3(1, 0, 1)), h = speck(i + vec3(0, 1, 1)), k = speck(i + vec3(1, 1, 1));
+  float x = b - a, y = c - a, z = e - a, xy = a - b - c + d, yz = a - c - e + h, zx = a - b - e + g, all = b + c - a - d + e - g - h + k;
+  return vec4(a + x * u.x + y * u.y + z * u.z + xy * u.x * u.y + yz * u.y * u.z + zx * u.z * u.x + all * u.x * u.y * u.z,
+    rise * vec3(x + xy * u.y + zx * u.z + all * u.y * u.z, y + yz * u.z + xy * u.x + all * u.z * u.x, z + zx * u.x + yz * u.y + all * u.x * u.y));
 }`;
 
 /** The thin edge of light around everything, in the colour of the sky. One for all surfaces, set by the view. */
@@ -219,9 +221,14 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 spot = ${grain.lean ? `(vRest + vec3(0.0, vRest.z * ${grain.lean.toFixed(2)}, 0.0))` : 'vRest'} * vec3(${grain.scale.map((x) => x.toFixed(1)).join(', ')});
-        // It fades out in the distance, where it would only flicker.
+        // It fades out in the distance, where it would only flicker, and past that it costs nothing.
         float clear = 1.0 - smoothstep(0.25, 1.1, length(fwidth(spot)));
-        float grain = (blotch(spot) * 0.6 + blotch(spot * 2.3) * 0.4 - 0.5) * clear;
+        vec4 coarse = vec4(0.5, vec3(0.0)), fine = coarse;
+        if (clear > 0.0) {
+          coarse = blotch(spot);
+          fine = blotch(spot * 2.3);
+        }
+        float grain = (coarse.x * 0.6 + fine.x * 0.4 - 0.5) * clear;
         diffuseColor.rgb *= 1.0 + grain * ${(grain.strength * 1.6).toFixed(2)};`,
       )
       .replace(
@@ -229,8 +236,9 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         `#include <normal_fragment_maps>
         vec3 acrossX = -dFdx(vViewPosition), acrossY = -dFdy(vViewPosition);
         vec3 r1 = cross(acrossY, normal), r2 = cross(normal, acrossX);
-        float facing = dot(acrossX, r1), depth = grain * ${((grain.strength * 0.8 * (1 - (grain.flat ?? 0))) / Math.max(...grain.scale)).toFixed(6)};
-        normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
+        vec3 rises = (coarse.yzw * 0.6 + fine.yzw * 0.92) * clear * ${((grain.strength * 0.8 * (1 - (grain.flat ?? 0))) / Math.max(...grain.scale)).toFixed(6)};
+        float facing = dot(acrossX, r1);
+        normal = normalize(abs(facing) * normal - sign(facing) * (dot(rises, dFdx(spot)) * r1 + dot(rises, dFdy(spot)) * r2));`,
       );
   };
   material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${look.lies ?? ''}${grain ? `grain${grain.strength},${grain.scale},${grain.lean ?? 0},${grain.flat ?? 0}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;

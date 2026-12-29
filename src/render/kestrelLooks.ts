@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Body } from './body';
 import { bend, type LookId } from './expression';
 import { LOWER, UNIT, UPPER } from './face';
+import { line, parting } from './lips';
 import { type Along, type Inside, isLow, type Lips, openMouth, part, type Scale } from './mouth';
 
 /*
@@ -52,32 +53,19 @@ const LOOKS: Record<LookId, Look> = {
   shout: { inner: [-6.8, -6.8], outer: [2.4, 2.4], pinch: 2.8, upper: [0.08, 0.08], lower: [0.24, 0.24], cheek: [1.1, 1.1], out: [1.6, 1.6], up: [0, 0], middle: 0, press: 0, open: 8, lift: 2.6 },
 };
 
-/** A smooth line through points that go from left to right. */
-function line(points: [number, number][]): (x: number) => number {
-  const slope = points.map((_, i) => {
-    const a = points[Math.max(0, i - 1)]!, b = points[Math.min(points.length - 1, i + 1)]!;
-    return (b[1] - a[1]) / (b[0] - a[0]);
-  });
-  return (x) => {
-    const i = points.findIndex(([at]) => at >= x);
-    if (i <= 0) return points.at(i ? -1 : 0)![1];
-    const [x0, y0] = points[i - 1]!, [x1, y1] = points[i]!, long = x1 - x0, t = (x - x0) / long;
-    return y0 * (1 + 2 * t) * (1 - t) ** 2 + slope[i - 1]! * long * t * (1 - t) ** 2 + y1 * t * t * (3 - 2 * t) + slope[i]! * long * t * t * (t - 1);
-  };
-}
 /** The edges of the lids. In the picture of her face y points down. */
 const upperLid = line(UPPER.map(([x, y]) => [x, -y])), lowerLid = line(LOWER.map(([x, y]) => [x, -y]));
 
-/** Her lips part along the line painted between them in face.ts. */
+/** Her lips part along the line painted between them. */
 const LIPS: Lips = {
-  line: line([[0, -60.1], [3.7, -60.4], [7.8, -60.3], [12.2, -59.7], [17, -58.8]]),
-  half: 15.4, cut: 17.2, front: 100, thick: [4, 8], reach: [13, 16, 22], corner: 0.4, soft: 1.6,
+  line: parting,
+  half: 15.6, cut: 17.4, front: 100, thick: [4.3, 8.8], reach: [13, 16, 22], corner: 0.4, soft: 1.6,
 };
 const MOUTH: Inside = {
   deep: 36, roof: 8, floor: 8,
   rows: [
     { low: false, count: 0, half: 17.2, arch: 3, front: 127, root: -54, edge: -62.6, curve: -0.6, thick: 2.4, point: 0, uneven: 0 },
-    { low: true, count: 0, half: 16.6, arch: 3, front: 125.5, root: -70, edge: -60, curve: 0.6, thick: 2.2, point: 0, uneven: 0 },
+    { low: true, count: 0, half: 12.5, arch: 4, front: 125.5, root: -69, edge: -60, curve: 0.6, thick: 2.2, point: 0, uneven: 0 },
   ],
   tongue: { at: [0, -64, 106], size: [10.5, 6.5, 15] },
   colors: { lip: 0xb04552, flesh: 0x7c2632, throat: 0x24080e, tooth: 0xffffff, tongue: 0xc45360 },

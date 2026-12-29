@@ -136,7 +136,7 @@ const shade = { h: 0, s: 0, l: 0 };
 /**
  * Puts on every part of a model made by tools/bake-tusk.mjs, and returns them by name. `coat` is the grain of the hide.
  */
-export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = { strength: 0.26, scale: [150, 150, 150] }): Map<string, THREE.Mesh> {
+export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = { strength: 0.18, scale: [210, 210, 210] }): Map<string, THREE.Mesh> {
   const worn = new Map<string, THREE.Mesh>();
   const looks = {
     flesh: surface(0xffffff, { coloured: true, roughness: 0.62, rim: 0.32, grain: coat }),
@@ -313,8 +313,12 @@ export class Tusk implements Figure {
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
-      const stone = this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!;
-      stone.quaternion.copy(turn(ahead * 0.28, 0, side * lifted * 0.5));
+      const stone = this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!, tipped = ahead * 0.18;
+      stone.quaternion.copy(turn(tipped, 0, side * lifted * 0.5));
+      // It tips over its lower end behind him, which would sink into his back otherwise.
+      stone.position.subVectors(this.body.rest.get(stone.name)!.start, this.body.rest.get('spine_03')!.start);
+      stone.position.y += tipped * 0.19;
+      stone.position.z += tipped * 0.15;
       // The boar's stone plates are smaller.
       stone.scale.setScalar(lerp(1, 0.42, ease(amount, 0.18, 0.6)));
     });
