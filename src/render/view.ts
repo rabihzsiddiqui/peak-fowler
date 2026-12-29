@@ -42,6 +42,7 @@ import { stairsBy } from './treads';
 import { Tusk } from './tusk';
 import { nextGust, Wind } from './wind';
 import { WARD_LIGHT, wardOf } from './ward';
+import { World } from './world';
 
 const VERTICAL_FOV = 68;
 const SHOT_POOL = 48;
@@ -137,7 +138,7 @@ interface ShotLook {
 export class View {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private world = new THREE.Group();
+  private world = new World();
   private camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.05, 400);
   // The arm is drawn in a second pass, so it never pokes through walls.
   private armScene = new THREE.Scene();
@@ -703,7 +704,6 @@ export class View {
     this.lowered = this.inside ? this.lowered * Math.exp(-step * 13) : 1;
     this.arm.group.position.x += this.lowered * 0.1;
     this.arm.group.position.y -= this.lowered * 0.3;
-    this.world.updateMatrixWorld();
     for (const { by, to } of this.rayCasts.splice(0)) this.showRay(game, this.handOf(game.players[by]!), to);
     this.updateShots(game, alpha, step);
     if (!this.showcase) for (const p of game.players) this.gleam(p, step);

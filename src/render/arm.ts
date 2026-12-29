@@ -334,7 +334,6 @@ export class CastingArm {
 
   /** Where the magic is, in the space the arm is drawn in. */
   focus(out: THREE.Vector3): THREE.Vector3 {
-    this.group.updateMatrixWorld(true);
     return this.magic.getWorldPosition(out);
   }
 

@@ -111,6 +111,16 @@ export type Stairs = 'slope' | 'steps' | 'core';
 
 /** Fraction (0 to 1) along the segment where it first enters the solid, or null when it misses. */
 export function segmentVsSolid(from: Vec3, to: Vec3, s: Solid, stairs: Stairs = 'slope'): number | null {
+  const { min, max } = s;
+  // Nearly all solids lie wholly to one side of the segment, which is quick to tell.
+  if ((from.x < min.x && to.x < min.x) || (from.x > max.x && to.x > max.x)) return null;
+  if ((from.z < min.z && to.z < min.z) || (from.z > max.z && to.z > max.z)) return null;
+  if ((from.y < min.y && to.y < min.y) || (from.y > max.y && to.y > max.y)) return null;
+  return crossing(from, to, s, stairs);
+}
+
+/** The same, for the few that are close enough to work it out. */
+function crossing(from: Vec3, to: Vec3, s: Solid, stairs: Stairs): number | null {
   let enter = 0;
   let exit = 1;
   // Each plane is given as signed distances of both ends; positive is outside.
@@ -184,8 +194,12 @@ export const SPACE_REACH = 1.6;
 const ANIMAL_HEIGHT = 0.45;
 
 /** How far the nearest walls and the ceiling are around an animal, now and over the next moment on its way. */
-export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number): Space {
+export function spaceAround(all: Solid[], pos: Vec3, vel: Vec3, yaw: number): Space {
   const middle = vec(pos.x, pos.y + ANIMAL_HEIGHT, pos.z);
+  // Nothing further away than this can be met on the way to any place below.
+  const near = SPACE_REACH + 0.5 + 0.24 * Math.hypot(vel.x, vel.z);
+  const solids = all.filter(({ min, max }) =>
+    min.x <= middle.x + near && max.x >= middle.x - near && min.z <= middle.z + near && max.z >= middle.z - near && min.y <= middle.y + SPACE_REACH && max.y >= middle.y - SPACE_REACH);
   const back = vec(Math.sin(yaw), 0, Math.cos(yaw)), right = vec(back.z, 0, -back.x);
   const from = (start: Vec3, way: Vec3, far: number) => vec(start.x + way.x * far, start.y, start.z + way.z * far);
   const look = (start: Vec3, way: Vec3, far = SPACE_REACH) => (firstSolidHit(start, from(start, way, far), solids) ?? 1) * far;
