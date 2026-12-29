@@ -189,6 +189,7 @@ export class View {
   private flights: Solid[] = [];
   private frame = 0;
   private outside = false; // whether your own hunter is in view
+  private downcast = false; // whether you see your own body, looking down at it
   private fov = VERTICAL_FOV;
   private formBlend = 0; // 0 in first person, 1 behind the animal form
   private landing = FLIGHT.back; // seconds for the way back into your eyes
@@ -673,7 +674,7 @@ export class View {
     this.rush += (dashing - this.rush) * (1 - Math.exp(-step * (dashing > this.rush ? DASH.rise : DASH.fall)));
     this.gust = nextGust(this.gust, you.ramTime > 0 ? dashing : null, step);
     this.placeCamera(game, at[0]!, yaw, pitch, step);
-    this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
+    this.carry.update({ vel: you.vel, yaw, pitch, grounded: you.grounded, inStep: this.downcast ? this.avatars[0]!.hunter.inStep : undefined }, (this.still.matches ? 0.35 : 1) * (1 - 0.5 * openHand(you.charge)), step);
     if (this.inside && !this.showcase && !this.still.matches) this.sway();
     if (playing && !this.still.matches) this.shake(step);
     this.sight.look(this.camera);
@@ -849,7 +850,8 @@ export class View {
     // wall close behind can stop the camera from ever getting that far.
     const own = p.id === 0 && !this.outside, clear = !own || this.camera.position.distanceTo(pos) > 1.2;
     // From inside it, you see the rest of your body as you look down, and your shadow wherever it falls into view.
-    const reach = this.camera.fov / 2 - THREE.MathUtils.radToDeg(pitch), inside = own && alive && this.inside, within = inside && looksDown(reach, p.hunter);
+    const reach = this.camera.fov / 2 - THREE.MathUtils.radToDeg(pitch), inside = own && alive && this.inside, within = inside && looksDown(reach);
+    if (p.id === 0) this.downcast = within;
     const shade = inside && !within && this.graphics.shadows !== 'off' && this.sight.shaded(pos);
     hunter.group.visible = shown && (!own || (alive ? !this.inside || within || shade : clear && this.away > 1.1)) && hunterShows(change);
     hunter.own?.look(within ? reach : undefined);

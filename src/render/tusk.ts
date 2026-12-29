@@ -24,7 +24,7 @@ import { handAround, type Windup } from './windup';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' | 'fist' | 'claw' | 'paw', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' | 'pump' | 'fist' | 'claw' | 'paw', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.7, wrist: 0.17, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
@@ -37,6 +37,8 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' 
   run: { roll: 0, wrist: 0, thumb: 0.45, index: 0.7, middle: 0.78, ring: 0.82, pinky: 0.86, palm: 1 },
   // As he sees it himself when he looks down, hanging by his side with its back to the front.
   hang: { roll: 1.15, wrist: 0.2, thumb: -0.05, index: 0.04, middle: 0.09, ring: 0.15, pinky: 0.22, palm: 1 },
+  // And on a run: a fist, turned over a little, so that the thumb lies across the fingers.
+  pump: { roll: 0.55, wrist: 0, thumb: 1.2, index: 0.95, middle: 1.05, ring: 1.1, pinky: 1.12, palm: 1 },
   fist: { roll: 0.4, wrist: 0, thumb: 0.6, index: 1.15, middle: 1.2, ring: 1.2, pinky: 1.2, palm: 0.5 },
   // Torn open, with the claws spread.
   claw: { roll: 0.8, wrist: 0.55, thumb: -0.15, index: 0.3, middle: 0.26, ring: 0.3, pinky: 0.36, palm: 0.8 },
@@ -74,10 +76,16 @@ export const STYLE: Style = {
     strafe: { cycle: 4.5, ahead: 0.44, behind: 0.54, low: 0.08, push: 0.12, swing: [[0.16, -0.34, 1.1], [0.38, 0.12, 1.6], [0.6, 0.8, 1.65], [0.82, 1.1, 1.3]] },
     back: { cycle: 4.2, ahead: 0.46, behind: 0.36, low: 0.06, push: 0.12, swing: [[0.14, 1, 0.89], [0.3, 1.18, 1.41], [0.5, 0.93, 1.72], [0.7, 0.25, 1.39], [0.87, -0.32, 0.73]] },
   },
-  run: { narrow: 0.12, lean: 0.36, bounce: 0.045, roll: 0.09, pump: 0.9 },
+  run: {
+    narrow: 0.12, lean: 0.36, bounce: 0.045, roll: 0.09,
+    arms: { ahead: [0.88, 0.34, 0.4, 1.55], past: [0.08, 0.52, 0.3, 1.2], behind: [-0.75, 0.66, 0.25, 1.4], bends: 0.2, trails: 0.1, shoulder: { ahead: 0.2, up: 0.12 } },
+  },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
-  sprint: { right: [0.05, 0.38, 0.02, 1.4], left: [0.05, 0.38, 0.02, 1.4], body: [0, 0, 0.2, 0.06] },
-  hanging: [0.14, 0.42, 0.2, 0.62],
+  sprint: [0, 0, 0.2, 0.06],
+  own: {
+    hanging: [0.14, 0.42, 0.2, 0.62],
+    arms: { ahead: [0.22, 0.34, 0.2, 1.45], past: [-0.1, 0.42, 0.15, 1.25], behind: [-0.5, 0.5, 0.1, 1.35], bends: 0.15 },
+  },
   // Both arms are thrown up in front, and hammer down.
   beat: { up: [1.9, 0.55, 0.1, 0.9], down: [-0.55, 0.5, 0, 0.35] },
   casts: {
@@ -256,13 +264,15 @@ export class Tusk implements Figure {
     this.held = new Held(this.shine, 1.1);
     this.focus.add(this.held.group);
     this.own.leaveOut(this.held.group);
-    this.gathering = new Gathering('ground');
     this.own.leaveOut(this.gathering.group);
     this.group.add(this.gathering.group);
   }
 
   get flame(): Flame | undefined {
     return this.held.hot;
+  }
+  get inStep(): number {
+    return this.fighter.inStep;
   }
 
   cast(spell: SpellId, charge: number, force?: Force): void {
@@ -305,16 +315,17 @@ export class Tusk implements Figure {
     this.holdHand(p, dt);
     this.arms.forEach((arm, i) => {
       const { side } = arm;
-      const { pose, base } = arms[i]!;
+      const { pose, base, shoulder } = arms[i]!;
       const own = i ? this.fighter.gesture(this.pose) : this.fighter.loosen(this.free);
       const changing = amount ? armOf(change, side) : undefined;
       if (changing) for (const part of ['swing', 'splay', 'twist', 'elbow'] as const) pose[part] = lerp(pose[part], changing[part], taken);
-      arm.pose(pose, changing ? handOf([own, HAND_POSES.fist, HAND_POSES.claw, HAND_POSES.paw], changing.hand, this.grip) : own, 0, base.slerp(STILL, taken));
-      // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
+      arm.pose(pose, changing ? handOf([own, HAND_POSES.fist, HAND_POSES.claw, HAND_POSES.paw], changing.hand, this.grip) : own, 0, base.slerp(STILL, taken), [shoulder[0] * (1 - taken), shoulder[1] * (1 - taken)]);
+      // The stone rides on the shoulder: it goes along with it on a run, its front tips up as the arm reaches ahead, and its end lifts with
+      // raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
       const stone = this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!;
-      stone.quaternion.copy(turn(ahead * 0.28, 0, side * lifted * 0.5));
+      stone.quaternion.copy(turn(ahead * 0.28, side * shoulder[0] * 0.7, side * (lifted * 0.5 + shoulder[1] * 0.7)));
       // The boar's stone plates are smaller.
       stone.scale.setScalar(lerp(1, 0.42, ease(amount, 0.18, 0.6)));
     });
@@ -363,7 +374,7 @@ export class Tusk implements Figure {
       const { sprinting, within, hug, wind, turned, fiery } = this.fighter;
       const casting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open), handAround(CHARGE.hands.right, part, wind, turned), hug);
       const rest = lerp(lerp(HAND_POSES.guard[part], HAND_POSES.low[part], fiery), handAround(CHARGE.hands.left, part, wind, turned), hug);
-      this.free[part] = lerp(lerp(rest, HAND_POSES.run[part], sprinting), HAND_POSES.hang[part], within);
+      this.free[part] = lerp(lerp(rest, HAND_POSES.run[part], sprinting), lerp(HAND_POSES.hang[part], HAND_POSES.pump[part], sprinting), within);
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));

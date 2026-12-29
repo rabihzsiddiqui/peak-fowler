@@ -7,6 +7,7 @@ import type { Motion } from '../src/render/figure';
 import type { HandPose } from '../src/render/limbs';
 import type { Stance } from '../src/render/stance';
 import { handAround, windOf, type Windup, woundUp } from '../src/render/windup';
+import type { Swing } from '../src/render/swing';
 import type { Player } from '../src/sim/game';
 
 const stance = (arm: number, chest: number): Stance => ({ right: [arm, 0, 0, 1], left: [arm, 0, 0, 1], body: [0, chest, 0, 0] });
@@ -49,9 +50,10 @@ describe('how hunters gather light for a charged Bolt', () => {
 describe('a whole body charging a Bolt', () => {
   const gait = { cycle: 3, ahead: 0.36, behind: 0.44, push: 0.11, swing: [[0.18, -0.22, 0.95], [0.4, 0.2, 1.5], [0.62, 0.66, 1.4], [0.84, 0.62, 0.75]] as [number, number, number][] };
   const moves = { idle: stance(0.8, 0), ready: stance(1.2, 0), charge: CHARGE, strike: stance(1.6, 0.4), recover: 10 };
+  const arms: Swing = { ahead: [0.95, 0, 0, 1.6], past: [0, 0, 0, 1.3], behind: [-0.95, 0, 0, 1.5], bends: 0.2, trails: 0.1, shoulder: { ahead: 0.3, up: 0.1 } };
   const STYLE: Style = {
-    feet: { wide: 0.2, lead: 0.2, out: 0.3 }, gaits: { run: gait, strafe: gait, back: gait }, run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
-    restless: { pace: 2, sway: 0.02, bob: 0.01 }, sprint: stance(0, 0), hanging: [0, 0, 0, 0], beat: { up: [0, 0, 0, 0], down: [0, 0, 0, 0] }, casts: { bolt: moves, ember: moves, ray: moves },
+    feet: { wide: 0.2, lead: 0.2, out: 0.3 }, gaits: { run: gait, strafe: gait, back: gait }, run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, arms },
+    restless: { pace: 2, sway: 0.02, bob: 0.01 }, sprint: [0, 0, 0, 0], own: { hanging: [0, 0, 0, 0], arms }, beat: { up: [0, 0, 0, 0], down: [0, 0, 0, 0] }, casts: { bolt: moves, ember: moves, ray: moves },
   };
   const start = () => {
     const places: Record<string, [number, number, number]> = { pelvis: [0, 0.95, 0], spine_01: [0, 1.05, 0], spine_02: [0, 1.15, 0], spine_03: [0, 1.25, 0], neck_01: [0, 1.45, 0], head: [0, 1.55, 0] };

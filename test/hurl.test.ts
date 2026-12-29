@@ -45,7 +45,7 @@ function start(who: keyof typeof HUNTERS = 'tusk') {
     const p = { spell, charge, over: 0, grounded: rising === undefined, airJumps: again ? 1 : 0 } as Player;
     fighter.update(p, { time, dt: DT, stride, drift: new THREE.Vector3(aside, rising ?? 0, -ahead), pitch, change: newChange() } as Motion);
     const hands = [fighter.loosen(hand), fighter.gesture(hand)];
-    arms.forEach((arm, i) => arm.pose(fighter.arms[i]!.pose, hands[i]!, 0, fighter.arms[i]!.base));
+    arms.forEach((arm, i) => arm.pose(fighter.arms[i]!.pose, hands[i]!, 0, fighter.arms[i]!.base, fighter.arms[i]!.shoulder));
     root.updateMatrixWorld(true);
     const at = Object.fromEntries(BONES.map((name) => [name, new THREE.Vector3().setFromMatrixPosition(body.bones.get(name)!.matrixWorld)])) as Record<(typeof BONES)[number], THREE.Vector3>;
     const palms = arms.map((arm, i) => arm.palm.clone().multiplyScalar(1.35).applyMatrix4(body.bones.get(i ? 'hand_r' : 'hand_l')!.matrixWorld));
