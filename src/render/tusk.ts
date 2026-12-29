@@ -6,29 +6,33 @@ import { Body } from './body';
 import { carryHunter, ease, hunterGone, pathOf, Shine } from './change';
 import { Expression } from './expression';
 import { Fighter, type Style } from './fighter';
-import { Flame } from './flame';
+import type { Flame } from './flame';
 import { Gathering } from './gathering';
+import { Held } from './held';
 import { openHand, type Figure, type Motion } from './figure';
 import { OwnView } from './ownView';
 import type { Force } from './flick';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
-import { atPeak, BRUTE, glowSprite, keep, type Look, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
+import { atPeak, BRUTE, glowSprite, keep, type Look, outward, painted, recoloured, shaded, type Skin, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
 import { armOf, chestOf, handOf, headingOf, legOf, running } from './tuskChange';
 import { dyedLeather, goldwork, wrapwork } from './tuskGear';
+import { CARRY, HURL } from './tuskHurl';
 import { Lids, tuskLooks, tuskMouth } from './tuskLooks';
 import { StripSkirt, type Thigh } from './tuskSkirt';
 import { handAround, type Windup } from './windup';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'hang' | 'fist' | 'claw' | 'paw', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' | 'fist' | 'claw' | 'paw', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
-  ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
+  ember: { roll: -1.7, wrist: 0.17, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
   ray: { roll: 0.75, wrist: 0.12, thumb: 0.5, index: 0.06, middle: 1.15, ring: 1.22, pinky: 1.26, palm: 0 },
   // The free hand between casts: claws half closed, ready to grab.
   guard: { roll: 0.15, wrist: 0, thumb: 0.4, index: 0.6, middle: 0.66, ring: 0.7, pinky: 0.74, palm: 1 },
+  // The same, on an arm that hangs heavily by his side.
+  low: { roll: -0.26, wrist: -0.35, thumb: 0.2, index: 0.5, middle: 0.56, ring: 0.62, pinky: 0.68, palm: 1 },
   // Running: palms to his sides, claws half closed.
   run: { roll: 0, wrist: 0, thumb: 0.45, index: 0.7, middle: 0.78, ring: 0.82, pinky: 0.86, palm: 1 },
   // As he sees it himself when he looks down, hanging by his side with its back to the front.
@@ -62,7 +66,7 @@ const CHARGE: Windup = {
 };
 
 /** Heavy and low: feet planted wide, shoulders hunched, both claws out in front. */
-const STYLE: Style = {
+export const STYLE: Style = {
   feet: { wide: 0.33, lead: 0.12, out: 0.4 },
   gaits: {
     run: { cycle: 3.7, ahead: 0.28, behind: 0.52, push: 0.14, swing: [[0.15, -0.32, 0.95], [0.36, 0.12, 1.7], [0.56, 0.76, 1.65], [0.72, 0.98, 1.25], [0.88, 0.78, 0.66]] },
@@ -84,13 +88,11 @@ const STYLE: Style = {
       charge: CHARGE,
       strike: { right: [1.6, 0.05, 0, 0.05], left: [-0.4, 0.7, 0.2, 1], body: [0.1, 0.4, 0.36, 0.12] },
     },
-    // A boulder throw: the fire is dragged back low, then hurled up and over.
+    // The fire burns on his palm, out in front of his side, and his other arm hangs ready. He hurls it like a boulder.
     ember: {
-      idle: { right: [0.5, 0.4, 0.3, 1.2], left: [0.5, 0.85, 0.25, 1.3], body: [-0.25, -0.15, 0.32, 0.12] },
-      ready: { right: [0.7, 0.45, 0, 1.25], left: [0.85, 0.5, 0.35, 0.8], body: [-0.25, -0.25, 0.24, 0.1] },
-      charge: { right: [-0.65, 0.5, 0, 0.75], left: [1.2, 0.4, 0.3, 0.5], body: [-0.45, -0.65, 0.3, 0.17] },
-      strike: { right: [2.1, 0.2, 0.1, 0.3], left: [-0.4, 0.75, 0.2, 0.8], body: [0.15, 0.5, 0.3, 0.06] },
-      recover: 4.5,
+      idle: { right: [0.42, 0.61, -0.12, 1.42], left: [-0.3, 0.65, -0.41, 0.97], body: [-0.2, -0.15, 0.3, 0.11] },
+      ready: HURL.ready, charge: HURL.full, strike: HURL.ready, recover: 4.5,
+      carry: CARRY, hurl: HURL,
     },
     ray: {
       idle: { right: [0.95, 0.2, 0.2, 0.78], left: [0.4, 0.85, 0.25, 1.35], body: [-0.05, 0.15, 0.28, 0.11] },
@@ -184,7 +186,8 @@ function drawLava(c: CanvasRenderingContext2D): void {
 export class Ember {
   readonly group = new THREE.Group();
   private core: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private glow = glowSprite(BRUTE.ember, 0.24, 0.5);
+  /** His belly sticks out further than the setting. */
+  private glow = outward(glowSprite(BRUTE.ember, 0.24, 0.5), 0.3);
 
   constructor(place: Facts['jewel'], size = 1) {
     this.core = new THREE.Mesh(new THREE.SphereGeometry(0.0285, 20, 14).scale(1, 1, 0.5), new THREE.MeshBasicMaterial({ map: (lava ??= keep(painted(128, 128, drawLava))) }));
@@ -220,13 +223,12 @@ export class Tusk implements Figure {
   /** The hand he has at the moment while he changes. */
   private grip = { ...HAND_POSES.guard };
   private opened = 0;
-  private magic = glowSprite(SPELL_COLOURS.ember, 0.3);
-  private flame = new Flame();
+  private held: Held;
   private blaze = 0;
   private flash = 0;
   private fighter = new Fighter(this.body, STYLE, 'tusk');
   private expression: Expression;
-  private gathering: Gathering;
+  private gathering = new Gathering('ground');
   private lids: Lids;
   readonly own: OwnView;
   readonly shine: Shine;
@@ -245,12 +247,18 @@ export class Tusk implements Figure {
     this.eyes.position.set(0, 1.72, -0.22);
     this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
-    this.focus.add(this.magic, this.flame.mesh);
     this.own = new OwnView(this.body, this.figure);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember, this.own);
-    this.gathering = new Gathering('ground', this.shine);
+    this.held = new Held(this.shine, 1.1);
+    this.focus.add(this.held.group);
+    this.own.leaveOut(this.held.group);
+    this.gathering = new Gathering('ground');
     this.own.leaveOut(this.gathering.group);
     this.group.add(this.gathering.group);
+  }
+
+  get flame(): Flame | undefined {
+    return this.held.hot;
   }
 
   cast(spell: SpellId, charge: number, force?: Force): void {
@@ -262,7 +270,7 @@ export class Tusk implements Figure {
   update(p: Player, motion: Motion): void {
     const { time, dt, drift, pitch, change, billow } = motion;
     this.fighter.update(p, motion);
-    const { raised, arms } = this.fighter;
+    const { arms } = this.fighter;
 
     // Jumping into the boar: see tuskChange.ts. His arms become its front legs.
     const { amount } = change, path = pathOf('tusk', change), down = ease(amount, 0.24, 0.5), chest = chestOf(change);
@@ -316,22 +324,19 @@ export class Tusk implements Figure {
     carryHunter(this.figure, 'tusk', path);
     this.shine.set(path.shine, hunterGone(change));
     // His fire: it grows with the charge, flares up when it is ready and then blazes on.
-    const fed = p.spell === 'ember' && !taken ? p.charge : 0, peak = atPeak(p);
+    const fed = p.spell === 'ember' && !taken ? Math.max(p.charge, this.fighter.leaving) : 0, peak = atPeak(p);
     if (peak && this.blaze === 0) this.flash = 1;
     this.flash *= Math.exp(-dt * 6);
     this.blaze = peak ? this.blaze + (1 - this.blaze) * (1 - Math.exp(-dt * 14)) : 0;
     const { blaze, flash } = this;
-    this.flame.update(time, fed ? 0.2 + fed * 0.3 + blaze * 0.15 + flash * 0.3 : 0, fed ? 0.3 + fed * 0.6 + blaze * 0.3 + flash * 0.4 : 0, Math.max(fed * 0.6, blaze));
     this.ember.update(time, fed * 0.6 + blaze * 0.4 + flash);
     // Holding a full charge, he snarls the hardest.
     this.expression.update(peak && !p.over ? { ...p, over: 1 } : p, dt);
     this.lids.show(this.expression.now);
-    magicColour(p, this.magic.material.color);
-    // A little magic smoulders in his hand between casts.
-    const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
-    this.magic.material.opacity = lit * (1 - 0.6 * hug);
     this.gathering.update({ charge: p.spell === 'bolt' ? p.charge : 0, over: 0, held: hug, from: this.focus, drift, dt });
-    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35 + blaze * 0.25 + (flash + this.fighter.flash * 0.7) * 0.9);
+    this.held.update(p, { lit: (1 - taken) * (p.spell === 'ember' ? this.fighter.held : 1), hug, flash: Math.max(flash, this.fighter.flash), gilt: 0, fed, blaze, gathering: this.gathering }, motion);
+    // The fire is right beside his face.
+    this.shine.spare(this.fighter.heaving);
     const rush = new THREE.Vector3(0, -7 * hug * wind.strain * (1 + 0.35 * Math.sin(time * 8) * Math.sin(time * 5.3)), 0).add(drift);
     if (!billow) return;
     // The boar has no skirt, so its strips are drawn up under the belt.
@@ -351,9 +356,10 @@ export class Tusk implements Figure {
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
-      const { sprinting, within, hug, wind, turned } = this.fighter;
+      const { sprinting, within, hug, wind, turned, fiery } = this.fighter;
       const casting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open), handAround(CHARGE.hands.right, part, wind, turned), hug);
-      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.run[part], sprinting), HAND_POSES.hang[part], within);
+      const rest = lerp(lerp(HAND_POSES.guard[part], HAND_POSES.low[part], fiery), handAround(CHARGE.hands.left, part, wind, turned), hug);
+      this.free[part] = lerp(lerp(rest, HAND_POSES.run[part], sprinting), HAND_POSES.hang[part], within);
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));

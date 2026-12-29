@@ -39,6 +39,20 @@ describe('the hand in first person', () => {
     expect(strafe.now.lean).toBeLessThan(-0.005);
   });
 
+  it('knows how the hand goes through the air, for the fire in it', () => {
+    const carry = new Carry('kestrel');
+    const moves = (move: (t: number) => Moving, seconds = 1) => (play(carry, 1, () => REST), play(carry, seconds, move), carry.now.moves);
+    for (const v of moves(() => REST)) expect(v).toBeCloseTo(0);
+    // Ahead is away from the eye.
+    expect(moves(() => ahead(8))[2]).toBeLessThan(-6);
+    expect(moves(() => ({ ...REST, vel: { x: 8, y: 0, z: 0 } }))[0]).toBeGreaterThan(6);
+    // It counts from where they look: this is a run to the right for someone who has turned left.
+    expect(moves(() => ({ ...ahead(8), yaw: Math.PI / 2 }))[0]).toBeGreaterThan(6);
+    // Turning left swings it to the left.
+    expect(moves((t) => ({ ...REST, yaw: t * 4 }), 0.2)[0]).toBeLessThan(-2);
+    expect(moves((t) => ({ ...REST, grounded: false, vel: { x: 0, y: 8 - 20 * t, z: 0 } }), 0.1)[1]).toBeGreaterThan(4);
+  });
+
   it('turns past the back without swinging round', () => {
     const carry = new Carry('kestrel');
     play(carry, 0.5, () => ({ ...REST, yaw: Math.PI - 0.01 }));

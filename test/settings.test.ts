@@ -48,6 +48,15 @@ describe('graphics settings', () => {
     expect(loadSettings(false).graphics.surfaces).toBe('deep');
   });
 
+  it('leaves the heat distortion off for saves from before it could be chosen, if the graphics were turned down', () => {
+    stored({ graphics: { shadows: 'off' } });
+    expect(loadSettings(false).graphics.shimmer).toBe('off');
+    stored({ graphics: { shadows: 'sharp' } });
+    expect(loadSettings(false).graphics.shimmer).toBe('on');
+    stored({ graphics: { shadows: 'off', shimmer: 'on' } });
+    expect(loadSettings(false).graphics.shimmer).toBe('on');
+  });
+
   it('starts lighter on a phone', () => {
     stored({});
     expect(loadSettings(false).graphics).toEqual(PRESETS.high);
