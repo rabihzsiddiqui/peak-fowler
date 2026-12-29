@@ -847,8 +847,8 @@ export class View {
     const seen = this.sight.of(pos);
     reveal(hunter.group, seen);
     reveal(form.group, seen);
-    const near = this.camera.position.distanceTo(pos) < 12;
-    const billow = seen === 'seen' && (near || (this.frame + p.id) % 2 === 0);
+    const far = this.camera.position.distanceTo(pos), span = 2 * far * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const billow = seen === 'seen' && (far < 12 || (this.frame + p.id) % 2 === 0);
 
     if (alive && p.grounded) avatar.stride += Math.hypot(p.vel.x, p.vel.z) * dt;
     const changing = change.amount > 0 && change.amount < 1 && (hunter.group.visible || form.group.visible || own);
@@ -858,7 +858,7 @@ export class View {
       figure.group.position.copy(pos);
       // The boar leans by himself.
       figure.group.rotation.set(0, yaw, p.hunter === 'tusk' ? 0 : -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible, heard: this.heard(p.id) });
+      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, span, billow: billow && figure.group.visible, heard: this.heard(p.id) });
       if (!fall) continue;
       fall.carry(figure.group);
       figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));

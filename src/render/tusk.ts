@@ -6,12 +6,13 @@ import { Body } from './body';
 import { carryHunter, ease, hunterGone, pathOf, Shine } from './change';
 import { Expression } from './expression';
 import { Fighter, type Style } from './fighter';
-import { Flame } from './flame';
+import type { Flame } from './flame';
 import { Gathering } from './gathering';
+import { Held } from './held';
 import { openHand, type Figure, type Motion } from './figure';
 import type { Force } from './flick';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
-import { atPeak, BRUTE, css, glowSprite, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
+import { atPeak, BRUTE, css, glowSprite, painted, recoloured, shaded, type Skin, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
 import { type Limb, Strip } from './shape';
 import { armOf, chestOf, handOf, headingOf, legOf, running } from './tuskChange';
@@ -248,13 +249,12 @@ export class Tusk implements Figure {
   /** The hand he has at the moment while he changes. */
   private grip = { ...HAND_POSES.guard };
   private opened = 0;
-  private magic = glowSprite(SPELL_COLOURS.ember, 0.3);
-  readonly flame = new Flame();
+  private held: Held;
   private blaze = 0;
   private flash = 0;
   private fighter = new Fighter(this.body, STYLE, 'tusk');
   private expression: Expression;
-  private gathering: Gathering;
+  private gathering = new Gathering('ground');
   private lids: Lids;
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, hunterPart);
@@ -271,9 +271,9 @@ export class Tusk implements Figure {
     this.eyes.position.set(0, 1.7, -0.22);
     this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
-    this.focus.add(this.magic, this.flame.mesh);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember);
-    this.gathering = new Gathering('ground', this.shine);
+    this.held = new Held(this.shine, 1.1);
+    this.focus.add(this.held.group);
     this.group.add(this.gathering.group);
   }
 
@@ -305,6 +305,10 @@ export class Tusk implements Figure {
     }
   }
 
+  get flame(): Flame | undefined {
+    return this.held.hot;
+  }
+
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
     // His Ember has nothing beyond a full charge.
@@ -314,7 +318,7 @@ export class Tusk implements Figure {
   update(p: Player, motion: Motion): void {
     const { time, dt, drift, pitch, change, billow } = motion;
     this.fighter.update(p, motion);
-    const { raised, arms } = this.fighter;
+    const { arms } = this.fighter;
 
     // Jumping into the boar: see tuskChange.ts. His arms become its front legs.
     const { amount } = change, path = pathOf('tusk', change), down = ease(amount, 0.24, 0.5), chest = chestOf(change);
@@ -373,17 +377,12 @@ export class Tusk implements Figure {
     this.flash *= Math.exp(-dt * 6);
     this.blaze = peak ? this.blaze + (1 - this.blaze) * (1 - Math.exp(-dt * 14)) : 0;
     const { blaze, flash } = this;
-    this.flame.update(dt, fed ? 0.12 + fed * 0.15 + blaze * 0.08 + flash * 0.15 : 0, fed ? 0.25 + fed * 0.5 + blaze * 0.25 + flash * 0.35 : 0, Math.max(fed * 0.6, blaze));
     this.ember.update(time, fed * 0.6 + blaze * 0.4 + flash);
     // Holding a full charge, he snarls the hardest.
     this.expression.update(peak && !p.over ? { ...p, over: 1 } : p, dt);
     this.lids.show(this.expression.now);
-    magicColour(p, this.magic.material.color);
-    // A little magic smoulders in his hand between casts.
-    const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
-    this.magic.material.opacity = lit * (1 - 0.6 * hug);
     this.gathering.update({ charge: p.spell === 'bolt' ? p.charge : 0, over: 0, held: hug, from: this.focus, drift, dt });
-    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.13 : 0.26) + p.charge * 0.35 + blaze * 0.25 + (flash + this.fighter.flash * 0.7) * 0.9);
+    this.held.update(p, { lit: (1 - taken) * (p.spell === 'ember' ? this.fighter.held : 1), hug, flash: Math.max(flash, this.fighter.flash), gilt: 0, fed, blaze, gathering: this.gathering }, motion);
     const limbs = this.legs(), rush = new THREE.Vector3(0, -7 * hug * wind.strain * (1 + 0.35 * Math.sin(time * 8) * Math.sin(time * 5.3)), 0).add(drift);
     if (!billow) return;
     for (const cloth of this.skirt) {

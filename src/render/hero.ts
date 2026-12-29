@@ -8,6 +8,7 @@ import { Expression } from './expression';
 import { wearFace } from './face';
 import { Fighter, type Style } from './fighter';
 import { Gathering } from './gathering';
+import { Held } from './held';
 import { openHand, type Figure, type Motion } from './figure';
 import type { Force } from './flick';
 import { buildHair } from './hair';
@@ -16,7 +17,7 @@ import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
 import { skinOn } from './skin';
 import { HOLDERS } from './skirt';
-import { dyes, glowSprite, HERO, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS, surface } from './palette';
+import { dyes, HERO, rehue, shaded, surface } from './palette';
 import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import type { Rod } from './fabric';
@@ -100,7 +101,6 @@ const AT = new THREE.Vector3(), HIPS = new THREE.Matrix4(), HELD = new THREE.Mat
 const THIGH = { hip: [0.066, 0.086], knee: [0.056, 0.064] } as const;
 /** The bones that her clothes hang from and lie on, each after the one it hangs from. */
 const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].flatMap((s) => ['clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf', 'foot'].map((name) => `${name}_${s}`))];
-const GILDED = new THREE.Color(OVERCHARGED);
 const HEAD = 1.2;
 /** Jewellery is too thin to cast a shadow that shows. */
 const fine = (mesh: THREE.Mesh) => Object.assign(mesh, { receiveShadow: true });
@@ -133,10 +133,10 @@ export class Hero implements Figure {
   private pose = { ...HAND_POSES.bolt };
   private free = { ...HAND_POSES.guard };
   private opened = 0;
-  private magic = glowSprite(SPELL_COLOURS.bolt, 0.3);
   private fighter = new Fighter(this.body, STYLE, 'kestrel');
   private expression: Expression;
-  private gathering: Gathering;
+  private gathering = new Gathering('air');
+  private held: Held;
   readonly shine: Shine;
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
@@ -183,11 +183,11 @@ export class Hero implements Figure {
     this.body.bones.get('head')!.scale.setScalar(HEAD);
 
     this.body.bones.get('hand_r')!.add(this.focus);
-    this.focus.add(this.magic);
     for (const arm of this.arms) this.addJewellery(arm);
     this.morph = new Morph(this.body, ANATOMY, hunterPart, [{ node: this.outfit.hips, part: 'tail' }]);
     this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
-    this.gathering = new Gathering('air', this.shine);
+    this.held = new Held(this.shine, 0.85);
+    this.focus.add(this.held.group);
     this.group.add(this.gathering.group);
   }
 
@@ -248,7 +248,7 @@ export class Hero implements Figure {
   update(p: Player, motion: Motion): void {
     const { time, dt, drift, pitch, change, billow } = motion;
     this.fighter.update(p, motion);
-    const { raised, arms } = this.fighter;
+    const { arms } = this.fighter;
 
     // Turning into the bird: a dip with the arms gathered, then they sweep out and up, and beat down once.
     // Heading forwards it is a leap: one knee drives up, her chest lifts and her arms open early.
@@ -302,12 +302,8 @@ export class Hero implements Figure {
     carryHunter(this.figure, 'kestrel', path);
     this.shine.set(path.shine, hunterGone(change));
     const { flash, gilt } = this.fighter;
-    magicColour(p, this.magic.material.color).lerp(GILDED, gilt);
-    // A little magic stays in her hand between casts.
-    const lit = Math.max(raised, 0.45 * (1 - taken)) * (p.spell === 'ember' ? this.fighter.held : 1);
-    this.magic.material.opacity = lit * (1 - 0.6 * hug);
     this.gathering.update({ charge: p.spell === 'bolt' ? p.charge : 0, over: p.over, held: hug, from: this.focus, drift, dt });
-    this.magic.scale.setScalar(lit * (p.spell === 'bolt' ? 0.11 : 0.2) + p.charge * 0.35 + (p.over >= 1 ? 0.3 + Math.sin(time * 34) * 0.05 : 0) + flash * 0.6);
+    this.held.update(p, { lit: (1 - taken) * (p.spell === 'ember' ? this.fighter.held : 1), hug, flash, gilt, gathering: this.gathering }, motion);
     // Her cape is drawn up as feathers drop from under it, one after another out to her fingertips.
     const starts = lerp(lerp(0.05, 0.02, leap), 0.3, dive), ends = lerp(lerp(0.46, 0.42, leap), 0.56, dive);
     const open = THREE.MathUtils.clamp((amount - starts) / (ends - starts), 0, 1);

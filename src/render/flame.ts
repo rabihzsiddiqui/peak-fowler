@@ -26,7 +26,7 @@ const VERTEX = /* glsl */ `
 #define NODES ${NODES}
 uniform vec3 spine[NODES];
 uniform vec2 size;
-uniform float clock;
+uniform float clock, nearer;
 attribute vec4 part; // what it belongs to, and three things about it
 varying vec2 at;
 flat varying float kind;
@@ -59,6 +59,7 @@ void main() {
     vec2 way = normalize(along.xy + vec2(0.0, 1e-4));
     seen.xy += (vec2(way.y, -way.x) * position.x + way * position.y * 2.6) * (0.001 + size.x * 0.004) * (0.6 + part.z) * (1.0 - 0.5 * age);
   }
+  if (kind > 0.5) seen.xyz *= 1.0 - nearer / max(0.5, -seen.z);
   gl_Position = projectionMatrix * seen;
 }`.replaceAll('NODES_F', `${NODES}.0`);
 
@@ -139,6 +140,8 @@ export class Flame {
       uniforms: {
         stir: { value: noise() }, spine: { value: this.spine }, size: { value: new THREE.Vector2() },
         clock: { value: 0 }, heat: { value: 0 }, torn: { value: 0 }, lit: { value: 1 },
+        // How many metres it is drawn nearer to the eye than it is, so that nothing beside it cuts into it.
+        nearer: { value: 0 },
       },
       vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     });
