@@ -14,7 +14,7 @@ import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
 import { atPeak, BRUTE, flareSprite, glowSprite, LEATHER, magicColour, OVERCHARGED, shaded, SKIN, surface } from './palette';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { grid } from './shape';
-import { clothOn, makeSleeve } from './sleeve';
+import { Sleeve } from './sleeve';
 import { surfaceRay } from './surfaceRay';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
@@ -193,6 +193,7 @@ export class CastingArm {
   private hand: Hand;
   private shine: Shine;
   private chain?: HandChain;
+  private sleeve?: Sleeve;
   private magic = new THREE.Group();
   private halo = glowSprite(0xffffff, 1);
   private core = glowSprite(0xffffff, 1);
@@ -260,9 +261,9 @@ export class CastingArm {
       return mesh;
     };
     const ray = surfaceRay(this.hand.skin.geometry);
-    if (cloth) this.hand.root.add(makeSleeve(this.hand, cloth, ray));
+    if (cloth) this.hand.root.add((this.sleeve = new Sleeve(this.hand, cloth, ray)).mesh);
     else add(this.hand.root, this.hand.forearm(), surface(SKIN[hunter], { roughness: 0.52, rim: 0.35 }));
-    if (hunter === 'kestrel') this.chain = new HandChain(this.hand, ray, cloth && clothOn);
+    if (hunter === 'kestrel') this.chain = new HandChain(this.hand, ray, this.sleeve);
     else this.dressTusk(add);
 
     this.magic.add(this.halo, this.core, this.flare, this.light, this.flame.mesh, ...this.motes);
@@ -443,6 +444,7 @@ export class CastingArm {
 
     const tip = new THREE.Vector3();
     this.group.updateMatrixWorld(true);
+    this.sleeve?.update();
     this.chain?.update();
     // The light of someone who can't be hurt yet runs out through the fingers.
     this.shine.guard(p.shield, this.time, this.group.localToWorld(ELBOW.set(0, 0, 0.12)), this.group.localToWorld(FINGERTIP.set(0, 0.02, -0.2)));
