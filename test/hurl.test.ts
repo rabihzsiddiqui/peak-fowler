@@ -172,6 +172,19 @@ describe('how Tusk charges and hurls Ember, seen from outside', () => {
     }
   });
 
+  it('spares him the glare of his own fire, from the start of a charge until its light on the walls is gone', () => {
+    const tusk = start();
+    tusk.charge(0);
+    expect(tusk.fighter.heaving).toBeLessThan(0.01);
+    tusk.charge(0.2);
+    expect(tusk.fighter.heaving).toBeGreaterThan(0.95);
+    tusk.cast(1, 0.3);
+    expect(tusk.fighter.heaving).toBeGreaterThan(0.95);
+    const other = start();
+    other.charge(1, { spell: 'bolt' });
+    expect(other.fighter.heaving).toBe(0);
+  });
+
   it('leaves him standing as before', () => {
     const calm = start(), tusk = start();
     tusk.charge(1), calm.charge(0);

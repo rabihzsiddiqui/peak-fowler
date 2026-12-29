@@ -385,6 +385,8 @@ export class Tusk implements Figure {
     this.lids.show(this.expression.now);
     this.gathering.update({ charge: p.spell === 'bolt' ? p.charge : 0, over: 0, held: hug, from: this.focus, drift, dt });
     this.held.update(p, { lit: (1 - taken) * (p.spell === 'ember' ? this.fighter.held : 1), hug, flash: Math.max(flash, this.fighter.flash), gilt: 0, fed, blaze, gathering: this.gathering }, motion);
+    // The fire is right beside his face.
+    this.shine.spare(this.fighter.heaving);
     const limbs = this.legs(), rush = new THREE.Vector3(0, -7 * hug * wind.strain * (1 + 0.35 * Math.sin(time * 8) * Math.sin(time * 5.3)), 0).add(drift);
     if (!billow) return;
     for (const cloth of this.skirt) {

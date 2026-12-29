@@ -210,8 +210,8 @@ export class Shine {
   /** Where a final blow landed, as seen from the camera. The last number is 1 while there is one. */
   private wound = { value: new THREE.Vector4() };
   private ward = wardUniforms();
-  /** A light that shines on it from close by. The last number of its place is how bright it is. */
-  private near = { uLamp: { value: new THREE.Vector4() }, uLampColor: { value: new THREE.Color() } };
+  /** A light that shines on it from close by. The last number of its place is how bright it is. And how much it is spared from others. */
+  private near = { uLamp: { value: new THREE.Vector4() }, uLampColor: { value: new THREE.Color() }, uSpared: { value: 0 } };
 
   constructor(private group: THREE.Object3D, color: number) {
     this.color = new THREE.Color(color);
@@ -227,6 +227,8 @@ export class Shine {
 
   private crumble(material: THREE.MeshStandardMaterial): void {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+    // What a hunter is spared from is the strong light of a spell within some 1.6 metres.
+    material.defines!['SPELL_SHADE(way)'] = 'mix(1.0, min(1.0, 0.1 + dot(way, way) * 0.35), uSpared)';
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
       Object.assign(shader.uniforms, this.ward, this.near);
@@ -244,7 +246,7 @@ export class Shine {
             vMelt += float(gl_InstanceID) * vec3(0.37, 0.61, 0.23);
           #endif`,
         );
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}\nuniform vec4 uLamp;\nuniform vec3 uLampColor;`).replace(
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}\nuniform vec4 uLamp;\nuniform vec3 uLampColor;\nuniform float uSpared;`).replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (uMelt > 0.0) {
@@ -299,6 +301,11 @@ export class Shine {
     const { x, y, z } = from.getWorldPosition(new THREE.Vector3());
     uLamp.value.set(x, y, z, strength);
     uLampColor.value.copy(color);
+  }
+
+  /** From 0 to 1, for someone who holds a fire so close that its light on the walls would wash out all their colours. Their lamp still shines on them. */
+  spare(much: number): void {
+    this.near.uSpared.value = much;
   }
 
   /** `gone` is how much has crumbled away, all over or outwards from `wound`, which is a place as seen from the camera. */

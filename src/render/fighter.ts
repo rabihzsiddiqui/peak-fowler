@@ -188,7 +188,7 @@ export class Fighter {
   get fiery(): number {
     return this.grasp ?? 0;
   }
-  private get heaving(): number {
+  get heaving(): number {
     return this.fiery * this.raised;
   }
   /** How much of Ember's flame is in the hand, from 0 to 1. A new one grows after every throw. */
