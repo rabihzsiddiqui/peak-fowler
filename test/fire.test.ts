@@ -105,15 +105,15 @@ describe('the wild fire in the hand of Tusk', () => {
     blow(flame, 1, still);
     flame.flare = 1;
     blow(flame, 1 / 60, still);
-    const strong = out(flame).filter(({ y }) => y > 0.8);
+    const strong = out(flame).filter(({ y }) => y > 0.9);
     expect(strong.length).toBeGreaterThanOrEqual(2);
     // Another one doesn't begin while the same fit dies away.
     flame.flare = 0.8;
     blow(flame, 0.1, still);
-    expect(out(flame).filter(({ y }) => y > 0.8).length).toBe(strong.length);
+    expect(out(flame).filter(({ y }) => y > 0.9).length).toBe(strong.length);
     flame.flare = 0;
     blow(flame, 0.45, still);
-    expect(out(flame).every(({ y }) => y < 0.8)).toBe(true);
+    expect(out(flame).every(({ y }) => y < 0.9)).toBe(true);
   });
 
   it('never lashes out at the one who holds it', () => {
