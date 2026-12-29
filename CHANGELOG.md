@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 14
 
+- **14.41** (2026-12-29) Kestrel's mouth is a little wider
 - **14.40** (2026-12-29) Kestrel's face follows her head sheet more closely: a slimmer nose with a round, soft end, fuller lips with a bow in a deeper coral, narrower cheeks and a rounder chin. Tusk's chest is made new after his own sheets, with heavy pectorals that hang lowest under the nipples and run on into his shoulders, soft folds at the armpits, muscles over his ribs and hair on his chest. His stone collar rests on him, and his skin no longer comes through it when he throws
 - **14.10** (2026-12-29) Kestrel follows her newest sheet: ivory and gold boots over dark leggings in place of heels and bare legs, four short spikes at the back of her hair, and a much wider cape. The sleeve on your own hand bends and folds like cloth, and its cuff has an even silver edge. Stairs are built from whole stones, so they look clean from the side
 - **14.00** (2026-12-29) Both hunters, both animals and both arenas made over. Kestrel follows her new reference sheet, with long sleeves, a two-tailed cape, a recut skirt, pointed shoes, new hair, coral lips and a slimmer nose. Tusk, his boar and the bird are closer to their sheets as well. Every slope is a flight of stone stairs that shots and blasts meet step by step, while everyone still climbs it smoothly. You can see your own body when you look down. All of it runs faster than before
