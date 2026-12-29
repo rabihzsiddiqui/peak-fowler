@@ -17,7 +17,7 @@ const FOLDS = 64;
 const OUT = new THREE.Vector3(0, 0, 1);
 
 /** The flight of stairs that a place is on. */
-export const stairsAt = ({ x, y, z }: Vec3, solids: Solid[]): Solid | undefined =>
+const stairsAt = ({ x, y, z }: Vec3, solids: Solid[]): Solid | undefined =>
   solids.find((s) => s.rise && x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && Math.abs(topAt(s, x, z) - y) < 0.05);
 
 /** Lays a sheet, which is a square from -1 to 1, on a surface: `size` metres to each side and `height` metres above it. */

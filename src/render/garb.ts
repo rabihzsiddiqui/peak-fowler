@@ -55,7 +55,7 @@ export function sheetOn(surface: (angle: number, y: number, out: THREE.Vector3) 
   };
 }
 /** The same for her torso, always as places on her right. */
-export function sheetOf(body: Body): Views {
+function sheetOf(body: Body): Views {
   const { front, side, back } = sheetOn((angle, y, out) => body.onTorso(angle, y, 0, out)), right = (view: View): View => (x, y) => {
     const [angle, up] = view(x, y);
     return [Math.abs(angle), up];

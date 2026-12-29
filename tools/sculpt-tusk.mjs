@@ -140,7 +140,7 @@ const LINES = [
 ].map(along);
 const wrinkle = ({ x, y, z }) => (z > -0.12 ? 1 : Math.min(...LINES.map((d) => d(Math.abs(x), y - LIFT))));
 /** Where his face needs smaller triangles still. */
-export const scarred = (p) => scar(p.x, p.y - LIFT, p.z) < 0.007 || wrinkle(p) < 0.004;
+const scarred = (p) => scar(p.x, p.y - LIFT, p.z) < 0.007 || wrinkle(p) < 0.004;
 
 /** His head with its neck. `only` and `between` give bone weights by name. */
 export function sculptHead({ only, between }) {
