@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 13
 
+- **13.32** (2026-12-29) Heat distortion stays off for everyone who had turned the graphics down before it existed
 - **13.31** (2026-12-29) Ember in the air looks better up close: a smooth, white-hot heart in broad flames that rise
 - **13.30** (2026-12-29) Ember is real fire. The flame in the hand has tongues that wave and pinch off, streams back as you run, trails behind a turn, is pressed down in a jump and stretches in a fall. In the air Ember is a burning ball with a tail of flames along the way it came, larger for Tusk's charged one. The air above the hand, around the ball and around a blast wavers with the heat, with a graphics setting to turn it off
 - **13.20** (2026-12-28) Ember hurts its own caster only a little, the same for both hunters and slightly more from Tusk's charged one

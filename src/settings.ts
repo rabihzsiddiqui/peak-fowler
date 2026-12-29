@@ -91,8 +91,11 @@ export function loadSettings(phone: boolean): Settings {
     for (const key of Object.keys(GRAPHICS) as (keyof Graphics)[]) {
       if ((GRAPHICS[key] as readonly string[]).includes(saved.graphics?.[key])) Object.assign(settings.graphics, { [key]: saved.graphics[key] });
     }
-    // Older saves say nothing about surfaces. Those who had turned the graphics down get the light ones.
-    if (saved.graphics && !saved.graphics.surfaces && settings.graphics.shadows !== 'sharp') settings.graphics.surfaces = 'simple';
+    // Older saves say nothing about surfaces or heat distortion. Those who had turned the graphics down get the light ones.
+    if (saved.graphics && settings.graphics.shadows !== 'sharp') {
+      if (!saved.graphics.surfaces) settings.graphics.surfaces = 'simple';
+      if (!saved.graphics.shimmer) settings.graphics.shimmer = 'off';
+    }
   } catch {}
   return settings;
 }
