@@ -9,6 +9,7 @@ import { both, clip, join, normals, pick, readHuman, writeModel } from './mesh.m
 import { refine, simplify } from './simplify.mjs';
 import { BACK, COLLAR, creased, faceParts, FRONT, growHair, HALF, HEIGHT, LIFT, muscle, NECK, sculptHead } from './sculpt-tusk.mjs';
 import { chestOf } from './tusk-chest.mjs';
+import { bodyHands } from './tusk-body-hands.mjs';
 import { badge, beltAt, cling, COLOURS, cone, emberSetting, footAt, goldRing, hex, hollows, mix, noise, paint, random, reach, scatter, shade, solid, strapAt, strapOf, stud, tufts, V, wrapped } from './tusk-parts.mjs';
 
 const SOURCE = process.argv[2];
@@ -117,8 +118,8 @@ const chest = chestOf({ arm: (w) => [...w].reduce((sum, [b, much]) => sum + (inA
 whole = chest.sculpt(whole);
 whole.verts.map((v) => (1 - smoothstep(Math.abs(v.p.x), 0.26, 0.33)) * muscle(v.p, v.n)).forEach((d, i) => whole.verts[i].p.addScaledVector(whole.verts[i].n, d));
 normals(whole);
-// Skin is left out where nobody can see it: under his fur shorts, inside the wraps on his arms and legs, and inside his neck.
-const covered = (p) => Math.min(Math.max(p.y - 0.955, 0.75 - p.y, Math.abs(p.x) - 0.45), Math.max(onForearm(p) - 0.93, 0.36 - onForearm(p)) * 0.28);
+// Skin is left out where nobody can see it: under his fur shorts, inside the wraps on his arms and legs, and inside his neck. His hands are made in tusk-body-hands.mjs.
+const covered = (p) => Math.min(Math.max(p.y - 0.955, 0.75 - p.y, Math.abs(p.x) - 0.45), (0.36 - onForearm(p)) * 0.28);
 const skin = clip(whole, (p) => Math.min(p.y > 1.42 && Math.abs(p.x) < 0.25 ? NECK(p.x, p.y, p.z) + 0.012 : 1, p.y - 0.335, covered(p)));
 const cavity = hollows(skin);
 paint(skin, (p, v, i) => {
@@ -156,18 +157,6 @@ for (const [s, side] of [['r', 1], ['l', -1]]) {
   };
   feet.push(paint(put(foot.m), (p) => shade(SKIN, DEEP, 0.4 * noise(p, 30) + 0.7 * bump(p.y, 0.03))));
   claws.push(...foot.claws.map(put));
-  // Fingers end in claws.
-  for (const finger of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
-    const { start, end } = bone(`${finger}_03_${s}`), way = end.clone().sub(start).normalize(), hand = bone(`hand_${s}`).start;
-    // Claws hook the way that a finger bends, which is out of the palm. A thumb is turned against the fingers (THUMB in limbs.ts).
-    const palm = V().crossVectors(bone(`index_01_${s}`).start.clone().sub(hand), bone(`pinky_01_${s}`).start.clone().sub(hand)).multiplyScalar(side), whole = start.clone().sub(bone(`${finger}_01_${s}`).start).normalize();
-    if (finger === 'thumb') palm.applyAxisAngle(whole, -side * 1.13);
-    const pad = V().crossVectors(whole, palm).cross(way).normalize();
-    const r = finger === 'thumb' ? 0.0125 : finger === 'pinky' ? 0.009 : 0.0108;
-    const at = (f, d) => end.clone().addScaledVector(way, f).addScaledVector(pad, d);
-    claws.push(Object.assign(cone([at(-0.012, -r * 0.55), at(0.008, -r * 0.4), at(0.026, r * 0.1), at(0.042, r * 1.3)], [r * 0.95, r * 0.95, r * 0.6, 0.001], HORN, hex(0x6d6150)), {}));
-    for (const v of claws.at(-1).verts) v.w = only(`${finger}_03_${s}`);
-  }
 }
 
 const { ears, eyes, ivory, earring } = faceParts(only);
@@ -183,7 +172,7 @@ const flesh = join(simplify(skin, 0.0012, chestCare), simplify(headMesh, 0.0009,
 
 // ---- Leather wraps on the forearms and shins ----
 const trunkSolid = solid(clip(whole, (p) => 0.3 - Math.abs(p.x)));
-const leather = [], gold = [earring], fur = [], cloth = [], stone = [];
+const leather = [], gold = [earring], fur = [], cloth = [], stone = [], sleeves = [];
 /**
  * Leather wound round a limb, as a tube whose straps are painted on (src/render/tuskGear.ts). `size` is its least radius by how
  * far along it is, and `ends` how far each end is cut at a slant. `at` gives the height on the picture.
@@ -251,20 +240,17 @@ for (const s of ['r', 'l']) {
   const arm = solid(pick(whole, whole.faces.filter((f) => f.every((i) => Math.sign(whole.verts[i].p.x) === side && Math.abs(whole.verts[i].p.x) > 0.33))));
   const inwards = V(-side, 0.3, 0.2);
   const cuff = wraps(at(0.2), at(1), (t) => lerp(0.098, 0.066, t ** 0.8), arm, inwards, [0.1, -0.07, 0], [0.995, 0.505]);
-  const hand = (p) => smoothstep(p.clone().sub(elbow).dot(along) / along.lengthSq(), 0.88, 1.1) * 0.7;
-  for (const v of cuff.verts) v.w = between(`lowerarm_${s}`, `hand_${s}`, hand(v.p));
-  leather.push(cuff);
+  // What he wears there is the bracer of the arm in front of his eyes. This only says how thick that has to be, and where it ends.
+  sleeves.push({ cuff, elbow, wrist });
   // A gold band near the top of each, which follows its slant.
   const edge = (t, by) => Array.from({ length: 22 }, (_, c) => { const u = 23, i = clamp(Math.floor(t * 7), 0, 6), f = t * 7 - i, p = cuff.verts[(i + 1) * u + c].p.clone().lerp(cuff.verts[(i + 2) * u + c].p, f), n = cuff.verts[(i + 1) * u + c].n; return { p: p.addScaledVector(n, by), n }; });
   const gild = goldRing(edge(0.13, 0.0015), 0.0095, 0.0045);
   for (const v of gild.verts) v.w = only(`lowerarm_${s}`);
   gold.push(gild);
   const axis = along.clone().normalize();
-  spill(edge(1, -0.002), (v) => between(`lowerarm_${s}`, `hand_${s}`, 0.6), 3, (v) => axis.clone().addScaledVector(v.n, 0.25 + random() * 0.3), { length: 0.03, width: 0.0062, ...SOFT });
   spill(edge(0.02, -0.004), only(`lowerarm_${s}`), 3, (v) => axis.clone().multiplyScalar(-0.75).addScaledVector(v.n, 0.7), { length: 0.034, width: 0.005, ...SOFT });
 
   lid(edge(0.02, -0.006).filter((_, i) => i % 2), axis, only(`lowerarm_${s}`));
-  lid(edge(0.98, -0.006).filter((_, i) => i % 2), axis.clone().negate(), between(`lowerarm_${s}`, `hand_${s}`, 0.6));
 
   const knee = bone(`calf_${s}`).start, ankle = bone(`foot_${s}`).start;
   const down = (y) => { const t = (knee.y - y) / (knee.y - ankle.y); return V(lerp(knee.x, ankle.x, t), y, lerp(knee.z, ankle.z, t) + 0.018 * (1 - t)); };
@@ -287,6 +273,22 @@ for (const s of ['r', 'l']) {
   lid(cut(1).filter((_, i) => i % 2), V(0, -1, 0), only(`calf_${s}`));
   spill(cut(8), between(`calf_${s}`, `foot_${s}`, 0.4), 3, (v) => v.n.clone().multiplyScalar(0.5).add(V(0, -1, 0)), { length: 0.032, width: 0.007, ...SOFT });
 }
+
+// ---- Hands and bracers ----
+const RIM = 23, { cuff: ring, elbow: high, wrist: low } = sleeves[0], armLine = low.clone().sub(high).normalize();
+/** How thick the arm is with something round it, row by row from the elbow down, and how far from the wrist each row is. */
+const thickness = Array.from({ length: 8 }, (_, r) => {
+  const row = ring.verts.slice((r + 1) * RIM, (r + 1) * RIM + 22).map(({ p }) => p.clone().sub(low)), far = row.map((p) => -p.dot(armLine));
+  return [far.reduce((a, b) => a + b) / 22, row.reduce((sum, p, i) => sum + p.addScaledVector(armLine, far[i]).length(), 0) / 22];
+});
+const rimAt = ring.verts.slice(RIM, RIM + 22).map(({ p }) => p), rimMiddle = rimAt.reduce((sum, p) => sum.add(p), V()).divideScalar(22), rimWay = rimAt[0].clone().sub(rimMiddle).cross(rimAt[5].clone().sub(rimMiddle)).normalize();
+if (rimWay.dot(armLine) < 0) rimWay.negate();
+const hands = bodyHands({
+  bone, number: (name) => bone(name).index, within: (p) => p.clone().sub(rimMiddle).dot(rimWay),
+  wide: (far) => { const k = clamp(thickness.findIndex(([at]) => at < far), 1, 7), [[a, r], [b, q]] = [thickness[k - 1], thickness[k]]; return lerp(q, r, (far - b) / (a - b)); },
+});
+for (const [name, { start, end }] of Object.entries(hands.places)) Object.assign(bones[bone(name).index], { position: start.toArray().map((x) => +x.toFixed(5)), end: end.toArray().map((x) => +x.toFixed(5)) });
+fur.push(paint(hands.hair, () => hex(0x1f150f)));
 
 // ---- Belt, strap and collar ----
 const waistHold = between('pelvis', 'spine_01', 0.4), GIRDLE = V(0, 1.0406, -0.075), FALL = V(0, -0.198, -1).normalize();
@@ -392,6 +394,6 @@ const hips = waist.map((row) => {
   return [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4), ...far];
 });
 writeModel(new URL('tusk.bin', OUT), { bones, hips, jewel: { at: jewel.p.clone().addScaledVector(facing, 0.005).toArray(), facing: facing.toArray() } }, {
-  flesh, fur: join(...fur), leather: join(...leather), cloth: join(...cloth), gold: join(...gold), stone: join(...stone), horn: join(...claws, ...ivory), eyes: join(...eyes),
+  flesh, fur: join(...fur), leather: join(...leather), cloth: join(...cloth), gold: join(...gold), hands: hands.skin, bracers: hands.worn, stone: join(...stone), horn: join(...claws, ...ivory), eyes: join(...eyes),
 });
 if (process.env.ONLY !== 'tusk') writeModel(new URL('boar.bin', OUT), ...(await import('./sculpt-boar.mjs')).buildBoar());

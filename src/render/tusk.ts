@@ -18,6 +18,7 @@ import { type Anatomy, hunterPart, Morph } from './morph';
 import { armOf, chestOf, handOf, headingOf, legOf, running } from './tuskChange';
 import { dyedLeather, goldwork, wrapwork } from './tuskGear';
 import { CARRY, HURL } from './tuskHurl';
+import { handsLook } from './tuskHand';
 import { Lids, tuskLooks, tuskMouth } from './tuskLooks';
 import { StripSkirt, type Thigh } from './tuskSkirt';
 import { handAround, type Windup } from './windup';
@@ -38,15 +39,17 @@ export const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 
   // As he sees it himself when he looks down, hanging by his side with its back to the front.
   hang: { roll: 1.15, wrist: 0.2, thumb: -0.05, index: 0.04, middle: 0.09, ring: 0.15, pinky: 0.22, palm: 1 },
   // And on a run: a fist, turned over a little, so that the thumb lies across the fingers.
-  pump: { roll: 0.55, wrist: 0, thumb: 0.62, index: 0.98, middle: 1.04, ring: 1.05, pinky: 1, palm: 1 },
-  fist: { roll: 0.4, wrist: 0, thumb: 0.6, index: 1.15, middle: 1.2, ring: 1.2, pinky: 1.2, palm: 0.5 },
+  pump: { roll: 0.55, wrist: 0, thumb: 0.85, index: 1.52, middle: 1.48, ring: 1.46, pinky: 1.42, palm: 1 },
+  fist: { roll: 0.4, wrist: 0, thumb: 0.72, index: 1.42, middle: 1.42, ring: 1.4, pinky: 1.38, palm: 0.5 },
   // Torn open, with the claws spread.
   claw: { roll: 0.8, wrist: 0.55, thumb: -0.15, index: 0.3, middle: 0.26, ring: 0.3, pinky: 0.36, palm: 0.8 },
   // Flat on the ground, with the claws dug in.
   paw: { roll: 1.5, wrist: 1.2, thumb: 0, index: 0.25, middle: 0.25, ring: 0.25, pinky: 0.25, palm: 0.5 },
 };
 /** The furthest that his fingers bend. In a tighter fist his claws would come out of the back of his hand. */
-export const CLAWED = 1.1;
+export const CLAWED = 1.52;
+/** How far the root of his thumb closes up to his fingers in a fist, or a gap would stay beside such thick ones. */
+export const TUCKED = 0.36;
 
 /** Charging Bolt, he scoops the light up from the ground and winds it up by his hip, with his other claw held out at his target. */
 const CHARGE: Windup = {
@@ -135,6 +138,8 @@ interface Facts {
   jewel: { at: [number, number, number]; facing: [number, number, number] };
 }
 
+/** The brown of his hide, SKIN in tools/tusk-parts.mjs. */
+const HIDE = 0x8a614a;
 /** Turns the browns of his hide and mane into shades of ivory. The snout and lips stay pink, and creases stay dark. */
 function bleach(color: THREE.Color, fur: boolean): void {
   color.getHSL(shade, THREE.SRGBColorSpace);
@@ -147,7 +152,8 @@ const shade = { h: 0, s: 0, l: 0 };
  * Puts on every part of a model made by tools/bake-tusk.mjs, and returns them by name. `coat` is the grain of the hide.
  */
 export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = { strength: 0.18, scale: [210, 210, 210] }): Map<string, THREE.Mesh> {
-  const worn = new Map<string, THREE.Mesh>();
+  const worn = new Map<string, THREE.Mesh>(), ivory = pale ? new THREE.Color(HIDE) : undefined;
+  if (ivory) bleach(ivory, false);
   const looks = {
     flesh: surface(0xffffff, { coloured: true, roughness: 0.62, rim: 0.32, grain: coat }),
     fur: surface(0xffffff, { coloured: true, roughness: 1, rim: 0.05 }),
@@ -157,6 +163,7 @@ export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = 
     stone: surface(0xffffff, { coloured: true, roughness: 0.75, rim: 0.5, grain: { strength: 0.16, scale: [26, 26, 26] } }),
     horn: surface(0xffffff, { coloured: true, roughness: 0.36, rim: 0.5 }),
     eyes: surface(0xffffff, { coloured: true, roughness: 0.15, rim: 0 }),
+    ...(body.geometry('hands') && handsLook(ivory)),
   };
   for (const [name, material] of Object.entries(looks)) {
     let geometry = body.geometry(name);
@@ -217,8 +224,8 @@ export class Ember {
   }
 }
 
-/** Through his own eyes his hands are browner and their claws darker than from outside, like the one that he holds up in tuskHand.ts. */
-const HIS_VIEW = [['flesh', new THREE.Color(0.65, 0.525, 0.17)], ['horn', new THREE.Color(0.42, 0.4, 0.4)]] as const;
+/** What the colours of his hands and bracers are multiplied by through his own eyes. The hand that he holds up in tuskHand.ts is lit by warmer lights than his body. */
+const HANDS = { skin: new THREE.Color(0.76, 0.56, 0.25), leather: new THREE.Color(1.15, 1.2, 1) };
 
 /** Tusk: a boar-headed brute with stone on his shoulders and an ember on his chest. */
 export class Tusk implements Figure {
@@ -227,7 +234,7 @@ export class Tusk implements Figure {
   readonly eyes = new THREE.Object3D();
   private figure = new THREE.Group();
   private body = new Body(this.figure, tuskData);
-  private arms = [-1, 1].map((side) => new Arm(this.body, side, CLAWED));
+  private arms = [-1, 1].map((side) => new Arm(this.body, side, CLAWED, TUCKED));
   private skirt: StripSkirt;
   private ember: Ember;
   /** The casting hand, and the one that isn't casting. */
@@ -261,7 +268,10 @@ export class Tusk implements Figure {
     this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
     this.own = new OwnView(this.body, this.figure);
-    if (!skin.pale) for (const [name, tint] of HIS_VIEW) this.own.tintHands(worn.get(name)!, tint);
+    if (!skin.pale) {
+      this.own.tint(worn.get('hands')!, HANDS.skin);
+      this.own.tint(worn.get('bracers')!, HANDS.leather);
+    }
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember, this.own);
     this.held = new Held(this.shine, 1.1, true);
     this.focus.add(this.held.group);

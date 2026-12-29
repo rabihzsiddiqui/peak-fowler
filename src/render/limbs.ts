@@ -28,6 +28,7 @@ const CURL = [1, 1.1, 0.7];
 const THUMB = { turned: 1.13, bends: [0.3, 0.8, 0.9] };
 
 const STILL = new THREE.Quaternion();
+const TUCK = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
 export const DOWN = new THREE.Vector3(0, -1, 0);
 export const turn = (x: number, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
@@ -47,6 +48,8 @@ export class Arm {
   private bones: Record<'shoulder' | 'upper' | 'lower' | 'hand', THREE.Bone>;
   /** Turns that take each part from its resting pose to hanging straight down with the palm to her side. */
   private hang: Record<'upper' | 'lower' | 'hand', THREE.Quaternion>;
+  /** What the thumb turns about on its way to the fingers. */
+  private inwards: THREE.Vector3;
   private fingers: { bones: THREE.Bone[]; axis: THREE.Vector3; bends: readonly number[] }[];
   /** The hand's own directions at rest: along the fingers, across towards the thumb, and out of its back. */
   readonly along: THREE.Vector3;
@@ -55,8 +58,8 @@ export class Arm {
   readonly tip = new THREE.Vector3();
   readonly palm = new THREE.Vector3();
 
-  /** `closes` is the furthest that any finger bends. */
-  constructor(body: Body, readonly side: number, private closes = Infinity) {
+  /** `closes` is the furthest that any finger bends, and `tucks` how far the root of the thumb goes over to the fingers in a fist. */
+  constructor(body: Body, readonly side: number, private closes = Infinity, private tucks = 0) {
     const s = side > 0 ? 'r' : 'l';
     const bone = (name: string) => body.bones.get(`${name}_${s}`)!;
     const start = (name: string) => body.rest.get(`${name}_${s}`)!.start;
@@ -87,6 +90,8 @@ export class Arm {
       const pad = i ? palm : palm.clone().applyAxisAngle(direction, -side * THUMB.turned);
       return { bones: parts.map(bone), axis: new THREE.Vector3().crossVectors(direction, pad).normalize(), bends: i ? CURL : THUMB.bends };
     });
+    // Out of the palm as well, so that it comes to lie on the fingers.
+    this.inwards = way('thumb_01', 'thumb_02').cross(along.clone().addScaledVector(palm, 1.3)).normalize();
     const { start: last, end } = body.rest.get(`index_03_${s}`)!;
     this.tip.copy(end).addScaledVector(end.clone().sub(last).normalize(), 0.012).sub(start('hand'));
     this.palm.copy(along).multiplyScalar(0.05).addScaledVector(palm, 0.04);
@@ -110,6 +115,7 @@ export class Arm {
     this.fingers.forEach(({ bones: joints, axis, bends }, i) => {
       const curl = Math.min(this.closes, hand[FINGERS[i]!]);
       joints.forEach((joint, k) => joint.quaternion.setFromAxisAngle(axis, curl * bends[k]!));
+      if (!i && this.tucks) joints[0]!.quaternion.premultiply(TUCK.setFromAxisAngle(this.inwards, this.tucks * THREE.MathUtils.smoothstep(curl, 0.4, 0.7)));
     });
   }
 }

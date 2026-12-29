@@ -25,10 +25,9 @@ export const looksDown = (reach: number) => reach > SEEN;
 export const OWN_VERTEX_PARS = /* glsl */ `
 #ifdef USE_SKINNING
 uniform float uOwn;
-uniform uvec2 uFolded, uHands;
+uniform uvec2 uFolded;
 uniform vec4 uNeck, uShoulder;
 uniform int uHead;
-uniform vec3 uHandTint;
 bool among(uvec2 bones, float bone) {
   int i = int(bone);
   return (((i < 32 ? bones.x : bones.y) >> uint(i & 31)) & 1u) == 1u;
@@ -50,14 +49,12 @@ export const OWN_VERTEX = /* glsl */ `
     boneMatY = folded(skinIndex.y, boneMatY);
     boneMatZ = folded(skinIndex.z, boneMatZ);
     boneMatW = folded(skinIndex.w, boneMatW);
-    #ifdef USE_COLOR
-      vColor.rgb *= mix(vec3(1.0), uHandTint, dot(skinWeight, vec4(among(uHands, skinIndex.x), among(uHands, skinIndex.y), among(uHands, skinIndex.z), among(uHands, skinIndex.w))));
-    #endif
   }
 #endif`;
 
 export const OWN_FRAGMENT_PARS = /* glsl */ `
-uniform float uOwn, uOwnEdge;`;
+uniform float uOwn, uOwnEdge;
+uniform vec3 uOwnTint;`;
 
 /** Goes at the start, before anything is worked out for what is not drawn. `vMeltSeen` is the place as seen from the eye. */
 export const OWN_FRAGMENT = /* glsl */ `
@@ -65,6 +62,7 @@ if (uOwn > 0.0) {
   float far = length(vMeltSeen), down = -asin(clamp(dot(vMeltSeen / far, viewMatrix[1].xyz), -1.0, 1.0));
   float shows = min((down - uOwnEdge) * ${(180 / Math.PI / LOOK.soft).toFixed(3)}, (far - ${CLOSE.gone.toFixed(3)}) * ${(1 / (CLOSE.whole - CLOSE.gone)).toFixed(3)});
   if (shows < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+  diffuseColor.rgb *= uOwnTint;
 }`;
 
 /** Goes where it is worked out what a surface gives off by itself. */
@@ -89,26 +87,23 @@ export class OwnView {
     uNeck: { value: new THREE.Vector4() },
     uShoulder: { value: new THREE.Vector4() },
     uHead: { value: 0 },
-    /** The bones of both hands, and what the colour of their skin and nails is multiplied by. */
-    uHands: { value: new THREE.Vector2() },
-    uHandTint: { value: new THREE.Color(1, 1, 1) },
+    /** What the colour of a part is multiplied by. */
+    uOwnTint: { value: new THREE.Color(1, 1, 1) },
   };
-  private tints = new Map<unknown, OwnView['uniforms']['uHandTint']>();
+  private tints = new Map<unknown, OwnView['uniforms']['uOwnTint']>();
   /** What is left out as a whole. */
   private hidden = new Set<THREE.Object3D>();
 
   /** `figure` holds the body with everything on it. */
   constructor(private body: Body, figure: THREE.Object3D) {
-    const { uFolded, uNeck, uShoulder, uHead, uHands } = this.uniforms, folded = new Set<number>(), hands = new Set<number>(), numberOver = (name: string) => body.number(body.bones.get(name)!.parent!.name);
+    const { uFolded, uNeck, uShoulder, uHead } = this.uniforms, folded = new Set<number>(), numberOver = (name: string) => body.number(body.bones.get(name)!.parent!.name);
     for (const name of ['head', 'upperarm_r']) {
       body.bones.get(name)!.traverse((part) => {
         if (part instanceof THREE.Bone) folded.add(body.number(part.name));
         else this.hidden.add(part);
       });
     }
-    for (const name of ['hand_l', 'hand_r']) body.bones.get(name)!.traverse((part) => part instanceof THREE.Bone && hands.add(body.number(part.name)));
     bits(folded, uFolded.value);
-    bits(hands, uHands.value);
     uHead.value = body.number('head');
     for (const [joint, name] of [[uNeck, 'head'], [uShoulder, 'upperarm_r']] as const) {
       const { x, y, z } = body.rest.get(name)!.start;
@@ -126,11 +121,11 @@ export class OwnView {
     const cloth = part instanceof THREE.SkinnedMesh && !this.body.moves(part);
     if (cloth) return { ...this.uniforms, uFolded: NONE };
     const tint = this.tints.get((part as THREE.Mesh).material);
-    return tint ? { ...this.uniforms, uHandTint: tint } : this.uniforms;
+    return tint ? { ...this.uniforms, uOwnTint: tint } : this.uniforms;
   }
 
-  /** Gives the hands the colour of the one in front of your eyes, where a part of the body covers them. Only you see it. Call it before `drawing`. */
-  tintHands(part: THREE.Mesh, tint: THREE.ColorRepresentation): void {
+  /** Gives a part, such as the hands, the colour of what you have in front of your eyes. Only you see it. Call it before `drawing`. */
+  tint(part: THREE.Mesh, tint: THREE.ColorRepresentation): void {
     this.tints.set(part.material, { value: new THREE.Color(tint) });
   }
 
