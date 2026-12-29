@@ -52,6 +52,8 @@ describe('your own body', () => {
     const skirt = own.drawing(hang(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), sheet.threads)), bodice = own.drawing(worn.bodice!);
     expect(bodice.uFolded.value.length()).toBeGreaterThan(0);
     expect(skirt.uFolded.value.length()).toBe(0);
+    // A surface can be shared with something that doesn't bend, such as Tusk's hide with his eyelids. It still has to fold.
+    expect(own.drawing(new THREE.Mesh()).uFolded.value.length()).toBeGreaterThan(0);
     // Both come into view together all the same.
     own.look(80);
     expect([skirt.uOwn.value, skirt.uOwnEdge.value]).toEqual([bodice.uOwn.value, bodice.uOwnEdge.value]);

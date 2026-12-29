@@ -62,7 +62,7 @@ if (uOwn > 0.0) {
 export const OWN_LIGHT = /* glsl */ `
 if (uOwn > 0.0) totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * vec3(0.477, 0.331, 0.263) * max(0.0, dot(normal, vec3(-0.359, 0.598, 0.717)));`;
 
-/** For what none of the bones move. */
+/** For cloth, of which nothing is folded away. */
 const NONE = { value: new THREE.Vector2() };
 
 export class OwnView {
@@ -104,7 +104,8 @@ export class OwnView {
 
   /** What a part of the body is drawn with. Cloth stays whole: it hangs from threads, whose numbers are not those of the bones. */
   drawing(part: THREE.Object3D): OwnView['uniforms'] {
-    return this.body.moves(part) ? this.uniforms : { ...this.uniforms, uFolded: NONE };
+    const cloth = part instanceof THREE.SkinnedMesh && !this.body.moves(part);
+    return cloth ? { ...this.uniforms, uFolded: NONE } : this.uniforms;
   }
 
   /** Something else that would be in the way. */
