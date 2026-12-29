@@ -16,7 +16,7 @@ import { atPeak, BRUTE, css, glowSprite, outward, painted, recoloured, shaded, t
 import { type Anatomy, hunterPart, Morph } from './morph';
 import { type Limb, Strip } from './shape';
 import { armOf, chestOf, handOf, headingOf, legOf, running } from './tuskChange';
-import { HURL } from './tuskHurl';
+import { CARRY, HURL } from './tuskHurl';
 import { Lids, tuskLooks, tuskMouth } from './tuskLooks';
 import { handAround, type Windup } from './windup';
 
@@ -87,7 +87,7 @@ export const STYLE: Style = {
     ember: {
       idle: { right: [0.42, 0.61, -0.12, 1.42], left: [-0.3, 0.65, -0.41, 0.97], body: [-0.2, -0.15, 0.3, 0.11] },
       ready: HURL.ready, charge: HURL.full, strike: HURL.ready, recover: 4.5,
-      hurl: HURL,
+      carry: CARRY, hurl: HURL,
     },
     ray: {
       idle: { right: [0.95, 0.2, 0.2, 0.78], left: [0.4, 0.85, 0.25, 1.35], body: [-0.05, 0.15, 0.28, 0.11] },

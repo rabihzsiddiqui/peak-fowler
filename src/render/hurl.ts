@@ -25,11 +25,6 @@ export interface Moment extends Stance {
 export type Beat = Moment & { at: number };
 
 export interface Hurl {
-  /**
-   * Carrying it on a run, out at the side where the wind blows it past them. This much is left of a running arm's swing, and of how
-   * hard it beats down in a second jump in the air: a hand that points down would have the fire burn up along its arm.
-   */
-  carry: { right: Stance['right']; hand: Moment['hand']; pump: number; beat: number };
   /** Holding the fire, ready to throw it. Every throw ends here. */
   ready: Moment;
   /** Charging: getting under it, holding it up, and holding all there is. */

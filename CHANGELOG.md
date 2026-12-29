@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 13
 
+- **13.60** (2026-12-29) The spells in other hunters' hands are smaller. An uncharged one fits in the hand, less than half as large as before at ten metres, with the fire shrunk the most, and a charge makes it grow. From far away it still shows its colour. Kestrel carries Ember out on her open palm, so it no longer burns into her arm when she runs
 - **13.51** (2026-12-29) Tusk keeps his colours while he holds up a charged Ember. Its light no longer bleaches his face and chest
 - **13.50** (2026-12-29) Tusk handles Ember with his whole body, as others see him. He carries the flame out on his palm, clear of himself, also on the run and in a double jump. Charging, he bends down, heaves the fire up beside his shoulder and holds his other claw out at his target, and a full charge presses him into his knees. Then he hurls it over the top like a boulder, and the fire burns in his hand until it leaves. He has a new quick throw as well
 - **13.40** (2026-12-29) You can tell from across the arena which spell someone holds: Bolt is a ball of blue light with sparks flying around it, Ember a flame and Ray a small yellow sun. They light up the arm and body beside them, and look larger from far away. Ray's sun sinks after a shot and comes back as it is ready again

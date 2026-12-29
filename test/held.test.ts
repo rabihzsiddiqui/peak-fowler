@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { newChange, type Shine } from '../src/render/change';
 import type { Motion } from '../src/render/figure';
 import { Gathering } from '../src/render/gathering';
-import { glare, Held, type Hold } from '../src/render/held';
+import { Held, type Hold, visible } from '../src/render/held';
 import { SPELL_COLOURS } from '../src/render/palette';
 import { SPELLS, type SpellId } from '../src/sim/arsenal';
 import type { Player } from '../src/sim/game';
 
-const NEAR = 3, FAR = 48;
+/** How many metres fit on the screen from top to bottom: up close, ten metres away as in most fights, and across the longest view. */
+const NEAR = 3, FIGHT = 15, FAR = 48;
 const player = (spell: SpellId, more: Partial<Player> = {}) => ({ hunter: 'kestrel', spell, health: 100, charge: 0, over: 0, cooldown: 0, ...more }) as Player;
 
 /** A hand, and the light that it shines on its owner. */
@@ -30,31 +31,50 @@ function hand() {
 }
 
 describe('how large a spell in the hand looks from afar', () => {
-  it('is its own size close by', () => {
-    expect(glare(0)).toBe(1);
-    expect(glare(NEAR)).toBeLessThan(1.4);
+  it('fits in the hand while nothing feeds it, also as far away as most fights are', () => {
+    for (const span of [NEAR, FIGHT]) {
+      for (const spell of ['bolt', 'ray'] as const) {
+        const { hold, of } = hand();
+        hold(player(spell), 0.5, span);
+        // This is how far its glow reaches. The ball in it takes up a third of that, and the sun half.
+        expect(of('size')).toBeLessThan(0.18);
+      }
+      const { hold, tall } = hand();
+      hold(player('ember'), 0.5, span);
+      expect(tall()).toBeLessThan(0.22);
+    }
   });
 
-  it('gets smaller on the screen with every step away, but by far less than its hunter does', () => {
-    const shares = [3, 6, 12, 24, 48].map((span) => glare(span) / span);
+  it('gets smaller on the screen with every step away, and stops where it could no longer be seen', () => {
+    const shares = [3, 6, 12, 24, 48, 96].map((span) => visible(0.1, 0.009, span) / span);
+    expect(visible(0.1, 0.009, 0)).toBeCloseTo(0.1);
     expect(shares).toEqual([...shares].sort((a, b) => b - a));
-    // Sixteen times as far away, the hunter looks sixteen times as small.
-    expect(shares[0]! / shares.at(-1)!).toBeLessThan(4);
+    expect(shares.at(-1)).toBeCloseTo(0.009, 3);
   });
 
   it('takes up enough of the screen across the longest view for its colour to show', () => {
     for (const spell of ['bolt', 'ray'] as const) {
       const { hold, of } = hand();
       hold(player(spell), 0.5, FAR);
-      // How far it reaches, as a share of the screen's height: more than 15 pixels out of 1080.
-      expect(of('size') / FAR).toBeGreaterThan(0.015);
+      // How far it reaches, as a share of the screen's height: about 10 pixels out of 1080.
+      expect(of('size') / FAR).toBeGreaterThan(0.0085);
       // It must not hide who holds it either.
-      expect(of('size')).toBeLessThan(1.2);
+      expect(of('size')).toBeLessThan(0.5);
+      expect(of('pale')).toBeLessThan(0.5);
     }
     const { hold, tall } = hand();
     hold(player('ember'), 0.5, FAR);
-    expect(tall() / FAR).toBeGreaterThan(0.015);
-    expect(tall()).toBeLessThan(1.3);
+    expect(tall() / FAR).toBeGreaterThan(0.009);
+    expect(tall()).toBeLessThan(0.5);
+  });
+
+  it.each([NEAR, FIGHT, FAR])('grows with a charge, with %d metres on the screen', (span) => {
+    const bolt = hand(), ember = hand();
+    bolt.hold(player('bolt'), 0.5, span), ember.hold(player('ember', { hunter: 'tusk' }), 0.5, span);
+    const [ball, flame] = [bolt.of('size'), ember.tall()];
+    bolt.hold(player('bolt', { charge: 1 }), 0, span, { hug: 1 }), ember.hold(player('ember', { hunter: 'tusk', charge: 1 }), 0, span, { fed: 1, blaze: 1 });
+    expect(bolt.of('size')).toBeGreaterThan(ball * 1.7);
+    expect(ember.tall()).toBeGreaterThan(flame + 0.45);
   });
 });
 

@@ -27,8 +27,21 @@ interface Cast {
   push?: Stance;
   /** How quickly the arm comes back from the strike. Bolt follows a movement of its own instead. */
   recover?: number;
-  /** Fire that is heaved up and hurled with the whole body. It takes the place of all but `idle`. */
+  /** Fire on the palm on a run. */
+  carry?: Carry;
+  /** Fire that is heaved up and hurled with the whole body. It takes the place of all but `idle` and `carry`. */
   hurl?: Hurl;
+}
+
+/**
+ * How fire is carried on a run: out at the side, where the wind blows it past them. This much is left of a running arm's swing, and of
+ * how hard it beats down in a second jump in the air: a hand that points down would have the fire burn up along its arm.
+ */
+export interface Carry {
+  right: Stance['right'];
+  hand: Moment['hand'];
+  pump: number;
+  beat: number;
 }
 
 type Way = 'run' | 'strafe' | 'back';
@@ -115,8 +128,9 @@ export class Fighter {
   private from = 0;
   private spent = 0;
   private drawn = 0;
-  /** The fire that a heavy body heaves and hurls, and how much of that shows: all of it while they have Ember. */
+  /** The fire that a heavy body heaves and hurls. */
   private hurler?: Hurler;
+  /** How far they are into having fire on the palm, from 0 to 1. */
   private grasp?: number;
   /** How far they are into gathering a Bolt's light, how long they have held all of it, and how far it is turned over in their hands. */
   wind: Wind = windOf(0, 0);
@@ -184,12 +198,17 @@ export class Fighter {
     if (spell === 'bolt') this.bolt.start(force === 'quick' ? 1 - openHand(charge) * 0.5 : 1, force);
   }
 
-  /** How much they move like someone with fire to heave and hurl, from 0 to 1, and how much of a throw or a charge shows. */
+  /** How much they move like someone with fire on the palm, from 0 to 1. */
   get fiery(): number {
     return this.grasp ?? 0;
   }
+  /** How much a heavy body shows of heaving that fire up and hurling it, from 0 to 1. */
   get heaving(): number {
-    return this.fiery * this.raised;
+    return this.hurler ? this.fiery * this.raised : 0;
+  }
+  /** How far the hand is out at the side with that fire on a run, from 0 to 1. It leaves there for a throw, and comes back to it. */
+  private get carrying(): number {
+    return this.fiery * this.sprinting * (this.hurler ? 1 : 1 - lobPush(this.thrown));
   }
   /** How much of Ember's flame is in the hand, from 0 to 1. A new one grows after every throw. */
   get held(): number {
@@ -215,7 +234,7 @@ export class Fighter {
   }
   /** The casting hand, moved on from how it is held by what it throws, or by what it does at rest. */
   gesture(held: HandPose): HandPose {
-    const carried = this.fingered(this.moved(held), this.fiery * this.sprinting, this.style.casts.ember.hurl?.carry.hand);
+    const carried = this.fingered(this.moved(held), this.carrying, this.style.casts.ember.carry?.hand);
     return this.fingered(carried, this.heaving, this.hurler?.now.hand);
   }
   /** A hand on its way from one pose to another, which is told as how far it is rolled, how far the wrist bends and how far the fingers close. */
@@ -296,10 +315,10 @@ export class Fighter {
     const draw = p.spell === 'bolt' ? (winding ? this.wind.begun : 0) : openHand(p.charge);
     this.drawn += (draw - this.drawn) * near(draw > this.drawn ? 30 : 22);
 
-    const { hurler } = this, { hurl } = style.casts.ember, fire = p.spell === 'ember' ? 1 : 0;
+    const { hurler } = this, { hurl, carry } = style.casts.ember, fire = p.spell === 'ember' ? 1 : 0;
     hurler?.update(fire * p.charge, smoothstep(this.holding, 0, 0.5), time, dt);
     // Turning to another spell in the middle of a throw, they go over from one to the other.
-    if (hurler) this.grasp = this.grasp === undefined ? fire : this.grasp + (fire - this.grasp) * near(14);
+    if (carry) this.grasp = this.grasp === undefined ? fire : this.grasp + (fire - this.grasp) * near(14);
 
     const pace = Math.hypot(drift.x, drift.z);
     this.moving += (Math.min(1, pace / 6) - this.moving) * near(12);
@@ -387,11 +406,12 @@ export class Fighter {
     casting.right = [swing + kick * 0.42 + shake - sweep * 0.45, splay + kick * 0.06 - sweep, twist + sweep * 0.5, elbow + kick * 0.55];
     casting.body = [hipTurn + lunge * 0.1 + sweep * 0.25, chestTurn + lunge * 0.14 - kick * 0.22 + sweep * 0.7, bend + lunge * 0.1 - kick * 0.16, low + lunge * 0.025];
     if (heavy) casting = mix(casting, heavy.now, this.fiery);
+    else if (carry) casting = mix(casting, { ...casting, right: carry.right }, this.carrying);
     // The free arm balances a cast made standing. On the run it swings with the legs instead, cast or no cast.
     // With fire to throw it stays on the target for as long as they face that way.
-    const swung = lerp(moving, sprint, this.fiery);
+    const swung = hurler ? lerp(moving, sprint, this.fiery) : moving;
     casting.left = mix(casting, style.sprint, swung).left;
-    const going = hurl ? mix(style.sprint, { ...style.sprint, right: hurl.carry.right }, this.fiery) : style.sprint;
+    const going = carry ? mix(style.sprint, { ...style.sprint, right: carry.right }, this.fiery) : style.sprint;
     const { right, left, body } = mix(mix(this.guard, going, sprint), casting, raised);
     // Slower movement takes shorter steps, so that a foot on the ground still stays where it is.
     const cycle = blend((s) => s.gait.cycle), contact = blend((s) => s.contact);
@@ -472,7 +492,7 @@ export class Fighter {
     // ---- Arms ----
     const pump = step * run.pump * free, leaping = air * sprint;
     for (const [i, [swing, splay, twist, elbow]] of [left, right].entries()) {
-      const loose = i ? 1 - raised * 0.9 : 1, steady = i && hurl ? this.fiery : 0, pumping = (i ? -pump : pump) * loose * lerp(1, hurl?.carry.pump ?? 1, steady);
+      const loose = i ? 1 - raised * 0.9 : 1, steady = i && carry ? this.fiery : 0, pumping = (i ? -pump : pump) * loose * lerp(1, carry?.pump ?? 1, steady);
       const arm = this.arms[i]!, rest = i ? idle.right : idle.left;
       arm.pose.swing = swing + rest[0] + pumping + breath * 0.02;
       // In a leap the arms open, and spread out for balance on the way down.
@@ -482,14 +502,15 @@ export class Fighter {
       arm.pose.swing += tremble;
       arm.pose.elbow = elbow + rest[3] - tremble * 1.3 + pumping * 0.55 - lerp(0.25, 0.55, falling) * leaping * loose;
       if (jumping) {
-        const { beat: beats } = style, beaten = down * loose * lerp(1, hurl?.carry.beat ?? 1, steady);
+        const { beat: beats } = style, beaten = down * loose * lerp(1, carry?.beat ?? 1, steady);
         (['swing', 'splay', 'twist', 'elbow'] as const).forEach((part, k) => {
           arm.pose[part] = lerp(lerp(arm.pose[part], beats.up[k]!, up * loose), beats.down[k]!, beaten);
         });
       }
-      // The casting arm points where they aim, however the chest is turned, unless it holds light close to the body or heaves fire.
+      // The casting arm points where they aim, however the chest is turned, unless it holds light close to the body, or fire.
       let aimed = i ? lerp(raised, 1, ready * WATCH) * (1 - this.hug) : 0;
-      if (hurler) aimed = i ? lerp(aimed, lerp(WARY, hurler.now.aim[0], raised), this.fiery) : hurler.now.aim[1] * this.heaving * (1 - swung);
+      if (i && carry) aimed = lerp(aimed, lerp(WARY, hurler?.now.aim[0] ?? 1, raised), this.fiery);
+      else if (hurler) aimed = hurler.now.aim[1] * this.heaving * (1 - swung);
       arm.base.identity().slerp(level.clone().multiply(turn(pitch)), aimed * (1 - Math.max(up, down) * loose));
     }
   }

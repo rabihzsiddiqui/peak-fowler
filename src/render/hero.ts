@@ -27,7 +27,7 @@ import { handAround, type Windup } from './windup';
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.6, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
   charged: { roll: 1.5, wrist: 1.15, thumb: -0.1, index: -0.05, middle: -0.05, ring: -0.02, pinky: 0, palm: 1 },
-  ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 },
+  ember: { roll: -1.8, wrist: 0.2, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 },
   ray: { roll: 0.75, wrist: 0.14, thumb: 0.5, index: 0.08, middle: 1.32, ring: 1.42, pinky: 1.45, palm: 0 },
   // Fingers long and together, like the tip of a wing.
   wing: { roll: 1.5, wrist: 0, thumb: 0.1, index: 0.02, middle: 0.04, ring: 0.06, pinky: 0.08, palm: 0.5 },
@@ -53,7 +53,7 @@ const CHARGE: Windup = {
 };
 
 /** Light on her feet: side on, weight on her toes, one hand up and the other held out low. */
-const STYLE: Style = {
+export const STYLE: Style = {
   feet: { wide: 0.23, lead: 0.2, out: 0.35 },
   gaits: {
     run: { cycle: 4.1, ahead: 0.27, behind: 0.56, push: 0.15, swing: [[0.14, -0.38, 1], [0.34, 0.12, 2.05], [0.54, 0.86, 1.95], [0.7, 1.12, 1.4], [0.87, 0.86, 0.66]] },
@@ -78,11 +78,12 @@ const STYLE: Style = {
     },
     // An underarm throw: down and back, then up and through.
     ember: {
-      idle: { right: [0.5, 0.14, 0.15, 1.2], left: [0.25, 0.6, 0.1, 0.8], body: [-0.4, -0.25, 0.14, 0.1] },
+      idle: { right: [0.36, 0.43, -0.32, 1.29], left: [0.25, 0.6, 0.1, 0.8], body: [-0.4, -0.25, 0.14, 0.1] },
       ready: { right: [0.75, 0.3, 0, 1.25], left: [0.8, 0.5, 0.2, 0.7], body: [-0.35, -0.3, 0.14, 0.09] },
       charge: { right: [-0.5, 0.35, 0, 0.7], left: [1.1, 0.35, 0.2, 0.5], body: [-0.5, -0.6, 0.2, 0.15] },
       strike: { right: [2, 0.12, 0.1, 0.25], left: [-0.45, 0.7, 0.1, 0.6], body: [0.1, 0.45, 0.12, 0.05] },
       recover: 5,
+      carry: { right: [0.58, 0.49, -0.33, 1.15], hand: [-1.8, 0.14, 0.3], pump: 0.1, beat: 0.35 },
     },
     // Side on like a fencer, arm straight out and pointing. The shot throws the arm and the shoulder back.
     ray: {

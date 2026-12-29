@@ -16,8 +16,10 @@ import { magicColour, OVERCHARGED } from './palette';
  * It is one thing to draw for each hunter, and the graphics card moves its parts by itself.
  */
 
-/** How far the glow of the ball and the sun reaches up close, in metres, and how large a flame is that isn't being fed. */
-const REACH = 0.14, FLAME = { wide: 0.12, tall: 0.25 };
+/** How far the glow of the ball and the sun reaches, in metres, and how large a flame is that isn't being fed. They fit in the hand. */
+const REACH = 0.1, FLAME = { wide: 0.08, tall: 0.15 };
+/** The least that each of those reaches takes up of the screen's height, so that its colour can be told from across the arena. */
+const LEAST = { reach: 0.009, tall: 0.0095 };
 /** How bright it shines on whoever holds it. */
 const LAMP: Record<SpellId, number> = { bolt: 0.42, ember: 0.5, ray: 0.42 };
 /** Seconds until a spell that was just taken up burns at its full size, and until it is out after a final blow. */
@@ -26,14 +28,11 @@ const COMES_UP = 0.25, GOES_OUT = 0.2;
 const SPARKS = 5, STEPS = 7;
 const GILDED = new THREE.Color(OVERCHARGED);
 
-/** Up to here, in metres from the top to the bottom of the screen, the light is about as large as it is in the hand. */
-const CLOSE = 3.6;
 /**
- * How much larger than life it is drawn where `span` metres fit on the screen from top to bottom. A strong light dazzles, so it
- * shrinks more slowly with the distance than the hunter who carries it, to a little over half its size on the screen at ten
- * times the distance.
+ * How large something is drawn that measures `own` metres, where `span` metres fit on the screen from top to bottom. At the distance
+ * of a fight it is as large as it is in the hand. Further away it stops getting smaller on the screen at that `least` share of it.
  */
-export const glare = (span: number) => (1 + (span / CLOSE) ** 2) ** 0.38;
+export const visible = (own: number, least: number, span: number) => Math.hypot(own, least * span);
 
 const VERTEX = /* glsl */ `
 attribute vec4 part; // 0 for the light itself. For a spark 1, where it starts, how its way around leans, and how fast it is
@@ -64,7 +63,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform sampler2D stir;
 uniform vec3 color;
-uniform float clock, lit, ball, sun, veil, deep;
+uniform float clock, lit, ball, sun, veil, deep, pale;
 varying vec2 at;
 flat varying float spark;
 /** Bright threads that wind around the middle, faster there than further out. */
@@ -91,17 +90,17 @@ void main() {
       // Bolt: a round ball, deep blue at its edge and white in the middle, with threads of light winding inside it.
       float out1 = far / 0.32, wound = threads(far, 2.6, 0.62) + 0.7 * threads(far, -1.9, 0.9);
       float whole = smoothstep(1.0 + soft * 3.0, 0.86 - soft * 3.0, out1) * ball;
-      inner = whole < solid ? inner : mix(color, color * color * vec3(1.0, 0.8, 1.0), smoothstep(0.25, 0.95, out1) * 0.75) + exp(-out1 * out1 * 4.5) * 0.9 + wound * 0.5 * (1.0 - 0.4 * out1);
+      inner = whole < solid ? inner : mix(color, color * color * vec3(1.0, 0.8, 1.0), smoothstep(0.25, 0.95, out1) * 0.75) + (exp(-out1 * out1 * 4.5) * 0.9 + wound * 0.5 * (1.0 - 0.4 * out1)) * pale;
       solid = max(solid, whole);
     }
     if (sun > 0.0) {
       // Ray: a small sun that turns slowly. Its rays taper to a point, and no two in a row are the same length.
       float slot = (atan(at.y, at.x + 1e-5) + clock * 0.3) * 1.7507, near = floor(slot + 0.5), own = mod(near, 11.0);
-      float tip = 0.46 + 0.28 * fract(own * 0.618) + 0.04 * sin(clock * 1.7 + own * 2.4);
+      float tip = 0.52 + 0.3 * fract(own * 0.618) + 0.04 * sin(clock * 1.7 + own * 2.4);
       float wide = 0.075 * (1.0 - far / tip), aside = abs(slot - near) * far / 1.7507;
-      float disc = smoothstep(0.24 + soft, 0.15 - soft, far);
+      float disc = smoothstep(0.33 + soft, 0.22 - soft, far);
       solid = max(disc, smoothstep(-soft, 0.05 + soft, wide - aside) * (1.4 - 0.9 * far / tip)) * sun;
-      inner = color + vec3(0.75, 0.75, 0.6) * exp(-far * far * 42.0);
+      inner = color + vec3(0.75, 0.75, 0.6) * exp(-far * far * 42.0) * pale;
     }
     // The glow gets deeper further out, and takes away some of what is behind it, or its colour would be lost on bright stone.
     gl_FragColor = vec4(mix(mix(color, color * color, (0.3 + 0.7 * far) * deep), min(inner, 1.0), solid), 1.0);
@@ -163,7 +162,7 @@ export class Held {
   /** `size` is how large it is up close, to fit the hand. */
   constructor(private shine: Shine, private size: number) {
     this.light = new THREE.Mesh(lightShape(), new THREE.ShaderMaterial({
-      uniforms: { stir: { value: noise() }, color: this.color, clock: { value: 0 }, size: { value: 0 }, lit: { value: 0 }, ball: { value: 0 }, sun: { value: 0 }, veil: { value: 0 }, deep: { value: 0 } },
+      uniforms: { stir: { value: noise() }, color: this.color, clock: { value: 0 }, size: { value: 0 }, lit: { value: 0 }, ball: { value: 0 }, sun: { value: 0 }, veil: { value: 0 }, deep: { value: 0 }, pale: { value: 1 } },
       vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     }));
     this.light.frustumCulled = false;
@@ -176,13 +175,15 @@ export class Held {
     this.spell = spell;
     this.up = clamp(this.up + (p.health > 0 ? dt / COMES_UP : -dt / GOES_OUT), 0, 1);
     this.clock = (this.clock + dt) % 1000;
-    const much = lit * smoothstep(this.up, 0, 1), larger = glare(span) * this.size, ember = spell === 'ember';
+    const much = lit * smoothstep(this.up, 0, 1), ember = spell === 'ember';
 
-    // What feeds a flame makes it larger by as much as it does up close, or it would tower over whoever holds it.
-    const wide = FLAME.wide * larger ** 0.75 + fed * 0.15 + blaze * 0.08 + (fed ? flash * 0.15 : 0), tall = FLAME.tall * larger ** 0.75 + fed * 0.5 + blaze * 0.25 + (fed ? flash * 0.35 : 0);
-    this.flame.update(dt, ember ? wide * much : 0, ember ? tall * much : 0, Math.max(fed * 0.6, blaze));
+    const wide = FLAME.wide * this.size + fed * 0.17 + blaze * 0.08 + (fed ? flash * 0.15 : 0), tall = FLAME.tall * this.size + fed * 0.57 + blaze * 0.25 + (fed ? flash * 0.35 : 0);
+    const larger = visible(tall, LEAST.tall, span) / tall;
+    // From afar there is more colour and less white in it, or every small light would look the same.
+    const away = smoothstep(span, 5, 14);
+    this.flame.update(dt, ember ? wide * larger * much : 0, ember ? tall * larger * much : 0, Math.max(fed * 0.6, blaze) - 1.4 * away * (1 - fed));
     // Fingers stand out before the fire up close. From afar they would only darken the brightest part of it.
-    this.flame.mesh.material.uniforms.nearer!.value = 0.2 * smoothstep(span, 5, 14);
+    this.flame.mesh.material.uniforms.nearer!.value = 0.2 * away;
     this.hot = ember && fed ? this.flame : undefined;
 
     const { uniforms } = this.light.material;
@@ -197,9 +198,10 @@ export class Held {
     uniforms.ball!.value = spell === 'bolt' ? (1 - hug) * (1 - golden) : 0;
     uniforms.deep!.value = 1 - 0.8 * golden;
     uniforms.sun!.value = spell === 'ray' ? 1 : 0;
+    uniforms.pale!.value = 1 - 0.65 * away;
     // It must not veil the light that they gather.
     uniforms.veil!.value = 0.6 * (1 - hug);
-    uniforms.size!.value = REACH * larger * (0.6 + 0.4 * much) * (0.65 + 0.35 * ready) * (1 + p.charge * 0.8 + (p.over >= 1 ? 0.5 : 0) + blaze * 0.6 + flash);
+    uniforms.size!.value = visible(REACH * this.size, LEAST.reach, span) * (0.6 + 0.4 * much) * (0.65 + 0.35 * ready) * (1 + p.charge * 0.8 + (p.over >= 1 ? 0.5 : 0) + blaze * 0.6 + flash);
 
     const flicker = ember ? 1 + Math.sin(this.clock * 23) * 0.06 + Math.sin(this.clock * 37) * 0.05 : 1, own = LAMP[spell] * much * (0.4 + 0.6 * ready) * flicker * (1 + fed + flash);
     if (gathering.light > own) this.shine.lamp(this.group, gathering.color.value, gathering.light);

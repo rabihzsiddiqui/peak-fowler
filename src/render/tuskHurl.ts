@@ -1,3 +1,4 @@
+import type { Carry } from './fighter';
 import type { Hurl, Moment } from './hurl';
 import { LOB } from './lob';
 
@@ -12,8 +13,9 @@ const full: Moment = {
   hand: [-0.88, 1.2, 0.26], free: [1, 0.45, 0.32], aim: [0, 1], legs: [-0.05, 1, 0],
 };
 
+export const CARRY: Carry = { right: [0.82, 0.62, -0.5, 0.96], hand: [-1.75, 0.13, 0.36], pump: 0.25, beat: 0.35 };
+
 export const HURL: Hurl = {
-  carry: { right: [0.82, 0.62, -0.5, 0.96], hand: [-1.75, 0.13, 0.36], pump: 0.25, beat: 0.35 },
   ready,
   scoop: {
     right: [0.92, 0.31, -0.17, 0.4], left: [0.95, 0.65, 0.2, 1.2], body: [-0.4, -0.55, 0.4, 0.24],

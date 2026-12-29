@@ -1,44 +1,50 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import bodyData from '../src/assets/body/body.bin?inline';
 import tuskData from '../src/assets/tusk/tusk.bin?inline';
 import { Body } from '../src/render/body';
 import { newChange } from '../src/render/change';
-import { Fighter } from '../src/render/fighter';
+import { Fighter, type Style } from '../src/render/fighter';
 import type { Motion } from '../src/render/figure';
+import { STYLE as KESTREL } from '../src/render/hero';
 import { Hurler } from '../src/render/hurl';
 import { Arm, type HandPose } from '../src/render/limbs';
 import { LOB } from '../src/render/lob';
-import { STYLE } from '../src/render/tusk';
+import { STYLE as TUSK } from '../src/render/tusk';
 import { HURL } from '../src/render/tuskHurl';
 import { EMBER, type SpellId, SPELLS } from '../src/sim/arsenal';
 import type { Player } from '../src/sim/game';
 
 const DT = 1 / 60;
-const BONES = ['head', 'neck_01', 'spine_01', 'spine_03', 'upperarm_l', 'upperarm_r', 'lowerarm_r'] as const;
-const HAND: HandPose = { roll: -1.7, wrist: 0.17, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 };
+const BONES = ['head', 'neck_01', 'spine_01', 'spine_03', 'upperarm_l', 'upperarm_r', 'lowerarm_r', 'hand_r'] as const;
+/** Both hunters, with the hand that they hold Ember in. */
+const HUNTERS = {
+  kestrel: { bones: bodyData, style: KESTREL, hand: { roll: -1.8, wrist: 0.2, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 } },
+  tusk: { bones: tuskData, style: TUSK, hand: { roll: -1.7, wrist: 0.17, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 } },
+} satisfies Record<string, { bones: string; style: Style; hand: HandPose }>;
 
 interface Doing {
   spell?: SpellId;
   charge?: number;
-  /** Metres a second to his right and ahead, and up while he is in the air. */
+  /** Metres a second to their right and ahead, and up while they are in the air. */
   aside?: number;
   ahead?: number;
   rising?: number;
   pitch?: number;
-  /** He has jumped again in the air. */
+  /** They have jumped again in the air. */
   again?: boolean;
 }
 
-/** Tusk with his real bones, one frame at a time. */
-function start() {
-  const root = new THREE.Group(), body = new Body(root, tuskData), fighter = new Fighter(body, STYLE, 'tusk'), arms = [-1, 1].map((side) => new Arm(body, side));
+/** A hunter with their real bones, one frame at a time. */
+function start(who: keyof typeof HUNTERS = 'tusk') {
+  const { bones, style, hand } = HUNTERS[who], root = new THREE.Group(), body = new Body(root, bones), fighter = new Fighter(body, style, who), arms = [-1, 1].map((side) => new Arm(body, side));
   let time = 0, stride = 0;
   const step = ({ spell = 'ember', charge = 0, aside = 0, ahead = 0, rising, pitch = 0, again }: Doing = {}) => {
     time += DT;
     stride += Math.hypot(aside, ahead) * DT;
     const p = { spell, charge, over: 0, grounded: rising === undefined, airJumps: again ? 1 : 0 } as Player;
     fighter.update(p, { time, dt: DT, stride, drift: new THREE.Vector3(aside, rising ?? 0, -ahead), pitch, change: newChange() } as Motion);
-    const hands = [fighter.loosen(HAND), fighter.gesture(HAND)];
+    const hands = [fighter.loosen(hand), fighter.gesture(hand)];
     arms.forEach((arm, i) => arm.pose(fighter.arms[i]!.pose, hands[i]!, 0, fighter.arms[i]!.base));
     root.updateMatrixWorld(true);
     const at = Object.fromEntries(BONES.map((name) => [name, new THREE.Vector3().setFromMatrixPosition(body.bones.get(name)!.matrixWorld)])) as Record<(typeof BONES)[number], THREE.Vector3>;
@@ -69,15 +75,25 @@ function away(from: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number {
   return line.closestPointToPoint(from, true, new THREE.Vector3()).distanceTo(from);
 }
 
-/** Makes sure that a flame this long doesn't touch him. It bends away from where he goes. */
-function burnsClear({ at, fire }: ReturnType<ReturnType<typeof start>['step']>, long: number, { aside = 0, ahead = 0, rising = 0 }: Doing): void {
+/** How far the middle of a flame has to stay from their head, chest and upper arm, and from the forearm behind the wrist. */
+interface Room {
+  head: number;
+  chest: number;
+  upper: number;
+  fore?: number;
+}
+const TUSKS: Room = { head: 0.2, chest: 0.26, upper: 0.1 };
+
+/** Makes sure that a flame this long doesn't touch them. It bends away from where they go. */
+function burnsClear({ at, fire }: ReturnType<ReturnType<typeof start>['step']>, long: number, { aside = 0, ahead = 0, rising = 0 }: Doing, { head, chest, upper, fore = 0 } = TUSKS): void {
   const wind = new THREE.Vector3(-aside, -rising, ahead).multiplyScalar(0.084);
   const way = new THREE.Vector3(0, 1, 0).add(wind.multiplyScalar(1.35 / (1.35 + wind.length()))).normalize();
   for (let up = 0; up <= long; up += 0.05) {
     const flame = fire.clone().addScaledVector(way, up);
-    expect(away(flame, at.neck_01, at.head)).toBeGreaterThan(0.2);
-    expect(away(flame, at.spine_01, at.spine_03)).toBeGreaterThan(0.26);
-    if (up > 0.05) expect(away(flame, at.upperarm_r, at.lowerarm_r)).toBeGreaterThan(0.1);
+    expect(away(flame, at.neck_01, at.head)).toBeGreaterThan(head);
+    expect(away(flame, at.spine_01, at.spine_03)).toBeGreaterThan(chest);
+    if (up > 0.05) expect(away(flame, at.upperarm_r, at.lowerarm_r)).toBeGreaterThan(upper);
+    if (fore) expect(away(flame, at.lowerarm_r, at.hand_r.clone().lerp(at.lowerarm_r, 0.3))).toBeGreaterThan(fore);
   }
 }
 
@@ -192,6 +208,69 @@ describe('how Tusk charges and hurls Ember, seen from outside', () => {
     let rest = calm.step(), after = tusk.step();
     for (let i = 0; i < 60 + 360; i++) rest = calm.step();
     after.turns.forEach((turn, i) => expect(Math.abs(turn - rest.turns[i]!)).toBeLessThan(0.12));
+  });
+});
+
+describe('how Kestrel carries Ember, seen from outside', () => {
+  const HERS: Room = { head: 0.3, chest: 0.35, upper: 0.2, fore: 0.1 };
+
+  it.each(MOVES)('keeps the fire off her arm and the rest of her %s, with the palm under it', (_, doing) => {
+    const kestrel = start('kestrel');
+    for (let i = 0; i < 90; i++) kestrel.step(doing);
+    for (let i = 0; i < 60; i++) {
+      const frame = kestrel.step(doing);
+      burnsClear(frame, 0.25, doing, HERS);
+      expect(frame.faces.y).toBeGreaterThan(0.85);
+    }
+  });
+
+  it.each([0, 8])('keeps it off herself in a second jump, going ahead at %d', (ahead) => {
+    const kestrel = start('kestrel'), doing = { ahead, rising: 3 };
+    for (let i = 0; i < 60; i++) kestrel.step(doing);
+    for (let i = 0; i < 60; i++) {
+      const frame = kestrel.step({ ...doing, rising: 7 - i * 0.3, again: true });
+      burnsClear(frame, 0.25, doing, { head: 0.2, chest: 0.3, upper: 0.12, fore: 0.08 });
+      expect(frame.faces.y).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('holds it steady on a run, while her other arm swings with her legs', () => {
+    const kestrel = start('kestrel');
+    for (let i = 0; i < 90; i++) kestrel.step({ ahead: 8 });
+    const seen = Array.from({ length: 60 }, () => kestrel.step({ ahead: 8 })), sways = (part: 'fire' | 'free') => Math.max(...seen.map((frame) => frame[part].z)) - Math.min(...seen.map((frame) => frame[part].z));
+    expect(sways('free')).toBeGreaterThan(0.4);
+    expect(sways('fire')).toBeLessThan(sways('free') * 0.4);
+  });
+
+  it.each([0, 8])('throws from there and brings the next one back to it without a jerk, going ahead at %d', (ahead) => {
+    const kestrel = start('kestrel'), doing = { ahead };
+    for (let i = 0; i < 90; i++) kestrel.step(doing);
+    let last = kestrel.step(doing);
+    const held = last.fire.clone(), thrown = kestrel.cast(0, SPELLS.ember.interval, doing);
+    expect(Math.min(...thrown.map(({ fire }) => fire.z))).toBeLessThan(held.z - 0.15);
+    for (const frame of thrown) {
+      expect(frame.fire.distanceTo(last.fire)).toBeLessThan(0.2);
+      last = frame;
+    }
+    burnsClear(last, 0.25, doing, HERS);
+    // The body bobs with every step, and the hand along with it.
+    for (let i = 0; i < 60; i++) last = kestrel.step(doing);
+    expect(last.fire.distanceTo(held)).toBeLessThan(0.12);
+  });
+
+  it('goes over to another spell on a run without a jerk, and then runs like with any other', () => {
+    const kestrel = start('kestrel'), other = start('kestrel');
+    for (let i = 0; i < 90; i++) kestrel.step({ ahead: 8 }), other.step({ ahead: 8, spell: 'bolt' });
+    let last = kestrel.step({ ahead: 8 }), plain = other.step({ ahead: 8, spell: 'bolt' });
+    // Without fire the palm faces her body on a run.
+    expect(last.faces.y).toBeGreaterThan(0.85);
+    for (let i = 0; i < 60; i++) {
+      const now = kestrel.step({ ahead: 8, spell: 'bolt' });
+      expect(now.fire.distanceTo(last.fire)).toBeLessThan(0.2);
+      last = now, plain = other.step({ ahead: 8, spell: 'bolt' });
+    }
+    expect(last.fire.distanceTo(plain.fire)).toBeLessThan(0.02);
+    expect(last.faces.y).toBeCloseTo(plain.faces.y);
   });
 });
 
