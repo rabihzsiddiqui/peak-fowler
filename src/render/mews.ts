@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { type Fire, wallFires } from './fires';
-import { BRONZE, chain, Fixtures, GILT, IRON as WROUGHT, placed, rod, SANDSTONE, TIMBER, turned } from './fixtures';
+import { BRONZE, chain, Fixtures, GILT, IRON as WROUGHT, placed, type Reached, rod, SANDSTONE, TIMBER, turned } from './fixtures';
 import type { Graphics } from '../settings';
 import { glowSprite, GOLD, HERO, painted } from './palette';
 import { SKIES } from './sky';
@@ -12,7 +12,7 @@ const IRON = 0x2b2a33;
 const CAGE_FLOOR = 8.6; // just above what the bird can reach from the bridge
 const CAGE_RADIUS = 2.1;
 
-export function mewsOrnaments(top: number) {
+export function mewsOrnaments(top: number, reached: Reached) {
   const fixtures = new Fixtures();
   const fires = wallFires(FIRES, 'mews', fixtures);
   const cage = greatCage(top);
@@ -20,9 +20,10 @@ export function mewsOrnaments(top: number) {
   const beams = sunbeams();
   ribs(top, fixtures);
   perches(fixtures);
+  // By far the most detailed ornaments, so each is drawn by itself, and only while it is in view.
   const falcon = stoneFalcon();
-  for (const end of [1, -1]) fixtures.put(falcon, placed(0, 6.6, 21.95 * end, end > 0 ? Math.PI : 0));
-  group.add(fixtures.build(), fires.group, cage.group, beams.group);
+  for (const end of [1, -1]) group.add(new Fixtures().put(falcon, placed(0, 6.6, 21.95 * end, end > 0 ? Math.PI : 0)).build(reached));
+  group.add(fixtures.build(reached), fires.group, cage.group, beams.group);
   return {
     group,
     /** The beams are light caught in the mist, so they go with it. */

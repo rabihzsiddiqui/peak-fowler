@@ -102,11 +102,10 @@ export function limb(back: number, front: number, length: number, flat = 1, arou
  * A lock of hair or a feather: a flattened tube along a curve that ends in a point.
  * `side` is the direction of its width, and `fullest` how far along it is widest.
  */
-export function strand(points: Vec[], width: number, thickness: number, side: Vec, fullest = 0.3, start = 0.6): THREE.BufferGeometry {
+export function strand(points: Vec[], width: number, thickness: number, side: Vec, fullest = 0.3, start = 0.6, [around, along] = [10, 14]): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
   const at = new THREE.Vector3(), tangent = new THREE.Vector3(), across = new THREE.Vector3(), out = new THREE.Vector3();
-  const around = 10;
-  return grid(around, 14, (u, v, point) => {
+  return grid(around, along, (u, v, point) => {
     curve.getPoint(v, at);
     curve.getTangent(v, tangent);
     across.set(...side).addScaledVector(tangent, -tangent.dot(across)).normalize();

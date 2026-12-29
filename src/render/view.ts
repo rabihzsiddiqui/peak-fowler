@@ -18,6 +18,7 @@ import { type Figure, openHand } from './figure';
 import { Dust } from './dust';
 import { groundOf, Shockwaves } from './shockwave';
 import { Eruptions, faceNear } from './eruption';
+import type { Reached } from './fixtures';
 import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
@@ -286,13 +287,14 @@ export class View {
     this.rehearsed = false;
     this.theme = game.room.theme;
     this.applyLight();
-    this.scenery = buildScenery(game.room);
+    this.sight = new Sight(game.room, SKIES[this.theme].from.clone().normalize());
+    const reached: Reached = (box) => this.sight.reaches(box);
+    this.scenery = buildScenery(game.room, reached);
     this.scenery.adjust(this.graphics);
     this.world.add(this.scenery.group);
     this.stirring.enter(game.room);
     this.stirring.adjust(this.graphics);
     this.flights = game.room.solids.filter((s) => s.rise);
-    this.sight = new Sight(game.room, SKIES[this.theme].from.clone().normalize());
     // Anything outside the shadows' reach would be lit through the walls.
     const { max } = game.room.solids.find((s) => s.style === 'floor')!;
     const reach = Math.hypot(max.x, max.z) + 1;
@@ -344,7 +346,7 @@ export class View {
       return add(object);
     };
     this.pickups = game.pickups.map((p) => at(buildPickup(p.kind), p.pos));
-    this.stands = buildStands(game.room.theme, game.pickups, game.room.pads);
+    this.stands = buildStands(game.room.theme, game.pickups, game.room.pads, reached);
     add(this.stands.group);
 
     const ball = new THREE.SphereGeometry(0.06, 20, 14);

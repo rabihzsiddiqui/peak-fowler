@@ -6,7 +6,7 @@ import { banners } from './banners';
 import { Beyond } from './beyond';
 import { masonry } from './blocks';
 import { type Fire, wallFires } from './fires';
-import { Fixtures } from './fixtures';
+import { Fixtures, type Reached } from './fixtures';
 import { mewsOrnaments } from './mews';
 import type { Graphics } from '../settings';
 import { discard } from './discard';
@@ -67,8 +67,8 @@ export interface Scenery {
   update(time: number, eye: THREE.Vector3): void;
 }
 
-/** Everything in a room that players cannot change. */
-export function buildScenery(room: Room): Scenery {
+/** Everything in a room that players cannot change. `reached` tells which places the light that casts shadows gets to. */
+export function buildScenery(room: Room, reached: Reached): Scenery {
   const group = new THREE.Group();
   const look = LOOKS[room.theme];
   shelter(room);
@@ -90,7 +90,7 @@ export function buildScenery(room: Room): Scenery {
 
   const floor = room.solids.find((s) => s.style === 'floor')!;
   const top = Math.max(...room.solids.filter((s) => s.style === 'wall').map((s) => s.max.y));
-  const ornaments = room.theme === 'mews' ? mewsOrnaments(top) : castleOrnaments(floor, top);
+  const ornaments = room.theme === 'mews' ? mewsOrnaments(top, reached) : castleOrnaments(floor, top, reached);
   const mist = lowMist(floor, look.mist);
   const motes = driftingLights(floor, look.motes);
   const edge = Math.max(floor.max.x, floor.max.z);
@@ -120,14 +120,14 @@ export function buildScenery(room: Room): Scenery {
   };
 }
 
-function castleOrnaments(floor: Solid, top: number) {
+function castleOrnaments(floor: Solid, top: number, reached: Reached) {
   const fixtures = new Fixtures();
   const fires = wallFires(castleFires(floor, top), 'castle', fixtures);
   const cloths = banners(wallFaces(floor, 1.03).flatMap(({ x, z, turn }) => {
     const sideways = turn === 0 || turn === Math.PI;
     return [-7, 7].map((along) => ({ x: x + (sideways ? along : 0), y: top - 0.7, z: z + (sideways ? 0 : along), turn }));
   }), fixtures);
-  const group = new THREE.Group().add(fixtures.build(), cloths.mesh, fires.group);
+  const group = new THREE.Group().add(fixtures.build(reached), cloths.mesh, fires.group);
   return {
     group,
     adjust() {},

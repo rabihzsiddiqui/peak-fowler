@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Pickup } from '../sim/game';
 import type { Pad, Theme } from '../sim/room';
-import { BRONZE, feather, Fixtures, GILT, grounded, IRON, MOONSTONE, placed, plate, rod, SANDSTONE, TIMBER, turned } from './fixtures';
+import { BRONZE, feather, Fixtures, GILT, grounded, IRON, MOONSTONE, placed, plate, type Reached, rod, SANDSTONE, TIMBER, turned } from './fixtures';
 import { HERO } from './palette';
 import { pickupColour } from './props';
 import { scatter } from './scatter';
@@ -31,7 +31,7 @@ export interface Stands {
   update(time: number): void;
 }
 
-export function buildStands(theme: Theme, pickups: Pickup[], pads: Pad[]): Stands {
+export function buildStands(theme: Theme, pickups: Pickup[], pads: Pad[], reached: Reached): Stands {
   const group = new THREE.Group(), set = new Fixtures(), lights: THREE.BufferGeometry[] = [];
   const make = MAKES[theme];
   const shine = (shape: THREE.BufferGeometry, at: THREE.Matrix4, color: number) => {
@@ -62,7 +62,7 @@ export function buildStands(theme: Theme, pickups: Pickup[], pads: Pad[]): Stand
   const glow = new THREE.Mesh(mergeGeometries(lights), new THREE.MeshBasicMaterial({
     vertexColors: true, toneMapped: false, side: THREE.DoubleSide,
   }));
-  group.add(set.build(), glow);
+  group.add(set.build(reached), glow);
   const colors = glow.geometry.getAttribute('color') as THREE.BufferAttribute;
   const lit = pickups.map(() => true), shade = new THREE.Color();
   return {

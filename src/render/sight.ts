@@ -116,8 +116,19 @@ export class Sight {
 
   private brightAround(i: number, j: number, k: number): boolean {
     const { side, above } = TRIED;
-    for (let up = j; up <= j + 1 + above; up++) {
-      for (let a = i - side; a <= i + 1 + side; a++) for (let b = k - side; b <= k + 1 + side; b++) if (this.bright(a, up, b)) return true;
+    return this.brightBetween([i - side, j, k - side], [i + side, j + above, k + side]);
+  }
+
+  /** Whether light gets into a box of the room, for things that stay where they are. */
+  reaches({ min, max }: THREE.Box3): boolean {
+    const cell = ({ x, y, z }: Vec3) => [x, y, z].map((at) => Math.floor(at / CELL)) as [number, number, number];
+    return this.brightBetween(cell(min), cell(max));
+  }
+
+  /** Tries all corners of the cells from the first to the last one, along each axis. */
+  private brightBetween(first: [number, number, number], last: [number, number, number]): boolean {
+    for (let j = first[1]; j <= last[1] + 1; j++) {
+      for (let i = first[0]; i <= last[0] + 1; i++) for (let k = first[2]; k <= last[2] + 1; k++) if (this.bright(i, j, k)) return true;
     }
     return false;
   }

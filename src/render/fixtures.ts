@@ -30,6 +30,9 @@ interface Placing {
   tint?: (color: THREE.Color, at: THREE.Vector3) => void;
 }
 
+/** Whether light gets into a box of the room. */
+export type Reached = (box: THREE.Box3) => boolean;
+
 /** Darkest where a thing stands on the floor. */
 export const grounded = (height: number) => 0.5 + 0.5 * THREE.MathUtils.smoothstep(height, 0, 0.14);
 
@@ -59,7 +62,8 @@ export class Fixtures {
     return this;
   }
 
-  build(): THREE.Mesh {
+  /** Parts that light has not `reached` throw no shadow. They stand in the shade of stone, which darkens all behind them already. */
+  build(reached: Reached = () => true): THREE.Mesh {
     const material = surface(0xffffff, { coloured: true, rim: 0.6, grain: { strength: 0.3, scale: [12, 12, 12], flat: 0.65 } });
     const before = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
@@ -78,7 +82,19 @@ export class Fixtures {
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vFinish.z;');
     };
     material.customProgramCacheKey = () => 'fixtures';
-    return shaded(new THREE.Mesh(mergeGeometries(this.parts), material));
+    const lit: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [];
+    for (const part of this.parts) {
+      part.computeBoundingBox();
+      (reached(part.boundingBox!) ? lit : dark).push(part);
+    }
+    // The lit parts come first, so that the shadow can stop after them.
+    const mesh = shaded(new THREE.Mesh(mergeGeometries([...lit, ...dark]), material)), { geometry } = mesh;
+    if (dark.length) {
+      const count = lit.reduce((sum, part) => sum + part.getAttribute('position').count, 0);
+      mesh.onBeforeShadow = () => geometry.setDrawRange(0, count);
+      mesh.onAfterShadow = () => geometry.setDrawRange(0, Infinity);
+    }
+    return mesh;
   }
 }
 

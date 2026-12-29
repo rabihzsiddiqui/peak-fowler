@@ -62,6 +62,26 @@ describe('who is drawn', () => {
     expect(seen).toBeGreaterThan(100);
   });
 
+  it.each([['castle', arena], ['mews', mews]] as const)('leaves out no shadow of an ornament that has light on it (%s)', (_, room) => {
+    const sight = new Sight(room, LIGHT), shades = room.solids.filter((s) => s.style !== 'floor'), { max } = room.solids[0]!;
+    let seed = 5, dark = 0, bright = 0;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let n = 0; n < 1500; n++) {
+      const size = new THREE.Vector3(random(), random(), random()).multiplyScalar(0.8);
+      const min = new THREE.Vector3((random() * 2 - 1) * (max.x - 1), random() * 9, (random() * 2 - 1) * (max.z - 1));
+      if (sight.reaches(new THREE.Box3(min, min.clone().add(size)))) bright++;
+      else {
+        dark++;
+        for (let i = 0; i < 20; i++) {
+          const p = new THREE.Vector3(random(), random(), random()).multiply(size).add(min);
+          expect(firstSolidHit(p, p.clone().addScaledVector(LIGHT, 80), shades, 'steps')).not.toBeNull();
+        }
+      }
+    }
+    expect(dark).toBeGreaterThan(100);
+    expect(bright).toBeGreaterThan(100);
+  });
+
   it.each([['castle', arena], ['mews', mews]] as const)('leaves out no shadow of anyone who has light on them (%s)', (_, room) => {
     const sight = new Sight(room, LIGHT), shades = room.solids.filter((s) => s.style !== 'floor');
     let seed = 1, dark = 0, bright = 0;
