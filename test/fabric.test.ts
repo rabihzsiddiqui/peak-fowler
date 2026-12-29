@@ -111,6 +111,23 @@ describe('cloth', () => {
     expect(longest(giving)).toBeLessThan(1.15);
   });
 
+  it('can give way over a few frames, where something comes up under it at once', () => {
+    const arm: Rod = { from: new THREE.Vector3(-0.3, 0.8, 0.3), to: new THREE.Vector3(0.3, 0.8, 0.3), radius: [0.1, 0.1] };
+    const steps = (sheet: Sheet) => {
+      run(sheet, 60, STILL);
+      return Array.from({ length: 12 }, () => {
+        const before = points(sheet);
+        run(sheet, 1, STILL, () => [arm]);
+        return furthest(before, points(sheet));
+      });
+    };
+    const stiff = new Sheet(BACK), soft = new Sheet({ ...BACK, yields: 0.05 });
+    expect(Math.max(...steps(stiff))).toBeGreaterThan(0.12);
+    expect(Math.max(...steps(soft))).toBeLessThan(0.08);
+    // In the end it lies just as clear of it.
+    for (const point of points(soft)) expect(Math.hypot(point.y - 0.8, point.z - 0.3)).toBeGreaterThan(0.095);
+  });
+
   it('billows in a long fall without turning over', () => {
     const sheet = new Sheet(RING), fall = new THREE.Vector3(0, -6, -8.5);
     run(sheet, 60, STILL);

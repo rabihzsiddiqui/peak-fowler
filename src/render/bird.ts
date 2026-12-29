@@ -6,7 +6,7 @@ import { animalGone, carryAnimal, ease, pathOf, Shine } from './change';
 import { birdEyeLook } from './face';
 import type { Figure, Motion } from './figure';
 import { type Anatomy, blendOf, Morph, type PartName } from './morph';
-import { inlaid, worn } from './outfit';
+import { inlaid, worn } from './gem';
 import { BIRD_FEATHER } from './plumage';
 import { painted, recoloured, rehue, shaded, surface } from './palette';
 

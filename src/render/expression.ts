@@ -23,8 +23,8 @@ const AT = new THREE.Vector3(), HERE = new THREE.Vector3(), BESIDE = new THREE.V
 const STRETCH = new THREE.Matrix3();
 const STEP = 0.5;
 
-/** Gives a part of a face its looks. `unit` is what they are measured in, and `middle` is the height that they are measured from. */
-export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle }: Scale, move: Bend): void {
+/** Gives a part of a face its looks. `unit` is what they are measured in, and `middle` and `behind` are the place that they are measured from. */
+export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle, behind }: Scale, move: Bend): void {
   const { geometry } = part;
   // Every hunter of a kind shares the result.
   if (!geometry.morphAttributes.position) {
@@ -33,7 +33,7 @@ export function bend(part: THREE.Mesh, looks: LookId[], { unit, middle }: Scale,
     for (const id of looks) {
       const by = new Float32Array(position.count * 3), tilt = new Float32Array(position.count * 3);
       for (let i = 0; i < position.count; i++) {
-        const x = position.getX(i) / unit, y = (position.getY(i) - middle) / unit, z = -position.getZ(i) / unit;
+        const x = position.getX(i) / unit, y = (position.getY(i) - middle) / unit, z = (behind - position.getZ(i)) / unit;
         if (move(id, x, y, z, HERE, i).lengthSq() < 1e-4) continue;
         by.set([HERE.x * unit, HERE.y * unit, -HERE.z * unit], i * 3);
         // How the light falls on the skin once it has been stretched like that.

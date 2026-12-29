@@ -2,31 +2,31 @@ import * as THREE from 'three';
 import { DIGITS, type Hand } from './hand';
 import { HERO, shaded, surface } from './palette';
 import { grid } from './shape';
-import { surfaceRay } from './surfaceRay';
+import type { Sleeve } from './sleeve';
+import type { Ray } from './surfaceRay';
 
 // The gold hand chain: a bangle at the wrist, chains wrapping to a gem on the back of the hand,
 // and more chains from the gem down to a ring. Lengths are in metres, in the hand's own space.
 
 const BANGLE = 0.03;
-const GEM = new THREE.Vector2(0.001, -0.044);
+const GEM = new THREE.Vector2(0.001, -0.046);
 const LINK = 0.0021;
 
-/** A place on the skin that moves with it. */
+/** A place on the skin that moves with it. `worn` is how much of it goes with the sleeve that it lies on. */
 interface Spot {
   rest: THREE.Vector3;
   vertex: number;
   normal: THREE.Vector3;
+  worn?: number;
 }
 
 export class HandChain {
   private chains: { spots: Spot[]; links: THREE.InstancedMesh }[] = [];
-  private ray: ReturnType<typeof surfaceRay>;
   private gold = surface(HERO.gold, { metalness: 0.9, roughness: 0.28 });
 
-  constructor(private hand: Hand) {
-    // Everything is fitted to the hand at rest.
-    this.ray = surfaceRay(hand.skin.geometry);
-    this.addBangle();
+  /** Everything is fitted to the hand at rest, over the sleeve if there is one. */
+  constructor(private hand: Hand, private ray: Ray, private sleeve?: Sleeve) {
+    const bangle = this.addBangle();
     this.addGem();
     const ring = this.addRing();
 
@@ -36,8 +36,10 @@ export class HandChain {
         this.addChain(34, (t) => {
           const angle = Math.PI / 2 - side * (0.2 + 1.95 * t);
           const z = GEM.y + start + 0.002 + (BANGLE - 0.004 - GEM.y - start) * t ** 0.8 - dip * Math.sin(t * Math.PI);
-          // High enough to ride over the fold of the bent wrist.
-          return this.around(new THREE.Vector3(0, -0.002, z), angle, 0.0006 + 0.0012 * Math.sin(t * Math.PI));
+          // High enough to ride over the fold of the bent wrist. At the end it comes off her arm, up to the bangle.
+          const spot = this.around(new THREE.Vector3(0, -0.002, z), angle, 0.0006 + 0.0012 * Math.sin(t * Math.PI));
+          spot.rest.lerp(bangle(angle), THREE.MathUtils.smoothstep(t, 0.7, 1));
+          return spot;
         });
       }
     }
@@ -51,13 +53,16 @@ export class HandChain {
     this.update();
   }
 
-  /** Lays the chains over the skin as it is now. */
+  /** Lays the chains over the skin and the sleeve as they are now. */
   update(): void {
     const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion();
     const along = new THREE.Vector3(), up = new THREE.Vector3(), out = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     const from = new THREE.Vector3(), to = new THREE.Vector3(), middle = new THREE.Vector3();
     for (const { spots, links } of this.chains) {
-      const points = spots.map(({ rest, vertex }) => this.hand.skin.applyBoneTransform(vertex, rest.clone()));
+      const points = spots.map(({ rest, vertex, worn = 0 }) => {
+        const at = this.hand.skin.applyBoneTransform(vertex, rest.clone());
+        return worn ? at.lerp(this.sleeve!.carry(middle.copy(rest)), worn) : at;
+      });
       const lengths = [0];
       for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1]! + points[i]!.distanceTo(points[i - 1]!));
       const total = lengths.at(-1)!;
@@ -92,9 +97,13 @@ export class HandChain {
     return { rest: point.addScaledVector(normal, lift), vertex, normal };
   }
 
-  /** The skin around the hand's long axis. A quarter turn is the back of the hand. */
-  private around(middle: THREE.Vector3, angle: number, lift?: number): Spot {
-    return this.hit(middle, new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0), lift);
+  /** The skin, or the cloth on it, around the hand's long axis. A quarter turn is the back of the hand. */
+  private around(middle: THREE.Vector3, angle: number, lift = 0.0006): Spot {
+    const way = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0), cloth = this.sleeve?.under(angle - Math.PI / 2, middle.z), worn = cloth?.share ?? 0;
+    // Cloth has no creases to clear, so a chain lies close to it.
+    const spot = this.hit(middle, way, THREE.MathUtils.lerp(lift, Math.min(lift, 0.001), worn));
+    if (cloth) spot.rest.addScaledVector(way, cloth.lift);
+    return { ...spot, worn };
   }
 
   /** The back of the hand, seen from straight above. */
@@ -128,7 +137,8 @@ export class HandChain {
     return shaded(new THREE.Mesh(shape, this.gold));
   }
 
-  private addBangle(): void {
+  /** Returns where the middle of the band is, by the way round. */
+  private addBangle(): (angle: number) => THREE.Vector3 {
     const middle = new THREE.Vector3(0, -0.002, BANGLE);
     // An even oval that clears the wrist all the way round.
     let wide = 0, high = 0;
@@ -140,10 +150,12 @@ export class HandChain {
     }
     wide += 0.0034;
     high += 0.0036;
-    const bangle = this.band((a) => (wide * high) / Math.hypot(high * Math.cos(a), wide * Math.sin(a)), 0.0056, 0.0018);
+    const thick = 0.0018, inside = (a: number) => (wide * high) / Math.hypot(high * Math.cos(a), wide * Math.sin(a));
+    const bangle = this.band(inside, 0.0056, thick);
     bangle.position.copy(middle);
     bangle.rotation.set(0.1, 0.09, 0);
     this.hand.root.add(bangle);
+    return (a) => new THREE.Vector3(Math.cos(a), Math.sin(a), 0).multiplyScalar(inside(a) + thick / 2).applyEuler(bangle.rotation).add(middle);
   }
 
   private addGem(): void {

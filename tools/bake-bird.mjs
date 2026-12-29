@@ -8,10 +8,11 @@ import { ball, bar, blend, gradient, mesh as clay, pair, path } from './clay.mjs
 import { birdEyes } from './bird-eyes.mjs';
 import { gild } from './gilding.mjs';
 import { join, normals, writeModel } from './mesh.mjs';
+import { simplify } from './simplify.mjs';
 import { cone, hex, mix, noise, paint, random, scatter, V } from './tusk-parts.mjs';
 
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
-const HAIR = hex(0x2c5fd6), LIGHT = hex(0x6fa4fb), BLUE = hex(0x2032b4), NAVY = hex(0x10174f), WHITE = hex(0xe9e7f2), SILVER = hex(0x9fabd8);
+const HAIR = hex(0x2c5fd6), LIGHT = hex(0x6fa4fb), ENDS = hex(0x3fb2ee), BLUE = hex(0x2032b4), NAVY = hex(0x10174f), WHITE = hex(0xe9e7f2), SILVER = hex(0x9fabd8);
 const BEAK = hex(0xd2a765), DARK = hex(0x3b2c2a);
 const radians = (degrees) => (degrees * Math.PI) / 180;
 
@@ -60,7 +61,7 @@ const skull = blend(0.03,
   pair(path([[0.03, 0.093, -0.398, 0.006], [0.054, 0.108, -0.372, 0.0105], [0.066, 0.1, -0.33, 0.009]])));
 const shape = blend(0.03, torso, thighs, skull);
 const skin = clay(shape, [-0.16, -0.17, -0.45], [0.16, 0.17, 0.35], 0.0105);
-const EYE = V(0.0605, 0.083, -0.373);
+const EYE = V(0.0605, 0.083, -0.373), BILL = V(0, 0.06, -0.42);
 const toEye = (p) => Math.hypot(Math.abs(p.x) - EYE.x, p.y - EYE.y, p.z - EYE.z);
 const follow = (p) => {
   const head = 1 - smoothstep(p.z, -0.285, -0.2), tail = smoothstep(p.z, 0.19, 0.27);
@@ -73,6 +74,19 @@ function settle(surface, at) {
   const p = at.clone(), n = V(), e = 0.0008;
   for (let i = 0; i < 12; i++) p.addScaledVector(gradient(surface, p, n, e), (-surface(p.x, p.y, p.z) * 2 * e) / n.lengthSq());
   return { p, n: gradient(surface, p, n, e).clone().normalize() };
+}
+/** Lifts what would sink into a surface that curves up under a feather, as at the back of the neck, until it lies on it. */
+function lay(m, surface, rise) {
+  const n = V();
+  let moved = false;
+  for (const v of m.verts) for (let i = 0; i < 6; i++) {
+    const slope = gradient(surface, v.p, n, 0.0008).length() / 0.0016, short = rise * v.uv[1] + 0.0004 - surface(v.p.x, v.p.y, v.p.z) / slope;
+    if (short < 0.0001) break;
+    v.p.addScaledVector(n.normalize(), short);
+    moved = true;
+  }
+  if (moved) normals(m);
+  return m;
 }
 /** A smooth line over a surface through places near it, `lift` above it. */
 const over = (surface, places, lift, weights, count) => new THREE.CatmullRomCurve3(places, false, 'centripetal').getSpacedPoints(count).map((at) => {
@@ -123,7 +137,7 @@ const { from: fromEye, around: byLids, ...sight } = birdEyes(shape, EYE, V(0.86,
 paint(skin, under);
 for (const v of skin.verts) v.uv = [0.3, 0.5];
 
-const plumes = [skin], dyed = [], gold = [];
+const plumes = [], dyed = [], gold = [];
 /** Trims a feather's edge from this row out to its tip. */
 const gilded = (m, columns, from, look) => {
   const row = columns + 1, rows = m.verts.length / row - 1, lines = [0, columns].map((c) => Array.from({ length: rows - from }, (_, i) => m.verts[(from + i) * row + c]));
@@ -137,27 +151,33 @@ const places = scatter(skin, 1750, (p) => {
 for (const { p, n } of places) {
   const head = 1 - smoothstep(p.z, -0.3, -0.16);
   const flow = V(p.x * 0.8 * head, (p.y - 0.06) * 0.8 * head, lerp(1, 0.35, head * smoothstep(-n.z, 0.3, 0.9)));
-  const along = flow.addScaledVector(n, -flow.dot(n)).normalize().addScaledVector(n, 0.13);
+  // Those at its rump point back over the tail.
+  const along = flow.addScaledVector(n, -flow.dot(n) * (1 - smoothstep(n.z, 0.4, 0.8))).normalize().addScaledVector(n, 0.13 * (1 - smoothstep(n.z, 0.4, 0.8)));
   const size = lerp(1, 0.4, head) * lerp(0.72, 1, smoothstep(p.z, -0.42, -0.36)), base = coat(p);
   const white = base[0] > 0.6;
-  const one = feather({
+  const one = lay(feather({
     at: p.clone().addScaledVector(n, 0.0005), along, up: n, length: 0.062 * size * (0.85 + random() * 0.3), width: 0.0185 * size, w: follow(p), point: 2.2, droop: 0.06, rows: 3,
     color: (t, s) => {
       const tip = smoothstep(t, 0.55, 0.95);
       const c = mix(mix(base, NAVY, 0.45 * (1 - smoothstep(t, 0, 0.6))), white ? SILVER : LIGHT, (white ? 0.55 : 0.32) * tip);
       return white && head < 0.5 && p.y < -0.02 ? mix(c, HAIR, 0.7 * smoothstep(t, 0.72, 0.9) * (1 - smoothstep(t, 0.95, 1)) * (Math.abs(s) < 0.9 ? 1 : 0.4)) : c;
     },
-  });
+  }), shape, 0.004 * size);
   // None lies over its eyes and lids, over the gem, or across the edge of the panel.
   const inside = Math.abs(p.x) < panel(p.z);
   if (one.verts.every((v) => fromEye(v.p) > 5 && !underJewel(v.p) && (p.y > 0 || Math.abs(Math.abs(v.p.x) - panel(v.p.z)) < 0.003 || Math.abs(v.p.x) < panel(v.p.z) === inside))) plumes.push(one);
 }
 
-// The V of her fringe lies over its brow, and her swept spikes make the crest.
+// Feathers cover the skin, so it can be plain, and a little deeper. Only around the eyes, the beak and the panel does it show.
+const beneath = simplify(skin, 0.0007, (p) => (toEye(p) < 0.03 ? 8 : 1));
+for (const v of beneath.verts) v.p.addScaledVector(v.n, -0.0022 * smoothstep(Math.min(toEye(v.p), v.p.distanceTo(BILL), v.p.y > -0.03 ? 1 : v.p.distanceTo(jewel.p) - 0.04), 0.03, 0.045));
+plumes.push(beneath);
+
+// The V of her fringe lies over its brow, and her swept spikes make the crest, lighter towards the ends like her hair.
 const headOnly = only('head');
 const lock = (at, along, up, length, width, bend, from, to, extra = {}) => plumes.push(feather({
   at, along, up, length, width, w: headOnly, point: 1.15, droop: bend, camber: 0.55, rows: 9, columns: 4, full: 0.32,
-  color: (t, s) => mix(mix(from, to, t), s > 0 ? LIGHT : BLUE, 0.22 + 0.15 * Math.abs(s)), ...extra,
+  color: (t, s) => mix(mix(mix(from, to, t), s > 0 ? LIGHT : BLUE, 0.22 + 0.15 * Math.abs(s)), ENDS, 0.6 * smoothstep(t, 0.55, 1)), ...extra,
 }));
 lock(V(0, 0.154, -0.315), V(0, -0.12, -1), V(0, 1, -0.2), 0.105, 0.0175, 0.3, HAIR, LIGHT);
 for (const s of [-1, 1]) lock(V(s * 0.016, 0.152, -0.32), V(s * 0.3, -0.16, -1), V(s * 0.4, 1, -0.2), 0.086, 0.015, 0.3, HAIR, LIGHT);
@@ -190,11 +210,14 @@ for (const side of [1, -1]) {
   };
   for (const v of arm.verts) { v.w = bend(v.p); v.uv = [0.3, 0.5]; }
   paint(arm, (p) => mix(p.y > 0.05 ? BLUE : SILVER, NAVY, 0.3));
-  plumes.push(arm);
+  plumes.push(simplify(arm, 0.0006));
   for (const { p, n } of scatter(arm, 460, () => 1, 0.0056)) {
-    const top = n.y > -0.25;
+    // They grow backwards, and at the front of the wing over or under it.
+    const top = n.y > -0.25, front = smoothstep(-n.z, 0.35, 0.9), along = V(side * 0.35, 0, 1).addScaledVector(V(side * 0.3, top ? 1 : -1, 0), front);
+    // Those at the back of its underside would grow up through the wing.
+    if (!top && n.z > 0.2) continue;
     plumes.push(feather({
-      at: p, along: V(side * 0.35, 0, 1).addScaledVector(n, 0.05 - V(side * 0.35, 0, 1).dot(n)), up: n, length: 0.03 * (0.85 + random() * 0.3), width: 0.0115, w: bend(p), point: 2.4, rows: 3,
+      at: p, along: along.addScaledVector(n, 0.05 - along.dot(n)), up: n, length: lerp(0.03, 0.012, front) * (0.85 + random() * 0.3), width: lerp(0.0115, 0.009, front), w: bend(p), point: 2.4, rows: 3,
       color: (t) => mix(mix(top ? HAIR : WHITE, NAVY, 0.4 * (1 - t)), top ? LIGHT : SILVER, 0.55 * smoothstep(t, 0.5, 1)),
     }));
   }
@@ -241,6 +264,11 @@ for (const side of [1, -1]) {
         color: (u) => mix(mix(from, BLUE, 0.6 * (1 - u)), to, 0.75 * smoothstep(u, 0.55, 1)),
       });
     }
+    // Blue on the back of the pale ones, for where they show between the others from above.
+    add(plumes, {
+      at: root.clone().add(V(0, -0.0045, -0.004)), up: V(0, -1, 0), length: length * 0.48, width: width * 1.2, point: 2.3, droop: -0.02, rows: 4, full: 0.2,
+      color: (u) => mix(BLUE, NAVY, 0.55 * (1 - u)),
+    });
     add(plumes, {
       at: root.clone().add(V(0, -0.0065, 0)), up: V(0, -1, 0), length: length * 0.46, width: width * 1.1, point: 2.4, droop: -0.02, rows: 5,
       color: (u) => mix(mix(WHITE, SILVER, 0.7 * (1 - u)), HAIR, 0.55 * smoothstep(u, 0.8, 0.95)),
@@ -311,7 +339,7 @@ for (const s of [1, -1]) {
   const thigh = clay(limb, [hip.x - 0.05, heel.y - 0.01, hip.z - 0.05], [hip.x + 0.05, hip.y + 0.045, hip.z + 0.05], 0.0085);
   for (const v of thigh.verts) { v.w = only(`drum_${N}`); v.uv = [0.3, 0.5]; }
   paint(thigh, () => mix(SILVER, NAVY, 0.25));
-  plumes.push(thigh);
+  plumes.push(simplify(thigh, 0.0006));
   for (const { p, n } of scatter(thigh, 130, (q) => (q.y < hip.y ? 1 : 0), 0.0085)) {
     plumes.push(feather({
       at: p, along: V(0, -1, 0.25).addScaledVector(n, 0.12), up: n, length: 0.032 * (0.85 + random() * 0.3), width: 0.011, w: only(`drum_${N}`), point: 2.2, rows: 3,

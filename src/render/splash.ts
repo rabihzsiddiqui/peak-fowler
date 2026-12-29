@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 import { light, OPEN } from './bloom';
+import { drape } from './drape';
 import { AWAY, faceNear, NOISE, roomOn, scattered } from './eruption';
 
 /*
@@ -179,9 +180,8 @@ export class Splashes {
     if (near) {
       TURN.setFromUnitVectors(AHEAD, near.normal);
       room = roomOn(near, TURN, size * 1.15, this.solids);
-      threads.quaternion.copy(TURN);
-      threads.position.copy(near.at).addScaledVector(near.normal, 0.03).sub(group.position);
-      threads.scale.setScalar(Math.max(0.01, room));
+      drape(threads, near, Math.max(0.01, room), 0.03, this.solids);
+      threads.position.sub(group.position);
     }
     threads.visible = room > 0;
     ringed!.value = room > 0 ? 0 : 1;

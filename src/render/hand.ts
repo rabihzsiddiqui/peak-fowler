@@ -75,6 +75,8 @@ export async function loadHand(): Promise<void> {
   });
   const [color, relief] = await Promise.all([picture(skinPicture), picture(reliefPicture)]);
   color.colorSpace = THREE.SRGBColorSpace;
+  // Heights need only one channel, which takes a quarter of the memory.
+  relief.format = THREE.RedFormat;
   model = { bones: header.bones, skin, nails, color, relief };
 }
 
@@ -145,27 +147,39 @@ export class Hand {
     this.bones[6]!.add(this.tip);
   }
 
-  /** The rest of the arm, carrying on from where the detailed skin ends. */
-  forearm(): THREE.BufferGeometry {
+  /** The height of the middle of the forearm. */
+  readonly middle = -0.002;
+
+  /** Where the detailed skin ends, and how thick the arm behind it is by the way round and along it. `ray` finds places on the skin. */
+  behind(ray = surfaceRay(this.skin.geometry)): { edge: number; radius(angle: number, z: number): number } {
     const position = this.skin.geometry.getAttribute('position');
     let end = 0;
     for (let i = 0; i < position.count; i++) end = Math.max(end, position.getZ(i));
-    const edge = end - 0.003;
+    const edge = end - 0.003, sides = 48;
     // The outline of the skin near its end, as a distance for each direction.
-    const middle = new THREE.Vector3(0, -0.002, edge);
-    const ray = surfaceRay(this.skin.geometry);
-    const outline = Array.from({ length: 48 }, (_, i) => {
-      const angle = (i / 48) * Math.PI * 2;
+    const middle = new THREE.Vector3(0, this.middle, edge);
+    const outline = Array.from({ length: sides }, (_, i) => {
+      const angle = (i / sides) * Math.PI * 2;
       return ray(middle, new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0))?.distance ?? 0.026;
     });
+    return {
+      edge,
+      radius: (angle, z) => {
+        const at = THREE.MathUtils.euclideanModulo((angle / (Math.PI * 2)) * sides, sides), i = Math.floor(at);
+        // Slim at the wrist, fullest below the elbow.
+        const round = THREE.MathUtils.smoothstep((Math.max(0, z - edge) / 0.4) ** (2 / 3), 0, 0.6);
+        const grow = 1 + 0.62 * THREE.MathUtils.smoothstep(z, edge - 0.02, 0.26);
+        return THREE.MathUtils.lerp(THREE.MathUtils.lerp(outline[i % sides]!, outline[(i + 1) % sides]!, at - i), 0.0265, round) * grow;
+      },
+    };
+  }
+
+  /** The rest of a bare arm, carrying on from where the detailed skin ends. */
+  forearm(): THREE.BufferGeometry {
+    const { edge, radius } = this.behind();
     return grid(48, 24, (u, v, out) => {
-      const angle = -u * Math.PI * 2;
-      const z = edge + v ** 1.5 * 0.4;
-      // Slim at the wrist, fullest below the elbow.
-      const round = THREE.MathUtils.smoothstep(v, 0, 0.6);
-      const grow = 1 + 0.62 * THREE.MathUtils.smoothstep(z, edge - 0.02, 0.26);
-      const radius = THREE.MathUtils.lerp(outline[(48 - Math.round(u * 48)) % 48]!, 0.0265, round) * grow - 0.0002;
-      out.set(Math.cos(angle) * radius, middle.y + Math.sin(angle) * radius, z);
+      const angle = -u * Math.PI * 2, z = edge + v ** 1.5 * 0.4, reach = radius(angle, z) - 0.0002;
+      out.set(Math.cos(angle) * reach, this.middle + Math.sin(angle) * reach, z);
     });
   }
 

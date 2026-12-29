@@ -25,7 +25,7 @@ describe('the shockwave', () => {
     expect(facing(at(5, 0.55, 0), at(-1, 0, 0), 3.4, [floor, wall, box(-20, 0, 2, 20, 6, 3)]).sort()).toEqual(['-1,0,0', '0,0,-1', '0,1,0']);
   });
 
-  it('does not take a ramp for a wall', () => {
+  it('does not take a flight of stairs for a wall', () => {
     expect(facing(at(0, 0, 0), at(0, 1, 0), 4, [floor, box(1, 0, -3, 8, 3, 3, '+x')])).not.toContain('-1,0,0');
   });
 

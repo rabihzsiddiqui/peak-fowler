@@ -25,6 +25,8 @@ export interface Cut {
   rows: number;
   /** Whether it goes all the way round, with the last column beside the first. */
   closed: boolean;
+  /** For a sheet cut in two: the last column of the first half. The halves swing on their own. */
+  split?: number;
   /** Where the sheet lies at rest. Rows below zero carry on above the edge it hangs from. */
   surface(column: number, row: number, out: THREE.Vector3): void;
   /** The way out of the body at a column, level with the ground. */
@@ -35,6 +37,8 @@ export interface Cut {
   sewn?(column: number): Hold[];
   /** How much the threads of the first rows can give where a limb pushes them out, as a multiple of their length. The rest hardly do. */
   gives?: readonly number[];
+  /** How far what is under it can push it in a sixtieth of a second, in metres. Without this, all the way at once. */
+  yields?: number;
   /** How much the air moves it. */
   air: number;
   /** The most of its weight that a fall can take off it. */
@@ -119,6 +123,8 @@ export class Sheet {
   private was: Float32Array;
   /** The same points laid over the body and its limbs, which is what is drawn. */
   private lain: Float32Array;
+  /** How far that has moved them. */
+  private moved: Float32Array;
   /** The same points in the space it is drawn in. */
   private seen: Float32Array;
   /** At each point at rest: the way across to the next column, the way down and the way out, and its width. */
@@ -131,16 +137,18 @@ export class Sheet {
   private out: Float32Array;
   private floor: Float32Array;
   private sewn: Hold[][] | undefined;
+  /** The columns on either side of each one, or the column itself where the cloth ends. */
+  private before: Int32Array;
+  private after: Int32Array;
   private flutter = 0;
-  private before?: { step: number; x: number; y: number; z: number };
+  private last?: { step: number; x: number; y: number; z: number };
 
-  /**
-   * `firm` rows at the top are there a second time, for what stays in place when the sheet is drawn up. `spare` leaves
-   * room for other bones after those, for meshes that hang partly from something else.
-   */
-  constructor(readonly cut: Cut, private firm = 0, spare = 0) {
-    const { columns, rows, closed } = cut, count = columns * rows;
-    this.threads = new Threads(count + firm * columns + spare);
+  /** `spare` leaves room for other bones after its own, for meshes that hang partly from something else. */
+  constructor(readonly cut: Cut, spare = 0) {
+    const { columns, rows, closed, split } = cut, count = columns * rows;
+    this.threads = new Threads(count + spare);
+    this.after = Int32Array.from({ length: columns }, (_, c) => (c === split ? c : c < columns - 1 ? c + 1 : closed ? 0 : c));
+    this.before = Int32Array.from({ length: columns }, (_, c) => (c - 1 === split ? c : c > 0 ? c - 1 : closed ? columns - 1 : c));
     this.rest = new Float32Array(count * 3);
     this.seen = new Float32Array(count * 3);
     this.frames = new Float32Array(count * 9);
@@ -163,19 +171,20 @@ export class Sheet {
     this.at = this.rest.slice();
     this.was = this.rest.slice();
     this.lain = this.rest.slice();
+    this.moved = new Float32Array(count * 3);
     const apart = (i: number, j: number) => Math.hypot(...[0, 1, 2].map((k) => this.rest[i * 3 + k]! - this.rest[j * 3 + k]!));
     for (let i = 0; i < count; i++) {
       const c = i % columns;
       if (i >= columns) this.long[i] = apart(i, i - columns);
-      this.wide[i] = c < columns - 1 ? apart(i, i + 1) : closed ? apart(i, i + 1 - columns) : 0;
+      this.wide[i] = apart(i, i - c + this.after[c]!);
     }
     for (let i = 0; i < count; i++) this.widths[i] = this.frame(this.rest, i, this.frames, i * 9);
   }
 
   /** Works out the ways across, down and out at a point, and returns how far apart the columns beside it are. */
   private frame(points: Float32Array, i: number, to: Float32Array, k: number): number {
-    const { columns, rows, closed } = this.cut, c = i % columns, r = (i - c) / columns;
-    const left = (c > 0 ? i - 1 : closed ? i + columns - 1 : i) * 3, right = (c < columns - 1 ? i + 1 : closed ? i + 1 - columns : i) * 3;
+    const { columns, rows } = this.cut, c = i % columns, r = (i - c) / columns;
+    const left = (i - c + this.before[c]!) * 3, right = (i - c + this.after[c]!) * 3;
     const up = (r > 0 ? i - columns : i) * 3, below = (r < rows - 1 ? i + columns : i) * 3;
     let dx = points[below]! - points[up]!, dy = points[below + 1]! - points[up + 1]!, dz = points[below + 2]! - points[up + 2]!;
     const down = 1 / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1);
@@ -193,7 +202,7 @@ export class Sheet {
 
   /** The first of the spare bones. */
   get spare(): number {
-    return (this.cut.rows + this.firm) * this.cut.columns;
+    return this.cut.rows * this.cut.columns;
   }
 
   /** The points that hold a place on the sheet, and how much of it each holds. */
@@ -204,11 +213,6 @@ export class Sheet {
     // Shares that ease in and out keep the cloth smooth from one point to the next.
     const x = smoothstep(c - left, 0, 1), y = smoothstep(r - up, 0, 1);
     return [[up * columns + left, (1 - x) * (1 - y)], [up * columns + right, x * (1 - y)], [(up + 1) * columns + left, (1 - x) * y], [(up + 1) * columns + right, x * y]];
-  }
-
-  /** The same for a place near the top, which stays when the sheet is drawn up. */
-  holdFirmly(column: number, row: number): Hold[] {
-    return this.hold(column, Math.min(row, this.firm - 1)).map(([bone, share]) => [bone + this.widths.length, share]);
   }
 
   /** A place on the sheet at rest, moved so far out from it. */
@@ -245,7 +249,7 @@ export class Sheet {
     // Hanging parts turn with the wearer but stay upright.
     const flat = 1 / (Math.hypot(a[8]!, a[10]!) || 1), cos = a[10]! * flat, sin = a[8]! * flat;
 
-    const last = this.before ?? { step: h, x: drift.x, y: drift.y, z: drift.z };
+    const last = this.last ?? { step: h, x: drift.x, y: drift.y, z: drift.z };
     // It is left behind a little when they set off, and carries on when they stop.
     const lagX = (drift.x - last.x) * 0.25 * last.step, lagY = (drift.y - last.y) * 0.1 * last.step, lagZ = (drift.z - last.z) * 0.25 * last.step;
     if (lagX || lagY || lagZ) for (let i = columns * 3; i < was.length; i += 3) was[i]! += lagX, was[i + 1]! += lagY, was[i + 2]! += lagZ;
@@ -329,7 +333,7 @@ export class Sheet {
       }
       ran = h;
     }
-    this.before = { step: h, x: drift.x, y: drift.y, z: drift.z };
+    this.last = { step: h, x: drift.x, y: drift.y, z: drift.z };
     this.drape(time, a, rods, under);
     this.weave(anchor);
   }
@@ -339,8 +343,8 @@ export class Sheet {
    * a quick leg can't shake it up, and whatever is laid over a limb falls from there once the limb has gone.
    */
   private drape(dt: number, a: number[], rods: number, under?: Sheet): void {
-    const { columns, rows, closed, gives } = this.cut, { at, was, lain, long, wide, floor } = this;
-    const outX = OUT.x, outY = OUT.y, outZ = OUT.z, across = closed ? columns : columns - 1;
+    const { columns, rows, gives, yields } = this.cut, { at, was, lain, moved, long, wide, floor, before, after } = this;
+    const outX = OUT.x, outY = OUT.y, outZ = OUT.z;
     const offered = under ? under.offer() : 0;
     lain.set(at.subarray(0, columns * 3));
     for (let r = 1; r < rows; r++) {
@@ -357,8 +361,9 @@ export class Sheet {
       }
       for (let pass = 0; pass < 2; pass++) {
         // Threads keep their length, and columns side by side don't come far apart.
-        for (let k = 0, end = across * 3; k < end; k++) {
-          const c = k % across, n = (row + c) * 3, m = (row + ((c + 1) % columns)) * 3, like = wide[row + c]!;
+        for (let k = 0, end = columns * 3; k < end; k++) {
+          const c = k % columns, n = (row + c) * 3, m = (row + after[c]!) * 3, like = wide[row + c]!;
+          if (n === m) continue;
           const dx = lain[m]! - lain[n]!, dy = lain[m + 1]! - lain[n + 1]!, dz = lain[m + 2]! - lain[n + 2]!, now = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
           const goal = now > like * WIDEST ? like * WIDEST : now < like * NARROWEST ? like * NARROWEST : now, half = ((now - goal) / now) * 0.5;
           lain[n]! += dx * half, lain[n + 1]! += dy * half, lain[n + 2]! += dz * half;
@@ -418,10 +423,10 @@ export class Sheet {
         }
         // Where one column is pushed out, those beside it are drawn along, like a tent over a pole.
         for (let c = 0; c < columns; c++) {
-          const n = (row + c) * 3, k = c * 3, before = (c ? c - 1 : closed ? columns - 1 : c) * 3, after = (c < columns - 1 ? c + 1 : closed ? 0 : c) * 3;
+          const n = (row + c) * 3, k = c * 3, left = before[c]! * 3, right = after[c]! * 3;
           let x = PUSH[k]!, y = PUSH[k + 1]!, z = PUSH[k + 2]!;
           if (!pass) {
-            const tx = (PUSH[before]! + PUSH[after]!) * TENT, ty = (PUSH[before + 1]! + PUSH[after + 1]!) * TENT, tz = (PUSH[before + 2]! + PUSH[after + 2]!) * TENT;
+            const tx = (PUSH[left]! + PUSH[right]!) * TENT, ty = (PUSH[left + 1]! + PUSH[right + 1]!) * TENT, tz = (PUSH[left + 2]! + PUSH[right + 2]!) * TENT;
             const drawn = Math.sqrt(tx * tx + ty * ty + tz * tz), more = drawn - Math.sqrt(x * x + y * y + z * z);
             if (more > 0) x += (tx / drawn) * more, y += (ty / drawn) * more, z += (tz / drawn) * more;
           }
@@ -432,10 +437,18 @@ export class Sheet {
         }
       }
     }
+    if (yields) {
+      const most = yields * dt * 60;
+      for (let n = columns * 3; n < at.length; n += 3) {
+        const x = lain[n]! - at[n]! - moved[n]!, y = lain[n + 1]! - at[n + 1]! - moved[n + 1]!, z = lain[n + 2]! - at[n + 2]! - moved[n + 2]!, far = Math.sqrt(x * x + y * y + z * z), left = far > most ? most / far - 1 : 0;
+        lain[n]! += x * left, lain[n + 1]! += y * left, lain[n + 2]! += z * left;
+      }
+    }
     // What swings is drawn along after it, without gaining speed.
     const k = 1 - (1 - CARRIED) ** (dt * 60);
     for (let n = columns * 3; n < at.length; n++) {
-      const by = (lain[n]! - at[n]!) * k;
+      const push = lain[n]! - at[n]!, by = push * k;
+      moved[n] = push - by;
       at[n]! += by, was[n]! += by;
     }
   }
@@ -462,7 +475,7 @@ export class Sheet {
       seen[n + 1] = b[1]! * x + b[5]! * y + b[9]! * z + b[13]!;
       seen[n + 2] = b[2]! * x + b[6]! * y + b[10]! * z + b[14]!;
     }
-    const left = 1 - gathered, N = NOW, firm = this.firm * columns, again = widths.length * 16;
+    const left = 1 - gathered, N = NOW;
     for (let i = 0; i < widths.length; i++) {
       const n = i * 3, f = i * 9, k = i * 16;
       let wide = 1;
@@ -474,7 +487,6 @@ export class Sheet {
       for (let e = 0; e < 3; e++) {
         const ax = N[e]! * wide, dx = N[3 + e]!, nx = N[6 + e]! * thick;
         const p = ax * frames[f]! + dx * frames[f + 3]! + nx * frames[f + 6]!, q = ax * frames[f + 1]! + dx * frames[f + 4]! + nx * frames[f + 7]!, s = ax * frames[f + 2]! + dx * frames[f + 5]! + nx * frames[f + 8]!;
-        if (i < firm) bones[again + k + e] = p, bones[again + k + 4 + e] = q, bones[again + k + 8 + e] = s, bones[again + k + 12 + e] = seen[n + e]! - p * x - q * y - s * z;
         bones[k + e] = p * left, bones[k + 4 + e] = q * left, bones[k + 8 + e] = s * left;
         bones[k + 12 + e] = (seen[n + e]! - p * x - q * y - s * z) * left + seen[top + e]! * gathered;
       }
@@ -498,6 +510,7 @@ export class Pattern {
   private index: number[] = [];
   private bones: number[] = [];
   private shares: number[] = [];
+  private layers: number[] = [];
 
   /** The front faces outwards when u runs left to right seen from outside. */
   grid(around: number, along: number, place: (u: number, v: number) => { point: THREE.Vector3; holds: Hold[]; at?: Point }): void {
@@ -513,10 +526,11 @@ export class Pattern {
     }
   }
 
-  /** Adds one point, and returns its number. */
-  add(point: THREE.Vector3, holds: Hold[], u: number, v: number): number {
+  /** Adds one point, and returns its number. `layer` is for cloth that lies over other cloth: outer layers have higher numbers. */
+  add(point: THREE.Vector3, holds: Hold[], u: number, v: number, layer = 0): number {
     this.positions.push(point.x, point.y, point.z);
     this.uvs.push(u, v);
+    this.layers.push(layer);
     // A point can hang from four bones at most.
     const most = holds.sort((a, b) => b[1] - a[1]).slice(0, 4), total = most.reduce((sum, [, share]) => sum + share, 0);
     for (let k = 0; k < 4; k++) this.bones.push(most[k]?.[0] ?? 0), this.shares.push((most[k]?.[1] ?? 0) / total);
@@ -538,6 +552,7 @@ export class Pattern {
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
     geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.bones, 4));
     geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.shares, 4));
+    if (this.layers.some(Boolean)) geometry.setAttribute('layer', new THREE.Float32BufferAttribute(this.layers, 1));
     geometry.setIndex(this.index);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();

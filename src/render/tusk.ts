@@ -10,19 +10,21 @@ import type { Flame } from './flame';
 import { Gathering } from './gathering';
 import { Held } from './held';
 import { openHand, type Figure, type Motion } from './figure';
+import { OwnView } from './ownView';
 import type { Force } from './flick';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
-import { atPeak, BRUTE, css, glowSprite, outward, painted, recoloured, shaded, type Skin, surface } from './palette';
+import { atPeak, BRUTE, glowSprite, keep, type Look, outward, painted, recoloured, shaded, type Skin, surface } from './palette';
 import { type Anatomy, hunterPart, Morph } from './morph';
-import { type Limb, Strip } from './shape';
 import { armOf, chestOf, handOf, headingOf, legOf, running } from './tuskChange';
+import { dyedLeather, goldwork, wrapwork } from './tuskGear';
 import { CARRY, HURL } from './tuskHurl';
 import { Lids, tuskLooks, tuskMouth } from './tuskLooks';
+import { StripSkirt, type Thigh } from './tuskSkirt';
 import { handAround, type Windup } from './windup';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'fist' | 'claw' | 'paw', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' | 'fist' | 'claw' | 'paw', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.7, wrist: 0.17, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
@@ -33,6 +35,8 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'fist' 
   low: { roll: -0.26, wrist: -0.35, thumb: 0.2, index: 0.5, middle: 0.56, ring: 0.62, pinky: 0.68, palm: 1 },
   // Running: palms to his sides, claws half closed.
   run: { roll: 0, wrist: 0, thumb: 0.45, index: 0.7, middle: 0.78, ring: 0.82, pinky: 0.86, palm: 1 },
+  // As he sees it himself when he looks down, hanging by his side with its back to the front.
+  hang: { roll: 1.15, wrist: 0.2, thumb: -0.05, index: 0.04, middle: 0.09, ring: 0.15, pinky: 0.22, palm: 1 },
   fist: { roll: 0.4, wrist: 0, thumb: 0.6, index: 1.15, middle: 1.2, ring: 1.2, pinky: 1.2, palm: 0.5 },
   // Torn open, with the claws spread.
   claw: { roll: 0.8, wrist: 0.55, thumb: -0.15, index: 0.3, middle: 0.26, ring: 0.3, pinky: 0.36, palm: 0.8 },
@@ -73,6 +77,7 @@ export const STYLE: Style = {
   run: { narrow: 0.12, lean: 0.36, bounce: 0.045, roll: 0.09, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
   sprint: { right: [0.05, 0.38, 0.02, 1.4], left: [0.05, 0.38, 0.02, 1.4], body: [0, 0, 0.2, 0.06] },
+  hanging: [0.14, 0.42, 0.2, 0.62],
   // Both arms are thrown up in front, and hammer down.
   beat: { up: [1.9, 0.55, 0.1, 0.9], down: [-0.55, 0.5, 0, 0.35] },
   casts: {
@@ -102,21 +107,21 @@ const STILL = new THREE.Quaternion();
 
 /** His parts, matched with the boar's in boar.ts. His arms become its front legs. */
 const ANATOMY: Anatomy = {
-  torso: { bone: 'spine_02', at: [0, 1.17, -0.05], size: [0.52, 0.68, 0.42] },
-  head: { bone: 'head', at: [0, 1.655, -0.09], size: [0.29, 0.36, 0.48] },
+  torso: { bone: 'spine_02', at: [0, 1.21, -0.05], size: [0.56, 0.74, 0.48] },
+  head: { bone: 'head', at: [0, 1.67, -0.14], size: [0.26, 0.35, 0.46] },
 };
 for (const [s, side] of [['l', -1], ['r', 1]] as const) {
-  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.285, 1.4, -0.015], to: [side * 0.472, 1.185, -0.013], size: [0.2, 0.2] };
-  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.472, 1.185, -0.013], to: [side * 0.608, 1.055, -0.206], size: [0.15, 0.15] };
-  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.608, 1.055, -0.206], to: [side * 0.66, 0.97, -0.33], size: [0.13, 0.12] };
-  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.135, 0.93, -0.01], to: [side * 0.19, 0.5, -0.035], size: [0.25, 0.27] };
-  ANATOMY[`shin_${s}`] = { bone: `calf_${s}`, from: [side * 0.19, 0.5, -0.035], to: [side * 0.235, 0.1, 0.005], size: [0.17, 0.18] };
-  ANATOMY[`foot_${s}`] = { bone: `foot_${s}`, from: [side * 0.235, 0.1, 0.005], to: [side * 0.25, 0.02, -0.2], size: [0.16, 0.1] };
+  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.3, 1.462, 0.024], to: [side * 0.507, 1.225, 0.027], size: [0.22, 0.22] };
+  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.507, 1.225, 0.027], to: [side * 0.658, 1.08, -0.189], size: [0.16, 0.16] };
+  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.658, 1.08, -0.189], to: [side * 0.716, 1.004, -0.329], size: [0.14, 0.12] };
+  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.135, 0.93, -0.01], to: [side * 0.192, 0.5, -0.04], size: [0.25, 0.27] };
+  ANATOMY[`shin_${s}`] = { bone: `calf_${s}`, from: [side * 0.192, 0.5, -0.04], to: [side * 0.232, 0.1, 0.005], size: [0.17, 0.18] };
+  ANATOMY[`foot_${s}`] = { bone: `foot_${s}`, from: [side * 0.232, 0.1, 0.005], to: [side * 0.245, 0.02, -0.2], size: [0.16, 0.1] };
 }
 
 interface Facts {
-  /** The outline of his hips under the belt, from the front towards his right. */
-  hips: [number, number][];
+  /** The lower edge of his belt, for the skirt that hangs from it. */
+  hips: number[][];
   jewel: { at: [number, number, number]; facing: [number, number, number] };
 }
 
@@ -131,14 +136,14 @@ const shade = { h: 0, s: 0, l: 0 };
 /**
  * Puts on every part of a model made by tools/bake-tusk.mjs, and returns them by name. `coat` is the grain of the hide.
  */
-export function wearHide(body: Body, { dye, pale }: Skin, coat: [number, number, number] = [150, 150, 150]): Map<string, THREE.Mesh> {
+export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = { strength: 0.18, scale: [210, 210, 210] }): Map<string, THREE.Mesh> {
   const worn = new Map<string, THREE.Mesh>();
   const looks = {
-    flesh: surface(0xffffff, { coloured: true, roughness: 0.62, rim: 0.45, grain: { strength: 0.26, scale: coat } }),
+    flesh: surface(0xffffff, { coloured: true, roughness: 0.62, rim: 0.32, grain: coat }),
     fur: surface(0xffffff, { coloured: true, roughness: 1, rim: 0.05 }),
-    leather: surface(0xffffff, { coloured: true, roughness: 0.72, rim: 0.5, grain: { strength: 0.28, scale: [110, 110, 110] } }),
-    cloth: surface(dye!, { coloured: true, roughness: 0.62, rim: 0.6, grain: { strength: 0.25, scale: [120, 120, 120] } }),
-    gold: surface(0xffffff, { coloured: true, roughness: 0.4, metalness: 0.5, rim: 0.5 }),
+    leather: surface(0xffffff, { ...wrapwork(), roughness: 0.74, rim: 0.2 }),
+    cloth: surface(0xffffff, { ...dyedLeather(dye!), roughness: 0.6, rim: 0.55 }),
+    gold: surface(0xffffff, { ...goldwork(), roughness: 0.4, metalness: 0.5, rim: 0.35, glow: 0.16 }),
     stone: surface(0xffffff, { coloured: true, roughness: 0.75, rim: 0.5, grain: { strength: 0.16, scale: [26, 26, 26] } }),
     horn: surface(0xffffff, { coloured: true, roughness: 0.36, rim: 0.5 }),
     eyes: surface(0xffffff, { coloured: true, roughness: 0.15, rim: 0 }),
@@ -155,6 +160,28 @@ export function wearHide(body: Body, { dye, pale }: Skin, coat: [number, number,
   return worn;
 }
 
+let lava: THREE.Texture | undefined;
+/** Fire that breaks through a dark crust in bright veins. */
+function drawLava(c: CanvasRenderingContext2D): void {
+  let seed = 3;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  c.fillStyle = '#e8590c';
+  c.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 46; i++) {
+    const [x, y, r] = [random() * 128, random() * 128, 7 + random() * 13], crust = c.createRadialGradient(x, y, 0, x, y, r);
+    crust.addColorStop(0, 'rgb(112 20 4 / 0.85)'), crust.addColorStop(1, 'rgb(150 30 4 / 0)');
+    c.fillStyle = crust, c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  c.lineCap = c.lineJoin = 'round';
+  const veins = new Path2D();
+  for (let i = 0; i < 24; i++) {
+    let [x, y, way] = [random() * 128, random() * 128, random() * 6.3];
+    veins.moveTo(x, y);
+    for (let k = 0; k < 7; k++) way += (random() - 0.5) * 2.2, x += Math.cos(way) * 6, y += Math.sin(way) * 6, veins.lineTo(x, y);
+  }
+  for (const [ink, wide] of [['rgb(255 130 20 / 0.35)', 8], ['rgb(255 176 50 / 0.8)', 3], ['rgb(255 246 196)', 1.2]] as const) c.strokeStyle = ink, c.lineWidth = wide, c.stroke(veins);
+}
+
 /** The live ember that sits in the gold setting on his strap. It faces -z. */
 export class Ember {
   readonly group = new THREE.Group();
@@ -163,22 +190,7 @@ export class Ember {
   private glow = outward(glowSprite(BRUTE.ember, 0.24, 0.5), 0.3);
 
   constructor(place: Facts['jewel'], size = 1) {
-    const lava = painted(128, 128, (c) => {
-      c.fillStyle = '#c8320a';
-      c.fillRect(0, 0, 128, 128);
-      c.lineCap = 'round';
-      // Bright cracks wander over darker crust.
-      for (let i = 0; i < 46; i++) {
-        const x = (i * 47) % 128, y = (i * 83) % 128, a = i * 2.4;
-        c.strokeStyle = i % 3 ? 'rgb(255 150 40 / 0.8)' : 'rgb(255 236 150 / 0.95)';
-        c.lineWidth = i % 3 ? 5 : 2.5;
-        c.beginPath();
-        c.moveTo(x, y);
-        c.quadraticCurveTo(x + Math.cos(a) * 14, y + Math.sin(a) * 14, x + Math.cos(a + 0.9) * 26, y + Math.sin(a + 0.9) * 26);
-        c.stroke();
-      }
-    });
-    this.core = new THREE.Mesh(new THREE.SphereGeometry(0.035, 20, 14).scale(1, 1, 0.45), new THREE.MeshBasicMaterial({ map: lava }));
+    this.core = new THREE.Mesh(new THREE.SphereGeometry(0.0285, 20, 14).scale(1, 1, 0.5), new THREE.MeshBasicMaterial({ map: (lava ??= keep(painted(128, 128, drawLava))) }));
     this.glow.position.z = -0.03;
     this.group.add(this.core, this.glow);
     this.group.position.set(...place.at);
@@ -195,46 +207,6 @@ export class Ember {
   }
 }
 
-/** A leather strip of the skirt with stitched edges and a gold point. */
-function stripTexture(cloth: number, broad: boolean): THREE.Texture {
-  return painted(128, 512, (c) => {
-    c.fillStyle = css(cloth);
-    c.fillRect(0, 0, 128, 512);
-    for (let i = 0; i < 90; i++) {
-      c.fillStyle = i % 2 ? 'rgb(0 0 20 / 0.12)' : 'rgb(170 190 255 / 0.07)';
-      c.fillRect((i * 37) % 128, (i * 101) % 512, 3 + (i % 5), 26 + ((i * 13) % 60));
-    }
-    c.strokeStyle = 'rgb(6 6 30 / 0.55)';
-    c.lineWidth = 12;
-    c.strokeRect(0, -20, 128, 560);
-    c.strokeStyle = 'rgb(200 190 170 / 0.55)';
-    c.setLineDash([9, 8]);
-    c.lineWidth = 2.5;
-    c.strokeRect(12, -20, 104, 560);
-    c.setLineDash([]);
-    // The tip is at the top of the picture.
-    const end = broad ? 92 : 66;
-    c.strokeStyle = c.fillStyle = css(BRUTE.gold);
-    if (broad) {
-      c.lineWidth = 26;
-      c.strokeRect(0, 0, 128, end + 300);
-      c.fillStyle = css(cloth);
-      c.fillRect(0, end, 128, 512);
-      c.fillStyle = css(BRUTE.gold);
-      c.fillRect(0, 0, 128, 26);
-      c.lineWidth = 11;
-      c.stroke(new Path2D('M64 40 L104 104 L64 170 L24 104 Z'));
-    } else {
-      c.fillRect(0, 0, 128, end);
-      c.fillStyle = 'rgb(60 34 10 / 0.75)';
-      c.fill(new Path2D('M64 14 L98 38 L64 60 L30 38 Z'));
-    }
-    c.strokeStyle = 'rgb(60 34 10 / 0.6)';
-    c.lineWidth = 3;
-    c.strokeRect(3, 3, 122, end - 2);
-  });
-}
-
 /** Tusk: a boar-headed brute with stone on his shoulders and an ember on his chest. */
 export class Tusk implements Figure {
   readonly group = new THREE.Group();
@@ -243,7 +215,7 @@ export class Tusk implements Figure {
   private figure = new THREE.Group();
   private body = new Body(this.figure, tuskData);
   private arms = [-1, 1].map((side) => new Arm(this.body, side));
-  private skirt: Strip[] = [];
+  private skirt: StripSkirt;
   private ember: Ember;
   /** The casting hand, and the one that isn't casting. */
   private pose = { ...HAND_POSES.ember };
@@ -258,6 +230,7 @@ export class Tusk implements Figure {
   private expression: Expression;
   private gathering = new Gathering('ground');
   private lids: Lids;
+  readonly own: OwnView;
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, hunterPart);
 
@@ -269,42 +242,19 @@ export class Tusk implements Figure {
     const { hips, jewel } = this.body.facts as Facts;
     this.ember = new Ember(jewel);
     this.body.anchor('spine_03').add(this.ember.group);
-    this.addSkirt(skin.dye!, hips);
-    this.eyes.position.set(0, 1.7, -0.22);
+    this.skirt = new StripSkirt(skin.dye!, hips);
+    this.body.anchor('pelvis').add(this.skirt.mesh);
+    this.eyes.position.set(0, 1.72, -0.22);
     this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
-    this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember);
+    this.own = new OwnView(this.body, this.figure);
+    this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember, this.own);
     this.held = new Held(this.shine, 1.1);
     this.focus.add(this.held.group);
+    this.own.leaveOut(this.held.group);
+    this.gathering = new Gathering('ground');
+    this.own.leaveOut(this.gathering.group);
     this.group.add(this.gathering.group);
-  }
-
-  /** Strips hang all the way round from the belt, with a broad one in front and behind. */
-  private addSkirt(cloth: number, hips: [number, number][]): void {
-    const [narrow, broad] = [false, true].map((wide) => surface(0xffffff, { map: stripTexture(cloth, wide), doubleSided: true, roughness: 0.6, rim: 0.6 }));
-    const anchor = this.body.anchor('pelvis');
-    const outline = (angle: number, out: THREE.Vector3) => {
-      const at = ((((angle / (Math.PI * 2)) % 1) + 1) % 1) * hips.length, i = Math.floor(at), j = (i + 1) % hips.length;
-      return out.set(lerp(hips[i]![0], hips[j]![0], at - i), 0, lerp(hips[i]![1], hips[j]![1], at - i));
-    };
-    const strip = (angle: number, width: number, length: number, wide: boolean, lift: number) => {
-      const middle = outline(angle, new THREE.Vector3()), beside = outline(angle + 0.05, new THREE.Vector3());
-      const across = beside.sub(middle).setLength(1), out = new THREE.Vector3(-across.z, 0, across.x);
-      if (out.dot(middle) < 0) out.negate();
-      const point = wide ? 0.13 : 0.1;
-      const piece = new Strip(wide ? broad! : narrow!, (u, v, p) => {
-        const end = Math.max(0, (v - 1 + point) / point);
-        const half = (width / 2) * (0.86 + 0.14 * v) * (1 - end * 0.98);
-        p.copy(middle).addScaledVector(across, (u * 2 - 1) * half).addScaledVector(out, lift + 0.022 + length * v * (wide ? 0.1 : 0.17));
-        p.y = 1.01 - length * v;
-      }, length * 0.8, angle, lift + 0.012);
-      this.skirt.push(piece);
-      anchor.add(piece.mesh);
-    };
-    for (const front of [0, Math.PI]) strip(front, 0.145, front ? 0.6 : 0.62, true, 0.02);
-    for (const side of [-1, 1]) {
-      [0.42, 0.76, 1.12, 1.5, 1.9, 2.3, 2.68].forEach((angle, i) => strip(side * angle, 0.082, 0.43 - (i % 2) * 0.015, false, i % 2 ? 0.005 : 0.012));
-    }
   }
 
   get flame(): Flame | undefined {
@@ -359,8 +309,12 @@ export class Tusk implements Figure {
       // The stone rides on the shoulder: its front tips up as the arm reaches ahead, and its end lifts with raised fists.
       const reach = new THREE.Vector3(0, -1, 0).applyQuaternion(arm.swing);
       const ahead = Math.max(0, -reach.z) * (1 - down), lifted = Math.max(smoothstep(reach.y, -0.75, 0.6), down * 0.4);
-      const stone = this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!;
-      stone.quaternion.copy(turn(ahead * 0.28, 0, side * lifted * 0.5));
+      const stone = this.body.bones.get(`mantle_${side > 0 ? 'r' : 'l'}`)!, tipped = ahead * 0.18;
+      stone.quaternion.copy(turn(tipped, 0, side * lifted * 0.5));
+      // It tips over its lower end behind him, which would sink into his back otherwise.
+      stone.position.subVectors(this.body.rest.get(stone.name)!.start, this.body.rest.get('spine_03')!.start);
+      stone.position.y += tipped * 0.19;
+      stone.position.z += tipped * 0.15;
       // The boar's stone plates are smaller.
       stone.scale.setScalar(lerp(1, 0.42, ease(amount, 0.18, 0.6)));
     });
@@ -387,21 +341,18 @@ export class Tusk implements Figure {
     this.held.update(p, { lit: (1 - taken) * (p.spell === 'ember' ? this.fighter.held : 1), hug, flash: Math.max(flash, this.fighter.flash), gilt: 0, fed, blaze, gathering: this.gathering }, motion);
     // The fire is right beside his face.
     this.shine.spare(this.fighter.heaving);
-    const limbs = this.legs(), rush = new THREE.Vector3(0, -7 * hug * wind.strain * (1 + 0.35 * Math.sin(time * 8) * Math.sin(time * 5.3)), 0).add(drift);
+    const rush = new THREE.Vector3(0, -7 * hug * wind.strain * (1 + 0.35 * Math.sin(time * 8) * Math.sin(time * 5.3)), 0).add(drift);
     if (!billow) return;
-    for (const cloth of this.skirt) {
-      // The boar has no skirt, so its strips are drawn up under the belt.
-      cloth.gathered = ease(amount, 0.16, 0.5);
-      cloth.update(time, rush, limbs);
-    }
+    // The boar has no skirt, so its strips are drawn up under the belt.
+    this.skirt.gathered = ease(amount, 0.16, 0.5);
+    this.skirt.update(time, rush, this.thighs());
   }
 
-  /** Where his thighs are, so that the skirt can lie over them. */
-  private legs(): Limb[] {
+  /** Where his thighs are, with the fur shorts on them, so that the skirt can lie over them. They stand out furthest in front. */
+  private thighs(): Thigh[] {
     return ['l', 'r'].map((s) => {
-      const { start, end } = this.body.rest.get(`thigh_${s}`)!;
-      const knee = end.clone().sub(start).applyQuaternion(this.body.bones.get(`thigh_${s}`)!.quaternion).add(start);
-      return { from: start, to: knee, radius: [0.15, 0.125], swing: { turn: this.body.bones.get(`thigh_${s}`)!.quaternion, rest: end } };
+      const { start, end } = this.body.rest.get(`thigh_${s}`)!, turn = this.body.bones.get(`thigh_${s}`)!.quaternion, ahead = new THREE.Vector3(0, 0, -0.048);
+      return { from: ahead.clone().applyQuaternion(turn).add(start), to: end.clone().add(ahead).sub(start).applyQuaternion(turn).add(start), radius: [0.157, 0.15], turn };
     });
   }
 
@@ -409,9 +360,10 @@ export class Tusk implements Figure {
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
-      const { sprinting, hug, wind, turned, fiery } = this.fighter;
+      const { sprinting, within, hug, wind, turned, fiery } = this.fighter;
       const casting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open), handAround(CHARGE.hands.right, part, wind, turned), hug);
-      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], HAND_POSES.low[part], fiery), handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.run[part], sprinting);
+      const rest = lerp(lerp(HAND_POSES.guard[part], HAND_POSES.low[part], fiery), handAround(CHARGE.hands.left, part, wind, turned), hug);
+      this.free[part] = lerp(lerp(rest, HAND_POSES.run[part], sprinting), HAND_POSES.hang[part], within);
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));

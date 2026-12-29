@@ -14,10 +14,11 @@ import { grid } from './shape';
 
 const { lerp, smootherstep, smoothstep } = THREE.MathUtils;
 
-/** How a face is measured: how long its unit is in metres, and the height that y counts from. */
+/** How a face is measured: how long its unit is in metres, the height that y counts from, and how far back z starts. */
 export interface Scale {
   unit: number;
   middle: number;
+  behind: number;
 }
 
 /** A mouth, and how the face around it gives way when it opens. */
@@ -57,7 +58,7 @@ export function part(lips: Lips, x: number, y: number, low: boolean, drop: numbe
 }
 
 /** Cuts a head along the line between its lips. Every hunter of a kind shares the result. */
-export function cut(head: THREE.BufferGeometry, { unit, middle }: Scale, { line, cut: half, front }: Lips): Edges {
+export function cut(head: THREE.BufferGeometry, { unit, middle, behind }: Scale, { line, cut: half, front }: Lips): Edges {
   if (head.userData.edges) return head.userData.edges as Edges;
   const at = head.getAttribute('position'), count = at.count, index = head.getIndex()!.array;
   const above = Float32Array.from({ length: count }, (_, i) => (at.getY(i) - middle) / unit - line(Math.abs(at.getX(i)) / unit) || 1e-4);
@@ -70,7 +71,7 @@ export function cut(head: THREE.BufferGeometry, { unit, middle }: Scale, { line,
     const key = a * count + b;
     if (known.has(key)) return known.get(key);
     known.set(key, undefined);
-    const place = (t: number) => ({ x: lerp(at.getX(a), at.getX(b), t) / unit, y: (lerp(at.getY(a), at.getY(b), t) - middle) / unit, z: -lerp(at.getZ(a), at.getZ(b), t) / unit });
+    const place = (t: number) => ({ x: lerp(at.getX(a), at.getX(b), t) / unit, y: (lerp(at.getY(a), at.getY(b), t) - middle) / unit, z: (behind - lerp(at.getZ(a), at.getZ(b), t)) / unit });
     let from = 0, to = 1;
     for (let i = 0; i < 20; i++) {
       const t = (from + to) / 2, { x, y } = place(t);
@@ -175,7 +176,7 @@ export type Along = 'upper' | 'lower' | 'skull' | 'jaw';
 const WAY = [[0, 0, 0], [0.05, 0.06, 0.15], [0.11, 0.4, 0.5], [0.17, 0.9, 0.7], [0.36, 1, 0.8], [0.7, 0.85, 0.95], [1, 0, 1]] as const;
 
 /** Makes what is inside a mouth, right behind the edges of the skin that was cut. `along` in its userData says what each point goes with. */
-function inside(head: THREE.BufferGeometry, { unit, middle }: Scale, { line }: Lips, { seam }: Edges, { deep, roof, floor, rows, tongue, colors }: Inside): THREE.BufferGeometry {
+function inside(head: THREE.BufferGeometry, { unit, middle, behind }: Scale, { line }: Lips, { seam }: Edges, { deep, roof, floor, rows, tongue, colors }: Inside): THREE.BufferGeometry {
   const at = head.getAttribute('position'), bone = head.getAttribute('skinIndex').getX(seam[0]![0]), along: Along[] = [], tints: number[] = [];
   const [lip, flesh, throat] = [colors.lip, colors.flesh, colors.throat].map((c) => new THREE.Color(c)) as [THREE.Color, THREE.Color, THREE.Color];
   const color = new THREE.Color(), widest = Math.max(...seam.map(([i]) => Math.abs(at.getX(i)))) / unit;
@@ -188,7 +189,7 @@ function inside(head: THREE.BufferGeometry, { unit, middle }: Scale, { line }: L
     }
     return shape;
   };
-  const metres = (out: THREE.Vector3) => out.set(out.x * unit, out.y * unit + middle, -out.z * unit);
+  const metres = (out: THREE.Vector3) => out.set(out.x * unit, out.y * unit + middle, behind - out.z * unit);
 
   const across = seam.map(([i]) => at.getX(i)).sort((a, b) => a - b);
   // Where the lips meet, evened out, so that no roughness of the skin runs on into the mouth.

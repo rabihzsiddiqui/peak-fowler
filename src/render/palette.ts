@@ -28,22 +28,23 @@ const magic = (deep: number, light: number) => ({ deep: new THREE.Color(deep), l
 /** Each hunter as designed, then in their other colours: Hawk's russet, and Ivory. */
 const SKINS: Record<HunterId, [Skin, Skin]> = {
   kestrel: [magic(0x7a2cff, 0x62b8ff), { dye: 0xa3441a, ...magic(0xff4a12, 0xffb070) }],
-  tusk: [{ dye: 0x2a3fc4, ...magic(0xff5a10, 0xff8422) }, { dye: 0x17604c, pale: true, ...magic(0x5fd8a8, 0xffeccb) }],
+  tusk: [{ dye: 0x1f2f7c, ...magic(0xff5a10, 0xff8422) }, { dye: 0x17604c, pale: true, ...magic(0x5fd8a8, 0xffeccb) }],
 };
 export const skinOf = (p: Player): Skin => SKINS[p.hunter][p.alternate ? 1 : 0];
 
 /** The main character's colours. Her bird form shares them. */
 export const HERO = {
-  skin: 0xecd0c4,
+  skin: 0xeebfac,
   hair: 0x2c5fd6,
   hairLight: 0x5b93f5,
+  hairEnds: 0x3fb2ee,
   blue: 0x2032b4,
   navy: 0x10174f,
   white: 0xdcd9e6,
   /** The pale cloth of her dress, warmer than her white. */
   ivory: 0xe4dbd2,
   silver: 0x98a4d2,
-  violet: 0x55249f,
+  violet: 0x4d289a,
   gold: 0xc79a55,
   gem: 0x2f6bff,
 };
@@ -57,7 +58,7 @@ export interface Dyes {
 
 /** The dyes in Kestrel's clothes: her own blues, or the same range of shades around her alternate colour. */
 export function dyes(cloth?: number): Dyes {
-  if (cloth === undefined) return { blue: HERO.blue, navy: HERO.navy, violet: HERO.violet, bright: 0x7a3bd0 };
+  if (cloth === undefined) return { blue: HERO.blue, navy: HERO.navy, violet: HERO.violet, bright: 0x6d3fca };
   const shade = (hue: number, saturation: number, lightness: number) => new THREE.Color(cloth).offsetHSL(hue, saturation, lightness).getHex();
   return { blue: shade(0, 0.12, 0), navy: shade(0, 0.05, -0.17), violet: shade(-0.03, 0.1, -0.08), bright: shade(0.02, 0.1, 0.06) };
 }
@@ -90,7 +91,7 @@ export function recoloured(shape: THREE.BufferGeometry, change: (color: THREE.Co
 export const BRUTE = { skin: 0x88624a, gold: 0xc08a3a, ember: 0xff7a2a };
 export const SKIN: Record<HunterId, number> = { kestrel: HERO.skin, tusk: BRUTE.skin };
 
-interface Look {
+export interface Look {
   map?: THREE.Texture;
   /** Which way the surface faces, for seams and other detail too fine to build. */
   facing?: THREE.Texture;
@@ -109,19 +110,42 @@ interface Look {
   coloured?: boolean;
   /** Fine threads, for surfaces that have `facing`: how many times the weave repeats over the picture in each direction, and how much it shows. */
   weave?: { repeat: [number, number]; strength: number };
-  /** Fine grain for hide, fur and stone: how strong it is, and how many specks there are to a metre in each direction. */
-  grain?: { strength: number; scale: [number, number, number] };
+  /**
+   * Fine grain for hide, fur and stone: how strong it is, how many specks there are to a metre in each direction, and how far they
+   * sink for every metre towards the back, as fur does. `flat` leaves more of it to the colour and less to the shape, from 0 to 1.
+   */
+  grain?: { strength: number; scale: [number, number, number]; lean?: number; flat?: number };
+  /** For the layers of her skirt, and for what is under it: see `ORDER`. */
+  lies?: keyof typeof ORDER;
 }
+
+/**
+ * Layers of cloth cross where they fold sharply, and a quick leg can come through them. The graphics card is told a slightly
+ * different depth, in metres, so that they still cover each other in the right order. Nothing else about them changes.
+ */
+const ORDER = {
+  /**
+   * An outer layer is nearer when it is seen from outside, and further from inside. Every point of the shape has its `layer`, and
+   * outside is away from the middle of her at rest. What isn't cloth has no layers, which counts as zero.
+   */
+  over: `#ifdef USE_SKINNING
+        nearer = layer * 0.004 * clamp(-4.0 * dot(normalize(normalMatrix * (skinMatrix * vec4(position.x, 0.0, position.z, 0.0)).xyz), normalize(mvPosition.xyz)), -1.0, 1.0);
+        #endif`,
+  /** Her thighs, from under the waist almost to the knees, by where they are at rest. */
+  under: 'nearer = -0.04 * smoothstep(0.64, 0.76, position.y) * (1.0 - smoothstep(0.93, 1.0, position.y)) * step(abs(position.x), 0.25);',
+};
 
 const GRAIN = `
 varying vec3 vRest;
 float speck(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-float blotch(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(speck(i), speck(i + vec3(1, 0, 0)), f.x), mix(speck(i + vec3(0, 1, 0)), speck(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(speck(i + vec3(0, 0, 1)), speck(i + vec3(1, 0, 1)), f.x), mix(speck(i + vec3(0, 1, 1)), speck(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+/** Soft blotches from 0 to 1 in x, and which way they rise in yzw. */
+vec4 blotch(vec3 p) {
+  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f), rise = 6.0 * f * (1.0 - f);
+  float a = speck(i), b = speck(i + vec3(1, 0, 0)), c = speck(i + vec3(0, 1, 0)), d = speck(i + vec3(1, 1, 0));
+  float e = speck(i + vec3(0, 0, 1)), g = speck(i + vec3(1, 0, 1)), h = speck(i + vec3(0, 1, 1)), k = speck(i + vec3(1, 1, 1));
+  float x = b - a, y = c - a, z = e - a, xy = a - b - c + d, yz = a - c - e + h, zx = a - b - e + g, all = b + c - a - d + e - g - h + k;
+  return vec4(a + x * u.x + y * u.y + z * u.z + xy * u.x * u.y + yz * u.y * u.z + zx * u.z * u.x + all * u.x * u.y * u.z,
+    rise * vec3(x + xy * u.y + zx * u.z + all * u.y * u.z, y + yz * u.z + xy * u.x + all * u.z * u.x, z + zx * u.x + yz * u.y + all * u.x * u.y));
 }`;
 
 /** The thin edge of light around everything, in the colour of the sky. One for all surfaces, set by the view. */
@@ -141,6 +165,7 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
     roughness: look.roughness ?? 0.7,
     metalness: look.metalness ?? 0,
     emissive: look.glow === undefined ? 0 : color,
+    emissiveMap: look.glow === undefined ? null : (look.map ?? null),
     emissiveIntensity: look.glow ?? 0,
     side: look.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     vertexColors: look.coloured ?? false,
@@ -155,6 +180,16 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
       totalEmissiveRadiance += rimColor * edge * edge * edge * ${rim}${look.outward ? ' * smoothstep(-0.3, 0.0, away)' : ''};`,
     );
+    if (look.lies) {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${look.lies === 'over' ? '\nattribute float layer;' : ''}`).replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        float nearer = 0.0;
+        ${ORDER[look.lies]}
+        nearer /= max(0.4, -mvPosition.z);
+        gl_Position.z += projectionMatrix[3].z * nearer / (1.0 - nearer);`,
+      );
+    }
     if (inside !== undefined) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vOutward;')
@@ -185,10 +220,15 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec3 spot = vRest * vec3(${grain.scale.map((x) => x.toFixed(1)).join(', ')});
-        // It fades out in the distance, where it would only flicker.
+        vec3 spot = ${grain.lean ? `(vRest + vec3(0.0, vRest.z * ${grain.lean.toFixed(2)}, 0.0))` : 'vRest'} * vec3(${grain.scale.map((x) => x.toFixed(1)).join(', ')});
+        // It fades out in the distance, where it would only flicker, and past that it costs nothing.
         float clear = 1.0 - smoothstep(0.25, 1.1, length(fwidth(spot)));
-        float grain = (blotch(spot) * 0.6 + blotch(spot * 2.3) * 0.4 - 0.5) * clear;
+        vec4 coarse = vec4(0.5, vec3(0.0)), fine = coarse;
+        if (clear > 0.0) {
+          coarse = blotch(spot);
+          fine = blotch(spot * 2.3);
+        }
+        float grain = (coarse.x * 0.6 + fine.x * 0.4 - 0.5) * clear;
         diffuseColor.rgb *= 1.0 + grain * ${(grain.strength * 1.6).toFixed(2)};`,
       )
       .replace(
@@ -196,11 +236,12 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         `#include <normal_fragment_maps>
         vec3 acrossX = -dFdx(vViewPosition), acrossY = -dFdy(vViewPosition);
         vec3 r1 = cross(acrossY, normal), r2 = cross(normal, acrossX);
-        float facing = dot(acrossX, r1), depth = grain * ${(grain.strength * 0.8 / Math.max(...grain.scale)).toFixed(6)};
-        normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
+        vec3 rises = (coarse.yzw * 0.6 + fine.yzw * 0.92) * clear * ${((grain.strength * 0.8 * (1 - (grain.flat ?? 0))) / Math.max(...grain.scale)).toFixed(6)};
+        float facing = dot(acrossX, r1);
+        normal = normalize(abs(facing) * normal - sign(facing) * (dot(rises, dFdx(spot)) * r1 + dot(rises, dFdy(spot)) * r2));`,
       );
   };
-  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
+  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${look.lies ?? ''}${grain ? `grain${grain.strength},${grain.scale},${grain.lean ?? 0},${grain.flat ?? 0}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
   return material;
 }
 

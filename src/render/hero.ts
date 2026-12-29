@@ -3,6 +3,7 @@ import bodyData from '../assets/body/body.bin?inline';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
+import { SHOULDERS } from './cape';
 import { carryHunter, type Change, ease, hunterGone, pathOf, Shine, swell } from './change';
 import { Expression } from './expression';
 import { wearFace } from './face';
@@ -10,18 +11,18 @@ import { Fighter, type Style } from './fighter';
 import { Gathering } from './gathering';
 import { Held } from './held';
 import { openHand, type Figure, type Motion } from './figure';
+import { OwnView } from './ownView';
 import type { Force } from './flick';
 import { buildHair } from './hair';
 import { kestrelLooks, kestrelMouth } from './kestrelLooks';
-import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
-import { dress, type Outfit } from './outfit';
+import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
+import { dress, type Outfit, sleeveCloth } from './outfit';
 import { skinOn } from './skin';
 import { HOLDERS } from './skirt';
-import { dyes, HERO, rehue, shaded, surface } from './palette';
+import { dyes, rehue, shaded } from './palette';
 import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import type { Rod } from './fabric';
-import { grid } from './shape';
 import { handAround, type Windup } from './windup';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPose> = {
@@ -64,6 +65,7 @@ export const STYLE: Style = {
   run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },
   sprint: { right: [0.02, 0.16, -0.1, 1.4], left: [0.02, 0.16, -0.1, 1.4], body: [0, 0, 0.1, 0.05] },
+  hanging: [0.14, 0.34, 0.1, 0.5],
   // Mostly her legs: her arms are drawn in over her knees and swing down past her hips, close to her body.
   beat: { up: [0.95, 0.16, 0.15, 1.25], down: [-0.4, 0.2, 0, 0.4] },
   casts: {
@@ -99,24 +101,22 @@ const { lerp } = THREE.MathUtils;
 const STILL = new THREE.Quaternion();
 const AT = new THREE.Vector3(), HIPS = new THREE.Matrix4(), HELD = new THREE.Matrix4();
 /** How thick her thigh is under her skirt, at the hip and at the knee: when she stands, and when it is raised. */
-const THIGH = { hip: [0.066, 0.086], knee: [0.056, 0.064] } as const;
+const THIGH = { hip: [0.066, 0.086], knee: [0.061, 0.069] } as const;
 /** The bones that her clothes hang from and lie on, each after the one it hangs from. */
 const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].flatMap((s) => ['clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf', 'foot'].map((name) => `${name}_${s}`))];
-const HEAD = 1.2;
-/** Jewellery is too thin to cast a shadow that shows. */
-const fine = (mesh: THREE.Mesh) => Object.assign(mesh, { receiveShadow: true });
+const HEAD = 1.106;
 
 /** Her parts, matched with the falcon's in bird.ts. Her hair counts as part of her head, and her skirt becomes the tail. */
 const ANATOMY: Anatomy = {
-  torso: { bone: 'spine_02', at: [0, 1.15, -0.03], size: [0.26, 0.6, 0.2] },
-  head: { bone: 'head', at: [0, 1.625, -0.04], size: [0.2, 0.24, 0.23] },
+  torso: { bone: 'spine_02', at: [0, 1.15, -0.015], size: [0.25, 0.6, 0.2] },
+  head: { bone: 'head', at: [0, 1.64, -0.01], size: [0.2, 0.24, 0.23] },
   tail: { bone: 'pelvis', at: [0, 0.66, 0.08], size: [0.5, 0.8, 0.46] },
 };
 for (const [s, side] of [['l', -1], ['r', 1]] as const) {
-  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.148, 1.37, -0.02], to: [side * 0.301, 1.206, -0.024], size: [0.075, 0.075], flat: true };
-  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.301, 1.206, -0.024], to: [side * 0.408, 1.088, -0.156], size: [0.055, 0.055], flat: true };
-  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.408, 1.088, -0.156], to: [side * 0.46, 1.0, -0.27], size: [0.06, 0.035], flat: true };
-  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.072, 0.964, -0.013], to: [side * 0.066, 0.581, -0.046], size: [0.13, 0.14] };
+  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.126, 1.38, 0.015], to: [side * 0.289, 1.206, 0.011], size: [0.075, 0.075], flat: true };
+  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.289, 1.206, 0.011], to: [side * 0.413, 1.068, -0.143], size: [0.055, 0.055], flat: true };
+  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.413, 1.068, -0.143], to: [side * 0.465, 0.98, -0.257], size: [0.06, 0.035], flat: true };
+  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.072, 0.974, -0.013], to: [side * 0.066, 0.581, -0.046], size: [0.13, 0.14] };
   ANATOMY[`shin_${s}`] = { bone: `calf_${s}`, from: [side * 0.066, 0.581, -0.046], to: [side * 0.055, 0.133, -0.023], size: [0.08, 0.09] };
   ANATOMY[`foot_${s}`] = { bone: `foot_${s}`, from: [side * 0.055, 0.133, -0.023], to: [side * 0.061, 0.01, -0.16], size: [0.08, 0.07] };
 }
@@ -136,8 +136,9 @@ export class Hero implements Figure {
   private opened = 0;
   private fighter = new Fighter(this.body, STYLE, 'kestrel');
   private expression: Expression;
-  private gathering = new Gathering('air');
+  private gathering: Gathering;
   private held: Held;
+  readonly own: OwnView;
   readonly shine: Shine;
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
@@ -155,22 +156,23 @@ export class Hero implements Figure {
     // Her thigh is fuller in front of the bone than behind it, and slim at the hip, so that the skirt lies flat there.
     const fuller = (name: string, end: 'start' | 'end', by: number) => rest(name)[end].clone().setZ(rest(name)[end].z - by);
     return [
-      limb('thigh', [THIGH.hip[0], THIGH.knee[0]], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.058, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
-      limb('upperarm', [0.052, 0.042]), limb('lowerarm', [0.042, 0.03], rest('lowerarm').start, reach),
+      limb('thigh', [THIGH.hip[0], THIGH.knee[0]], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.062, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
+      limb('upperarm', [0.04, 0.032]), limb('lowerarm', [0.032, 0.024], rest('lowerarm').start, reach),
     ];
   });
   private legs = this.under.filter(({ bone }) => !bone.includes('arm')).map(({ rod }) => rod);
   private sleeves = this.under.filter(({ bone }) => bone.includes('arm')).map(({ rod }) => rod);
   private holders = HOLDERS.map((name) => this.moved.get(name)!.matrix);
+  private shoulders = SHOULDERS.map((name) => this.moved.get(name)!.matrix);
   /** Seconds since her clothes last moved. */
   private still = 0;
 
   /** `cloth` is the colour of her alternate look, for her hair and clothes. */
-  constructor(cloth?: number) {
+  constructor(private cloth?: number) {
     this.group.add(this.figure);
     shaded(skinOn(this.body));
     const mouth = kestrelMouth(this.body);
-    this.expression = new Expression(kestrelLooks({ ...wearFace(this.body, cloth), mouth }, this.body.size.head.eyes), mouth);
+    this.expression = new Expression(kestrelLooks({ ...wearFace(this.body, cloth), mouth }, this.body.size.head), mouth);
     this.outfit = dress(this.body, dyes(cloth));
     this.plumage = new Plumage(this.body, dyes(cloth));
     this.figure.add(this.plumage.mesh);
@@ -180,66 +182,23 @@ export class Hero implements Figure {
     hair.position.set(0, head.eyes, (head.front + head.back) / 2);
     this.eyes.position.set(0, head.eyes, head.front);
     this.body.anchor('head').add(hair, this.eyes);
-    // A head a little larger than life, as in an animated film.
+    // A head a little larger than life, as on the sheet.
     this.body.bones.get('head')!.scale.setScalar(HEAD);
 
     this.body.bones.get('hand_r')!.add(this.focus);
-    for (const arm of this.arms) this.addJewellery(arm);
     this.morph = new Morph(this.body, ANATOMY, hunterPart, [{ node: this.outfit.hips, part: 'tail' }]);
-    this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
+    this.own = new OwnView(this.body, this.figure);
+    this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex(), this.own);
     this.held = new Held(this.shine, 0.85);
     this.focus.add(this.held.group);
+    this.own.leaveOut(this.held.group);
+    this.gathering = new Gathering('air');
+    this.own.leaveOut(this.gathering.group);
     this.group.add(this.gathering.group);
   }
 
-  /** What she wears on each hand: a bangle, with chains over the back of the hand to a gem and on to a ring. */
-  private addJewellery(arm: Arm): void {
-    const s = arm.side > 0 ? 'r' : 'l';
-    const rest = (name: string) => this.body.rest.get(`${name}_${s}`)!;
-    const gold = surface(HERO.gold, { metalness: 0.9, roughness: 0.28 });
-    const band = (radius: number, thick: number, tall: number) => fine(new THREE.Mesh(
-      grid(32, 8, (u, v, out) => {
-        const a = u * Math.PI * 2, b = v * Math.PI * 2;
-        const r = radius + Math.cos(b) * thick;
-        out.set(Math.cos(a) * r, Math.sin(b) * tall, Math.sin(a) * r * 0.9);
-      }),
-      gold,
-    ));
-    const { start: elbow, end: wrist } = rest('lowerarm');
-    const bangle = band(0.0275, 0.0012, 0.0032);
-    bangle.position.lerpVectors(elbow, wrist, 0.93);
-    bangle.quaternion.setFromUnitVectors(DOWN, wrist.clone().sub(elbow).normalize());
-    this.body.anchor(`lowerarm_${s}`).add(bangle);
-
-    const finger = rest('ring_01');
-    const ring = band(0.0088, 0.0007, 0.0012);
-    ring.position.lerpVectors(finger.start, finger.end, 0.55);
-    ring.quaternion.setFromUnitVectors(DOWN, finger.end.clone().sub(finger.start).normalize());
-    this.body.anchor(`ring_01_${s}`).add(ring);
-
-    // Points on the back of the hand: so far along it from the wrist, and so far across towards the thumb.
-    const { along, across, back } = arm;
-    const on = (forward: number, aside: number, out: number) => wrist.clone().addScaledVector(along, forward).addScaledVector(across, aside).addScaledVector(back, out);
-    const hand = this.body.anchor(`hand_${s}`);
-    const gem = fine(new THREE.Mesh(new THREE.OctahedronGeometry(1), surface(HERO.gem, { roughness: 0.12, rim: 0.6 })));
-    gem.scale.set(0.006, 0.0095, 0.003);
-    const rim = fine(new THREE.Mesh(new THREE.TorusGeometry(1, 0.13, 6, 4), gold));
-    rim.scale.set(0.0068, 0.0106, 0.004);
-    const setting = new THREE.Group();
-    setting.add(gem, rim);
-    setting.position.copy(on(0.042, 0, 0.0165));
-    setting.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(along, back), along, back));
-    hand.add(setting);
-    const knuckle = finger.start.clone().sub(wrist);
-    const reach = knuckle.dot(along), side = knuckle.dot(across);
-    for (const w of [-1, 1]) {
-      const chains = [
-        [on(-0.012, w * 0.019, 0.013), on(0.012, w * 0.011, 0.018), on(0.034, w * 0.001, 0.0175)],
-        [on(0.05, w * 0.001, 0.0172), on(lerp(0.05, reach, 0.5), side / 2 + w * 0.004, 0.0165), on(reach + 0.012, side + w * 0.006, 0.0085)],
-      ];
-      for (const path of chains) hand.add(fine(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 12, 0.0008, 5), gold)));
-    }
-  }
+  /** What her sleeves are made of, for the arm that is seen in first person. */
+  sleeve = () => sleeveCloth(this.body, dyes(this.cloth));
 
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
@@ -317,9 +276,9 @@ export class Hero implements Figure {
     if (billow) this.sway(drift, gale * (1 + 0.35 * Math.sin(time * 9) * Math.sin(time * 5.3)));
   }
 
-  /** Moves her skirt, cape and drape on over the pose she is in now. */
+  /** Moves her skirt and cape on over the pose she is in now. */
   private sway(drift: THREE.Vector3, gale: number): void {
-    const { skirt, cape, drape } = this.outfit, { under } = this;
+    const { skirt, cape } = this.outfit, { under } = this;
     const moved = this.moved;
     for (const name of CARRIED) {
       const { parent, start } = moved.get(name)!, bone = this.body.bones.get(name)!, now = moved.get(name)!.matrix;
@@ -341,8 +300,7 @@ export class Hero implements Figure {
     HIPS.copy(hips).invert();
     this.holders.forEach((matrix, i) => skirt.threads.set(skirt.spare + i, HELD.multiplyMatrices(HIPS, matrix)));
     skirt.move({ ...flow, anchor: hips, limbs: this.legs, parts: this.holders });
-    drape.follow(this.arms.map((arm) => arm.swing));
-    cape.move({ ...flow, drift: rush, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves }, skirt);
+    cape.move({ ...flow, drift: rush, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves, parts: this.shoulders }, skirt);
     this.still = 0;
   }
 
@@ -355,9 +313,9 @@ export class Hero implements Figure {
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.pushing > 0.5 ? 0 : this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
-      const { sprinting, pushing, hug, wind, turned } = this.fighter;
+      const { sprinting, within, pushing, hug, wind, turned } = this.fighter;
       const casting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open), handAround(CHARGE.hands.right, part, wind, turned), hug);
-      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.charged[part], pushing), HAND_POSES.run[part], sprinting);
+      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.charged[part], pushing), HAND_POSES.run[part], Math.max(sprinting, within));
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));

@@ -805,7 +805,7 @@ function victims(game: Game, owner?: number): Victim[] {
 
 /** The first solid or victim along a segment. `size` widens victims for bigger shots. */
 function trace(game: Game, owner: number, from: Vec3, to: Vec3, size: number): { pos: Vec3; victim?: Victim } | null {
-  let t = firstSolidHit(from, to, game.room.solids) ?? Infinity;
+  let t = firstSolidHit(from, to, game.room.solids, 'steps') ?? Infinity;
   let victim: Victim | undefined;
   for (const candidate of victims(game, owner)) {
     for (const sphere of candidate.spheres) {
@@ -884,9 +884,9 @@ function blastJump(game: Game, p: Player, pos: Vec3, radius: number, launch: num
   p.coyote = 0;
 }
 
-/** Whether nothing solid stands between a point and a blast, which itself usually sits on a surface. */
+/** Whether nothing solid stands between a point and a blast, which itself usually sits on a surface. A step is no cover from one on the same stairs. */
 function canReach(game: Game, from: Vec3, blastPos: Vec3): boolean {
-  const t = firstSolidHit(from, blastPos, game.room.solids);
+  const t = firstSolidHit(from, blastPos, game.room.solids, 'core');
   return t === null || (1 - t) * distance(from, blastPos) < 0.15;
 }
 

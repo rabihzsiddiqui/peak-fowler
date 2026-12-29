@@ -7,13 +7,30 @@ const STEP_GROUNDED = 0.4;
 const STEP_AIRBORNE = 0.15;
 const EPS = 1e-6;
 
-/** Height of a solid's top surface at a point, clamped to the solid's footprint. */
-export function topAt(s: Solid, x: number, z: number): number {
-  if (!s.rise) return s.max.y;
+/** How high one step of a flight of stairs is, or as near to it as fits a whole number of them. */
+const STEP = 0.16;
+export const stepsIn = (s: Solid): number => Math.round((s.max.y - s.min.y) / STEP);
+
+/** How far up a flight of stairs a point is, from 0 to 1. */
+function climbed(s: Solid, x: number, z: number): number {
   const tx = (clamp(x, s.min.x, s.max.x) - s.min.x) / (s.max.x - s.min.x);
   const tz = (clamp(z, s.min.z, s.max.z) - s.min.z) / (s.max.z - s.min.z);
-  const t = { '+x': tx, '-x': 1 - tx, '+z': tz, '-z': 1 - tz }[s.rise];
-  return s.min.y + (s.max.y - s.min.y) * t;
+  return { '+x': tx, '-x': 1 - tx, '+z': tz, '-z': 1 - tz }[s.rise!];
+}
+
+/**
+ * Height of a solid's top surface at a point, clamped to the solid's footprint. On stairs it is the even slope through the
+ * middle of every step, which everyone follows, so that nobody's view or aim jolts on the way up.
+ */
+export function topAt(s: Solid, x: number, z: number): number {
+  return s.rise ? s.min.y + (s.max.y - s.min.y) * climbed(s, x, z) : s.max.y;
+}
+
+/** The same with the steps themselves, never more than half a step above or below that slope. */
+export function treadAt(s: Solid, x: number, z: number): number {
+  if (!s.rise) return s.max.y;
+  const steps = stepsIn(s);
+  return s.min.y + ((s.max.y - s.min.y) * Math.floor(climbed(s, x, z) * steps + 0.5)) / steps;
 }
 
 function overlapsFootprint(s: Solid, x: number, z: number): boolean {
@@ -40,7 +57,7 @@ export function fitsAt(pos: Vec3, height: number, solids: Solid[]): boolean {
   );
 }
 
-/** Moves a player-sized body through the solids for one tick, sliding along walls and following ramps. */
+/** Moves a player-sized body through the solids for one tick, sliding along walls and following stairs. */
 export function moveBody(body: Body, solids: Solid[], dt: number): void {
   const { pos, vel } = body;
   const step = body.grounded ? STEP_GROUNDED : STEP_AIRBORNE;
@@ -75,7 +92,7 @@ export function moveBody(body: Body, solids: Solid[], dt: number): void {
     pos.y = ceiling - body.height;
     vel.y = Math.min(0, vel.y);
   }
-  // Staying glued to the ground within a step's height keeps walking down ramps smooth.
+  // Staying glued to the ground within a step's height keeps walking down stairs smooth.
   const snap = body.grounded ? STEP_GROUNDED : 0;
   if ((vel.y <= 0 && pos.y <= ground + snap) || pos.y < ground) {
     pos.y = ground;
@@ -86,8 +103,24 @@ export function moveBody(body: Body, solids: Solid[], dt: number): void {
   }
 }
 
+/**
+ * What of a flight of stairs is in the way: the slope that everyone walks on, every single step, or only the slope below them
+ * all, which leaves out what stands proud of it.
+ */
+export type Stairs = 'slope' | 'steps' | 'core';
+
 /** Fraction (0 to 1) along the segment where it first enters the solid, or null when it misses. */
-export function segmentVsSolid(from: Vec3, to: Vec3, s: Solid): number | null {
+export function segmentVsSolid(from: Vec3, to: Vec3, s: Solid, stairs: Stairs = 'slope'): number | null {
+  const { min, max } = s;
+  // Nearly all solids lie wholly to one side of the segment, which is quick to tell.
+  if ((from.x < min.x && to.x < min.x) || (from.x > max.x && to.x > max.x)) return null;
+  if ((from.z < min.z && to.z < min.z) || (from.z > max.z && to.z > max.z)) return null;
+  if ((from.y < min.y && to.y < min.y) || (from.y > max.y && to.y > max.y)) return null;
+  return crossing(from, to, s, stairs);
+}
+
+/** The same, for the few that are close enough to work it out. */
+function crossing(from: Vec3, to: Vec3, s: Solid, stairs: Stairs): number | null {
   let enter = 0;
   let exit = 1;
   // Each plane is given as signed distances of both ends; positive is outside.
@@ -101,15 +134,25 @@ export function segmentVsSolid(from: Vec3, to: Vec3, s: Solid): number | null {
     if (!clip(s.min[axis] - from[axis], s.min[axis] - to[axis])) return null;
     if (!clip(from[axis] - s.max[axis], to[axis] - s.max[axis])) return null;
   }
-  if (s.rise) {
-    // topAt clamps to the footprint, so work out the slope plane without clamping.
-    const axis = s.rise[1] as 'x' | 'z';
-    const slope = (s.max.y - s.min.y) / (s.max[axis] - s.min[axis]);
-    const height = (p: Vec3) =>
-      s.min.y + slope * (s.rise![0] === '+' ? p[axis] - s.min[axis] : s.max[axis] - p[axis]);
-    if (!clip(from.y - height(from), to.y - height(to))) return null;
+  if (!s.rise) return enter;
+  // topAt clamps to the footprint, so work out the slope plane without clamping.
+  const axis = s.rise[1] as 'x' | 'z', high = s.max.y - s.min.y, long = s.max[axis] - s.min[axis], steps = stepsIn(s);
+  const along = (p: Vec3) => (s.rise![0] === '+' ? p[axis] - s.min[axis] : s.max[axis] - p[axis]);
+  const above = (p: Vec3) => p.y - s.min.y - (high / long) * along(p), half = high / steps / 2;
+  const lift = { slope: 0, steps: half, core: -half }[stairs];
+  if (!clip(above(from) - lift, above(to) - lift)) return null;
+  if (stairs !== 'steps') return enter;
+  // Step number k fills everything up to its height, from its front to the far end.
+  const far = [along(from), along(to)] as const, up = [from.y - s.min.y, to.y - s.min.y] as const;
+  let best: number | null = null;
+  const start = enter, end = exit;
+  for (let k = 1; k <= steps; k++) {
+    enter = start;
+    exit = end;
+    const front = ((k - 0.5) * long) / steps, top = (k * high) / steps;
+    if (clip(front - far[0], front - far[1]) && clip(up[0] - top, up[1] - top) && (best === null || enter < best)) best = enter;
   }
-  return enter;
+  return best;
 }
 
 /** Fraction (0 to 1) along the segment where it first touches the sphere, or null when it misses. */
@@ -126,10 +169,10 @@ export function segmentVsSphere(from: Vec3, to: Vec3, centre: Vec3, radius: numb
   return t <= 1 ? t : null;
 }
 
-export function firstSolidHit(from: Vec3, to: Vec3, solids: Solid[]): number | null {
+export function firstSolidHit(from: Vec3, to: Vec3, solids: Solid[], stairs: Stairs = 'slope'): number | null {
   let best: number | null = null;
   for (const s of solids) {
-    const t = segmentVsSolid(from, to, s);
+    const t = segmentVsSolid(from, to, s, stairs);
     if (t !== null && (best === null || t < best)) best = t;
   }
   return best;
@@ -151,8 +194,12 @@ export const SPACE_REACH = 1.6;
 const ANIMAL_HEIGHT = 0.45;
 
 /** How far the nearest walls and the ceiling are around an animal, now and over the next moment on its way. */
-export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number): Space {
+export function spaceAround(all: Solid[], pos: Vec3, vel: Vec3, yaw: number): Space {
   const middle = vec(pos.x, pos.y + ANIMAL_HEIGHT, pos.z);
+  // Nothing further away than this can be met on the way to any place below.
+  const near = SPACE_REACH + 0.5 + 0.24 * Math.hypot(vel.x, vel.z);
+  const solids = all.filter(({ min, max }) =>
+    min.x <= middle.x + near && max.x >= middle.x - near && min.z <= middle.z + near && max.z >= middle.z - near && min.y <= middle.y + SPACE_REACH && max.y >= middle.y - SPACE_REACH);
   const back = vec(Math.sin(yaw), 0, Math.cos(yaw)), right = vec(back.z, 0, -back.x);
   const from = (start: Vec3, way: Vec3, far: number) => vec(start.x + way.x * far, start.y, start.z + way.z * far);
   const look = (start: Vec3, way: Vec3, far = SPACE_REACH) => (firstSolidHit(start, from(start, way, far), solids) ?? 1) * far;
@@ -176,7 +223,7 @@ export function spaceAround(solids: Solid[], pos: Vec3, vel: Vec3, yaw: number):
     const [above, below] = [1, -1].map((way) => firstSolidHit(at, vec(at.x, at.y + way * SPACE_REACH, at.z), solids)) as [number | null, number | null];
     if (above === null) continue;
     space.above = Math.min(space.above, above * SPACE_REACH);
-    // Only a floor and a ceiling together make a tunnel. A slope rises towards the animal under open sky, too.
+    // Only a floor and a ceiling together make a tunnel. Stairs rise towards the animal under open sky, too.
     if (below !== null) space.headroom = Math.min(space.headroom, (above + below) * SPACE_REACH);
   }
   return space;

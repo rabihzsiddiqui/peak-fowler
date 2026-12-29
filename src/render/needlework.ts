@@ -14,6 +14,23 @@ export type Span = (x: number, y: number) => number;
 
 const { clamp, lerp } = THREE.MathUtils;
 
+/** The value at `x` on a smooth line through the values at each of `places`, which goes on straight past both ends. */
+export function through(places: ArrayLike<number>, values: ArrayLike<number>, x: number): number {
+  const last = places.length - 1, steep = (i: number) => (values[i + 1]! - values[i]!) / (places[i + 1]! - places[i]!), up = places[last]! > places[0]!;
+  let i = 0;
+  while (i < last - 1 && x > places[i + 1]! === up) i++;
+  // At each place it is as steep as the lines on both sides of it, and most like the shorter one.
+  const slope = (k: number) => {
+    if (k === 0 || k === last) return steep(k ? k - 1 : 0);
+    const before = places[k]! - places[k - 1]!, after = places[k + 1]! - places[k]!;
+    return (steep(k - 1) * after + steep(k) * before) / (before + after);
+  };
+  const long = places[i + 1]! - places[i]!, t = (x - places[i]!) / long;
+  if (t < 0) return values[0]! + slope(0) * (x - places[0]!);
+  if (t > 1) return values[last]! + slope(last) * (x - places[last]!);
+  return lerp(values[i]!, values[i + 1]!, t * t * (3 - 2 * t)) + long * t * (1 - t) * ((1 - t) * slope(i) - t * slope(i + 1));
+}
+
 /** A smooth line through points, with short even steps. `span` measures its length. */
 export function curve(points: readonly Point[], step: number, span: Span = () => 1): Point[] {
   if (points.length < 3) return divide(points, step, span);
@@ -105,6 +122,19 @@ export function cut(outline: Point[], cell: Point): { points: Point[]; triangles
   return { points, triangles };
 }
 
+/** How far inside an outline a place is, and less than zero for one outside. `round` is how much further apart things are across than their numbers say. */
+export function within(outline: readonly Point[], [x, y]: Point, round = 1): number {
+  let least = Infinity, inside = false;
+  outline.forEach(([toX, toY], i) => {
+    const [fromX, fromY] = outline.at(i - 1)!, right = (fromX - x) * round, up = fromY - y, dx = (toX - fromX) * round, dy = toY - fromY;
+    // Every edge that lies to the right of it, at its own height, takes it in or out.
+    if (fromY > y !== toY > y && right > (dx * up) / dy) inside = !inside;
+    const along = THREE.MathUtils.clamp(-(right * dx + up * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    least = Math.min(least, (right + dx * along) ** 2 + (up + dy * along) ** 2);
+  });
+  return Math.sqrt(least) * (inside ? 1 : -1);
+}
+
 export interface Ribbon {
   /** Its width, and how far the ridge along its middle stands up, in metres. */
   width: number;
@@ -116,21 +146,36 @@ export interface Ribbon {
   aside?: number;
   /** Rounded like piping, in place of a sharp ridge. */
   round?: boolean;
+  /** It lies on something that is never seen from inside, so it needs no underside. */
+  lying?: boolean;
 }
+/** A ribbon's sides, each a row of points in pairs. They don't share points, so that every edge between them stays crisp. */
+export type Strips<T> = { left: T[]; right: T[] }[];
 
-/** How a ribbon is shaped across: so far from its middle, and so high. It is closed underneath, for cloth seen from inside. */
+/** How a ribbon is shaped across: so far from its middle, and so high. Its last side is the underside, for cloth seen from inside. */
 const RIDGE: readonly Point[] = [[-1, -0.35], [-1, 0.45], [0, 1], [1, 0.45], [1, -0.35], [-1, -0.35]];
 const ROLL: readonly Point[] = [[-1, -0.35], [-0.8, 0.65], [0, 1], [0.8, 0.65], [1, -0.35], [-1, -0.35]];
 /** A turn sharper than this is a corner with a crease across it. */
 const CORNER = 0.6;
 
-/**
- * Lays a raised ribbon along a line. It comes back as strips, each a row of points in pairs. Strips don't share points, so
- * that every edge between them stays crisp.
- */
-export function ribbon(line: readonly Point[], look: Ribbon, span: Span = () => 1): { left: Raised[]; right: Raised[] }[] {
-  const { width, height, closed = false, shape, aside = 0, round = false } = look, n = line.length;
-  const profile = round ? ROLL : RIDGE;
+/** Goes along a ribbon's joints with its outline. `place` says where a point of the outline is at a joint. */
+function strips<J extends { corner: boolean }, T>(joints: J[], { closed, round, lying }: Ribbon, place: (joint: J, point: Point) => T): Strips<T> {
+  const outline = round ? ROLL : RIDGE, n = joints.length, out: Strips<T> = [];
+  for (let f = 0; f < outline.length - (lying ? 2 : 1); f++) {
+    let strip: Strips<T>[number] | undefined;
+    for (let i = 0; i <= (closed ? n : n - 1); i++) {
+      const joint = joints[i % n]!, left = place(joint, outline[f]!), right = place(joint, outline[f + 1]!);
+      if (strip) strip.left.push(left), strip.right.push(right);
+      if (!strip || joint.corner) out.push((strip = { left: [left], right: [right] }));
+    }
+  }
+  return out.filter(({ left }) => left.length > 1);
+}
+const isCorner = (straight: number) => straight < Math.cos(CORNER);
+
+/** Lays a raised ribbon along a line on a pattern. */
+export function ribbon(line: readonly Point[], look: Ribbon, span: Span = () => 1): Strips<Raised> {
+  const { width, height, closed = false, shape, aside = 0 } = look, n = line.length;
   /** The way along from a point to the next, in metres. */
   const heading = (i: number): Point => {
     const a = line[(i + n) % n]!, b = line[(i + 1 + n) % n]!, x = (b[0] - a[0]) * span(...a), y = b[1] - a[1], long = Math.hypot(x, y) || 1;
@@ -141,22 +186,31 @@ export function ribbon(line: readonly Point[], look: Ribbon, span: Span = () => 
     // Where it turns, both sides meet on the line that halves the corner.
     const mx = -(before[1] + after[1]), my = before[0] + after[0], size = Math.max(0.35, (mx * mx + my * my) / 2);
     const wide = (width / 2) * (shape ? widthAt(shape, i / (n - (closed ? 0 : 1))) : 1);
-    return { at, across: [mx / size, my / size] as Point, wide, corner: before[0] * after[0] + before[1] * after[1] < Math.cos(CORNER) };
+    return { at, across: [mx / size, my / size] as Point, wide, corner: isCorner(before[0] * after[0] + before[1] * after[1]) };
   });
-  const place = ({ at, across, wide }: (typeof joints)[number], [side, up]: Point): Raised => {
+  return strips(joints, look, ({ at, across, wide }, [side, up]): Raised => {
     const off = (side + aside * 2) * wide;
     return [at[0] + (across[0] * off) / span(...at), at[1] + across[1] * off, up * height * Math.min(1, (wide * 2) / width + 0.15)];
-  };
-  const strips: { left: Raised[]; right: Raised[] }[] = [];
-  for (let f = 0; f < profile.length - 1; f++) {
-    let strip: (typeof strips)[number] | undefined;
-    for (let i = 0; i <= (closed ? n : n - 1); i++) {
-      const joint = joints[i % n]!, left = place(joint, profile[f]!), right = place(joint, profile[f + 1]!);
-      if (strip) strip.left.push(left), strip.right.push(right);
-      if (!strip || joint.corner) strips.push((strip = { left: [left], right: [right] }));
-    }
-  }
-  return strips.filter(({ left }) => left.length > 1);
+  });
+}
+
+/** A place on something in space, and the way out from it there. */
+export interface Spot {
+  at: THREE.Vector3;
+  out: THREE.Vector3;
+}
+/** Lays a raised ribbon through places in space, for what no flat pattern fits. */
+export function band<S extends Spot>(line: readonly S[], look: Ribbon): Strips<S> {
+  const { width, height, closed = false, shape, aside = 0 } = look, n = line.length;
+  const heading = (i: number) => line[(i + 1 + n) % n]!.at.clone().sub(line[(i + n) % n]!.at).normalize();
+  const joints = line.map((spot, i) => {
+    const before = closed || i > 0 ? heading(i - 1) : heading(i), after = closed || i < n - 1 ? heading(i) : before, both = before.clone().add(after);
+    const wide = (width / 2) * (shape ? widthAt(shape, i / (n - (closed ? 0 : 1))) : 1);
+    return { spot, across: new THREE.Vector3().crossVectors(spot.out, both).divideScalar(Math.max(0.35, both.lengthSq() / 2)), wide, corner: isCorner(before.dot(after)) };
+  });
+  return strips(joints, look, ({ spot, across, wide }, [side, up]) => ({
+    ...spot, at: spot.at.clone().addScaledVector(across, (side + aside * 2) * wide).addScaledVector(spot.out, up * height * Math.min(1, (wide * 2) / width + 0.15)),
+  }));
 }
 
 function widthAt(shape: readonly number[], t: number): number {
@@ -164,8 +218,8 @@ function widthAt(shape: readonly number[], t: number): number {
   return lerp(shape[i]!, shape[i + 1]!, at - i);
 }
 
-/** Makes ribbons into one mesh's shape. `place` puts a point of the pattern where it goes. */
-export function trims(ribbons: ReturnType<typeof ribbon>, place: (at: Raised, out: THREE.Vector3) => void): THREE.BufferGeometry {
+/** Makes ribbons into one mesh's shape. `place` puts a point of them where it goes. */
+export function trims<T = Raised>(ribbons: Strips<T>, place: (at: T, out: THREE.Vector3) => void): THREE.BufferGeometry {
   const positions: number[] = [], index: number[] = [], point = new THREE.Vector3();
   for (const { left, right } of ribbons) {
     left.forEach((_, i) => {
@@ -211,6 +265,20 @@ export class Needlework {
     this.stroke(colour, path, 'rgb(255 255 255 / 0.16)', width * 0.45);
     this.stroke(height, path, 'rgb(96 96 96)', width + 3);
     [150, 176, 192, 200].forEach((level, i) => this.stroke(height, path, `rgb(${level} ${level} ${level})`, width * (1 - i * 0.2)));
+  }
+
+  /** The same along the inside of a shape's edge, so that its outline stays sharp at every corner. */
+  hem(shape: Path2D, edge: Path2D, color: string, width: number): void {
+    const { colour, height } = this, wide = width * 2;
+    for (const c of [colour, height]) c.save(), c.clip(shape);
+    this.stroke(colour, edge, 'rgb(14 14 46 / 0.3)', wide * 1.35);
+    this.stroke(colour, edge, 'rgb(20 20 52 / 0.65)', wide + 2);
+    this.stroke(colour, edge, color, wide);
+    this.stroke(colour, edge, 'rgb(255 255 255 / 0.16)', wide * 0.72);
+    this.stroke(colour, edge, color, wide * 0.28);
+    this.stroke(height, edge, 'rgb(96 96 96)', wide + 3);
+    for (const [level, share] of [[150, 1], [176, 0.9], [192, 0.8], [200, 0.7], [192, 0.3], [176, 0.2], [150, 0.1]] as const) this.stroke(height, edge, `rgb(${level} ${level} ${level})`, wide * share);
+    for (const c of [colour, height]) c.restore();
   }
 
   /** A sewn seam: a thin sunken line. With `ends` it comes up out of the cloth at the first and sinks into it again at the second. */
