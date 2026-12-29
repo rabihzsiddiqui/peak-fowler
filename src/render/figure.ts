@@ -5,6 +5,7 @@ import type { Player } from '../sim/game';
 import type { Change, Shine } from './change';
 import type { Heard } from './expression';
 import type { Force } from './flick';
+import type { Cloth } from './garb';
 import type { Morph } from './morph';
 
 /** What a moving figure needs to know to pose itself for a frame. */
@@ -33,6 +34,8 @@ export interface Figure {
   focus?: THREE.Object3D;
   /** Between a hunter's eyes, for your view to leave from and return to. */
   eyes?: THREE.Object3D;
+  /** What a long sleeve is made of, for the arm that is seen in first person. */
+  sleeve?(): Cloth;
   /** Called when the player casts, so the arm can strike. `force` is how hard a Bolt is thrown. */
   cast?(spell: SpellId, charge: number, force?: Force): void;
   update(p: Player, motion: Motion): void;

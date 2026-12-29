@@ -6,6 +6,7 @@ import { gathered, openHand } from './figure';
 import { Shine } from './change';
 import { Flame } from './flame';
 import { Flick, type Force, releaseOf } from './flick';
+import type { Cloth } from './garb';
 import { Hand } from './hand';
 import { handIdle, Idle } from './idle';
 import { HandChain } from './jewellery';
@@ -13,6 +14,8 @@ import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
 import { atPeak, BRUTE, flareSprite, glowSprite, LEATHER, magicColour, OVERCHARGED, shaded, SKIN, surface } from './palette';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { grid } from './shape';
+import { clothOn, makeSleeve } from './sleeve';
+import { surfaceRay } from './surfaceRay';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
 // moves every joint from one gesture to the next.
@@ -239,7 +242,8 @@ export class CastingArm {
   private wasFull = false;
   private time = 0;
 
-  constructor(private hunter: HunterId) {
+  /** `cloth` is for a long sleeve. Without it the arm is bare. */
+  constructor(private hunter: HunterId, cloth?: Cloth) {
     const { size, tint, nail } = HANDS[hunter];
     this.flick = new Flick(hunter);
     this.hand = new Hand(tint, nail, hunter === 'tusk');
@@ -255,9 +259,10 @@ export class CastingArm {
       parent.add(mesh);
       return mesh;
     };
-    const skin = surface(SKIN[hunter], { roughness: 0.52, rim: 0.35 });
-    add(this.hand.root, this.hand.forearm(), skin);
-    if (hunter === 'kestrel') this.chain = new HandChain(this.hand);
+    const ray = surfaceRay(this.hand.skin.geometry);
+    if (cloth) this.hand.root.add(makeSleeve(this.hand, cloth, ray));
+    else add(this.hand.root, this.hand.forearm(), surface(SKIN[hunter], { roughness: 0.52, rim: 0.35 }));
+    if (hunter === 'kestrel') this.chain = new HandChain(this.hand, ray, cloth && clothOn);
     else this.dressTusk(add);
 
     this.magic.add(this.halo, this.core, this.flare, this.light, this.flame.mesh, ...this.motes);

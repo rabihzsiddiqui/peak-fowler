@@ -103,6 +103,8 @@ interface Panel {
   paired?: boolean;
   /** Its top edge sinks into the bodice, which it carries on from. */
   tucked?: boolean;
+  /** Its top edge ends under other panels, and lies low enough not to come through them. */
+  under?: boolean;
   /** Seams along the middle of it. */
   seams?: Point[][];
   /** Anything else painted on it. */
@@ -155,17 +157,17 @@ const panels = ({ front, side, back }: Tracing): Panel[] => [
     { through: [[2.05, 0.97]] },
   ] },
   // A blue panel over her right thigh, and a shorter one over her left, which is hardly seen.
-  { layer: 2, dye: 'blue', seams: [front([200, 470], [196, 510], [190, 556])], edges: [
-    { through: [[1, 0.98], [0.1, 0.98]] },
+  { layer: 2, dye: 'blue', under: true, seams: [front([200, 470], [196, 510], [190, 556])], edges: [
+    { through: [[1, 1.02], [0.1, 1.02]] },
     { through: front([232, 510]) },
     { through: front([222, 530], [205, 546], [187, 567], [171, 584]), trim: 'deep', width: 0.0095 },
-    { through: [[1.02, 0.74], [1, 0.98]] },
+    { through: [[1.02, 0.74], [1, 1.02]] },
   ] },
-  { layer: 2, dye: 'blue', edges: [
-    { through: [[-0.1, 0.98], [-1, 0.98]] },
+  { layer: 2, dye: 'blue', under: true, edges: [
+    { through: [[-0.1, 1.02], [-1, 1.02]] },
     { through: [[-0.95, 0.8]] },
     { through: front([300, 524], [285, 512], [262, 506]), trim: 'deep', width: 0.006 },
-    { through: [[-0.1, 0.98]] },
+    { through: [[-0.1, 1.02]] },
   ] },
   // The middle of her back carries on from the bodice and parts into two tails with ivory ends.
   { layer: 2, dye: 'blue', paired: true, tucked: true, seams: [[[Math.PI - 0.002, 1.03], [Math.PI - 0.002, 0.9], [Math.PI - 0.002, 0.77]], back([966, 470], [976, 560], [1000, 650])], edges: [
@@ -272,6 +274,8 @@ const ornaments = ({ front, side, back }: Tracing): Ornament[] => [
 const raised = (layer: number, y: number) => 0.0006 + layer * (0.0004 + 0.0007 * smoothstep(1.01 - y, 0, 0.04) + 0.013 * Math.max(0, 0.99 - y));
 /** How far the top of a panel that carries on from the bodice sinks into it. */
 const tucked = (y: number) => -0.011 * smoothstep(y, 1.02, 1.06);
+/** How far the top of a panel that ends under others sinks away from them. */
+const under = (y: number) => -0.004 * smoothstep(y, 0.88, 0.95);
 
 /** All of a panel's outline, and the lines that its trims follow. */
 function outline(panel: Panel, span: (x: number, y: number) => number) {
@@ -455,7 +459,7 @@ function sew(body: Body, sheet: Sheet): Omit<Sewn, 'facing'> {
     for (const side of panel.paired ? [1, -1] : [1]) {
       const flip = (points: readonly Point[]) => (side > 0 ? points : mirror(points));
       const { points, triangles } = cut([...flip(line)], CELL);
-      const ids = points.map(([a, y]) => cloth.add(lay([a, y, raised(panel.layer, y) + (panel.tucked ? tucked(y) : 0)]), holds(a, y), (x + (a * side - left) * across) / SIZE[0], 1 - (down0 + (top - y) * down) / SIZE[1]));
+      const ids = points.map(([a, y]) => cloth.add(lay([a, y, raised(panel.layer, y) + (panel.tucked ? tucked(y) : panel.under ? under(y) : 0)]), holds(a, y), (x + (a * side - left) * across) / SIZE[0], 1 - (down0 + (top - y) * down) / SIZE[1]));
       cloth.join(...triangles.map((i) => ids[i]!));
       // Where it leaves the bodice it is lit like the bodice, so that the two read as one piece of cloth.
       if (panel.tucked) points.forEach(([a, y], i) => smooth.push([ids[i]!, smoothstep(y, 0.93, 1.04), body.near('bodice', body.onTorso(a, y, 0, skin)).out]));

@@ -370,7 +370,7 @@ export class View {
     this.rayCasts = [];
 
     if (this.arm) this.armScene.remove(this.arm.group);
-    this.arm = new CastingArm(game.players[0]!.hunter);
+    this.arm = new CastingArm(game.players[0]!.hunter, this.avatars[0]!.hunter.sleeve?.());
     this.armScene.add(this.arm.group);
     this.formBlend = this.through = this.lowered = this.rush = this.gust = this.quake = 0;
     this.carry = new Carry(game.players[0]!.hunter);

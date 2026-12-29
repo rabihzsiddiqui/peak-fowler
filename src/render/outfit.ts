@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Body } from './body';
 import { makeCape } from './cape';
 import type { Sheet } from './fabric';
-import { ARM, deep, garbCloth, onBodice, onSleeve, REACH, trimmings, type Trimming } from './garb';
+import { ARM, type Cloth, deep, garbCloth, onBodice, onSleeve, REACH, trimmings, type Trimming } from './garb';
 import { cutStone, FRAME, gemstone, worn } from './gem';
 import { Gilding } from './gilding';
 import { jewels } from './jewels';
@@ -70,6 +70,9 @@ export interface Outfit {
   skirt: Sheet;
   cape: Sheet;
 }
+
+/** The cloth of her sleeves, for the arm that she sees in front of her. */
+export const sleeveCloth = (body: Body, dyes: Dyes): Cloth => ({ material: garbCloth(body, dyes, frameOn(body)), place: (angle, down) => onSleeve(body, angle, down) });
 
 export function dress(body: Body, dyes: Dyes): Outfit {
   finery ??= makeFinery(body);

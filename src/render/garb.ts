@@ -115,6 +115,9 @@ export function onSleeve(body: Body, angle: number, down: number): Point {
   return [bodice + (1 - bodice) * lerp(margin, 1 - margin, angle / (Math.PI * 2) + 0.5), 1 - (down - from) / (to - from)];
 }
 
+/** How far down the sleeve its hem is, by the way round. It comes to a point on the back of her hand. The same line is in tools/sew-sleeves.mjs. */
+export const cuffAt = (angle: number) => 2.05 + 0.15 * Math.max(0, 1 - Math.abs(angle) / 1.25) - 0.03 * THREE.MathUtils.smoothstep(Math.abs(angle), 1.2, Math.PI);
+
 type Place = (point: Point) => Point;
 /** What the painting of both parts needs: shapes on the picture, and soft shade. */
 class Brush {
@@ -376,7 +379,7 @@ function paintSleeve(art: Needlework, body: Body, dyes: Dyes): void {
     art.seam(path(bow([[-50, 1.1], [-92, 1.02], [-128, 0.92]])), 0.45, 2);
     // The hem: a silver edge that comes to a point on the back of her hand.
     const wrist: Point[] = [];
-    for (let a = -180; a <= 180; a += 6) wrist.push([a, 2.03 + 0.15 * Math.max(0, 1 - Math.abs(degToRad(a)) / 1.25) - 0.03 * THREE.MathUtils.smoothstep(Math.abs(degToRad(a)), 1.2, Math.PI)]);
+    for (let a = -180; a <= 180; a += 6) wrist.push([a, cuffAt(degToRad(a)) - 0.02]);
     brush.shade(undefined, path(wrist), 'rgb(4 4 30 / 0.55)', 20, 16);
     c.strokeStyle = EDGE, c.lineWidth = 22, c.stroke(path(wrist.map(([a, s]) => [a, s + 0.014])));
     art.seam(path(wrist.map(([a, s]) => [a, s - 0.011])), 0.9, 2.2);
@@ -387,6 +390,11 @@ function paintSleeve(art: Needlework, body: Body, dyes: Dyes): void {
 /** The same for every Kestrel, and one picture for each set of dyes. */
 const pictures = new Map<number, THREE.Texture>();
 let seams: THREE.Texture | undefined;
+/** The cloth of her sleeves, and where a place on her arm is on its picture: the way round it, and how far down. */
+export interface Cloth {
+  material: THREE.Material;
+  place(angle: number, down: number): Point;
+}
 /** The cloth of her bodice and sleeves. */
 export function garbCloth(body: Body, dyes: Dyes, frame: Trimming[]): THREE.MeshStandardMaterial {
   let map = pictures.get(dyes.blue);

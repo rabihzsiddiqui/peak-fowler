@@ -14,7 +14,7 @@ import type { Force } from './flick';
 import { buildHair } from './hair';
 import { kestrelLooks, kestrelMouth } from './kestrelLooks';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
-import { dress, type Outfit } from './outfit';
+import { dress, type Outfit, sleeveCloth } from './outfit';
 import { skinOn } from './skin';
 import { HOLDERS } from './skirt';
 import { dyes, glowSprite, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS } from './palette';
@@ -105,15 +105,15 @@ const HEAD = 1.106;
 
 /** Her parts, matched with the falcon's in bird.ts. Her hair counts as part of her head, and her skirt becomes the tail. */
 const ANATOMY: Anatomy = {
-  torso: { bone: 'spine_02', at: [0, 1.15, -0.03], size: [0.26, 0.6, 0.2] },
-  head: { bone: 'head', at: [0, 1.625, -0.04], size: [0.2, 0.24, 0.23] },
+  torso: { bone: 'spine_02', at: [0, 1.15, -0.015], size: [0.25, 0.6, 0.2] },
+  head: { bone: 'head', at: [0, 1.64, -0.01], size: [0.2, 0.24, 0.23] },
   tail: { bone: 'pelvis', at: [0, 0.66, 0.08], size: [0.5, 0.8, 0.46] },
 };
 for (const [s, side] of [['l', -1], ['r', 1]] as const) {
-  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.148, 1.37, -0.02], to: [side * 0.301, 1.206, -0.024], size: [0.075, 0.075], flat: true };
-  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.301, 1.206, -0.024], to: [side * 0.408, 1.088, -0.156], size: [0.055, 0.055], flat: true };
-  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.408, 1.088, -0.156], to: [side * 0.46, 1.0, -0.27], size: [0.06, 0.035], flat: true };
-  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.072, 0.964, -0.013], to: [side * 0.066, 0.581, -0.046], size: [0.13, 0.14] };
+  ANATOMY[`upper_${s}`] = { bone: `upperarm_${s}`, from: [side * 0.126, 1.38, 0.015], to: [side * 0.289, 1.206, 0.011], size: [0.075, 0.075], flat: true };
+  ANATOMY[`fore_${s}`] = { bone: `lowerarm_${s}`, from: [side * 0.289, 1.206, 0.011], to: [side * 0.413, 1.068, -0.143], size: [0.055, 0.055], flat: true };
+  ANATOMY[`hand_${s}`] = { bone: `hand_${s}`, from: [side * 0.413, 1.068, -0.143], to: [side * 0.465, 0.98, -0.257], size: [0.06, 0.035], flat: true };
+  ANATOMY[`thigh_${s}`] = { bone: `thigh_${s}`, from: [side * 0.072, 0.974, -0.013], to: [side * 0.066, 0.581, -0.046], size: [0.13, 0.14] };
   ANATOMY[`shin_${s}`] = { bone: `calf_${s}`, from: [side * 0.066, 0.581, -0.046], to: [side * 0.055, 0.133, -0.023], size: [0.08, 0.09] };
   ANATOMY[`foot_${s}`] = { bone: `foot_${s}`, from: [side * 0.055, 0.133, -0.023], to: [side * 0.061, 0.01, -0.16], size: [0.08, 0.07] };
 }
@@ -164,7 +164,7 @@ export class Hero implements Figure {
   private still = 0;
 
   /** `cloth` is the colour of her alternate look, for her hair and clothes. */
-  constructor(cloth?: number) {
+  constructor(private cloth?: number) {
     this.group.add(this.figure);
     shaded(skinOn(this.body));
     const mouth = kestrelMouth(this.body);
@@ -188,6 +188,9 @@ export class Hero implements Figure {
     this.gathering = new Gathering('air', this.shine);
     this.group.add(this.gathering.group);
   }
+
+  /** What her sleeves are made of, for the arm that is seen in first person. */
+  sleeve = () => sleeveCloth(this.body, dyes(this.cloth));
 
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);

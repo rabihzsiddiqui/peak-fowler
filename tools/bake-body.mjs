@@ -252,21 +252,45 @@ for (const v of whole.verts) {
 }
 const isHead = (f, verts) => f.every((i) => verts[i].p.y > NECK - 0.012 && Math.abs(verts[i].p.x) < 0.11);
 const baseHead = pick(whole, whole.faces.filter((f) => isHead(f, whole.verts)));
+baseHead.verts = baseHead.verts.map((v) => ({ ...v, p: v.p.clone() }));
 // Below her neck only her legs and hands are bare. Her skin runs on for a bit under the edge of her clothes, and ends inside her shoes.
-const skin = clip(pick(whole, whole.faces.filter((f) => !isHead(f, whole.verts))), (p) => {
+const skin = clip(whole, (p) => {
   if (Math.abs(p.x) > 0.2 || (p.y > 1.2 && Math.abs(p.x) > 0.1 && inBodice(p) < 0)) return (downArm(arm, p) - 1.88) * 0.2;
-  if (p.y > NECK - 0.03) return 1;
-  return Math.min(0.003 - inBodice(p), Math.max(p.y - 0.04, p.z + 0.036));
+  return p.y > NECK - 0.03 ? -1 : Math.min(0.003 - inBodice(p), Math.max(p.y - 0.04, p.z + 0.036));
 });
 
-// Under the collar her neck is a little slimmer, so that it can't show through, but for the front, where the collar is open.
-for (const v of [...skin.verts, ...baseHead.verts]) if (v.p.y > NECK - 0.05 && Math.abs(v.p.x) < 0.11) {
-  const open = v.p.z < 0 ? Math.exp(-((v.p.x / 0.011) ** 2)) * smoothstep(v.p.y, 1.448, 1.462) : 0;
-  v.p.addScaledVector(v.n, -0.006 * (1 - smoothstep(v.p.y, NECK, NECK + 0.03)) * (1 - open));
+// Her neck is the body's own, from under her collar up into the face that is made below.
+const JAW = CHIN();
+const neck = clip({ faces: whole.faces, verts: whole.verts.map((v) => ({ ...v, p: v.p.clone() })) }, (p) => Math.min(p.y - NECK + 0.03, JAW + 0.014 - p.y, p.z + 0.042, 0.11 - Math.abs(p.x)));
+for (const { p, n } of neck.verts) {
+  const front = Math.exp(-((p.x / 0.011) ** 2)) * smoothstep(-p.z, 0, 0.01) * smoothstep(p.y, 1.448, 1.462);
+  // Under the collar it is a little slimmer, so that it can't show through, but for the front, where the collar is open.
+  p.addScaledVector(n, -0.006 * (1 - smoothstep(p.y, NECK, NECK + 0.03)) * (1 - front));
+  p.y += 0.009 * smoothstep(p.y, JAW - 0.024, JAW - 0.004);
 }
 for (const v of baseHead.verts) v.p.z -= heldBack(v.p.y);
 const { head, eyes, lashes, irises, mouth } = sculptFace({ source: baseHead, eyeLevel: cube('joint-l-eye').y, cut: NECK - 0.014, clip, loops, normals });
 for (const p of new Set([...head.verts, ...eyes.verts, ...lashes.verts].map((v) => v.p).concat(irises))) p.z += heldBack(p.y);
+
+/** How far each point of the lower face stands out from her neck. Where the two meet, they take the light the same way. */
+const clear = new Map();
+{
+  const parts = neck.faces.flatMap((f) => Array.from({ length: f.length - 2 }, (_, k) => [f[0], f[k + 1], f[k + 2]].map((i) => neck.verts[i]))), ray = new THREE.Ray(), hit = V(), part = V(), light = V();
+  for (const { p, n } of head.verts) {
+    if (p.y > JAW + 0.03) continue;
+    ray.origin.set(0, p.y, 0.01), ray.direction.set(p.x, 0, p.z - 0.01).normalize();
+    let far = 0;
+    for (const [a, b, c] of parts) {
+      if (!ray.intersectTriangle(a.p, b.p, c.p, false, hit) || hit.distanceTo(ray.origin) < far) continue;
+      far = hit.distanceTo(ray.origin);
+      THREE.Triangle.getBarycoord(hit, a.p, b.p, c.p, part);
+      light.set(0, 0, 0).addScaledVector(a.n, part.x).addScaledVector(b.n, part.y).addScaledVector(c.n, part.z);
+    }
+    if (!far) continue;
+    clear.set(p, p.distanceTo(ray.origin) - far);
+    n.lerp(light, 1 - smoothstep(clear.get(p), 0, 0.006)).normalize();
+  }
+}
 
 // ---- Shoes ----
 const corner = V(), part = V(), plane = new THREE.Triangle();
@@ -384,10 +408,11 @@ const header = {
   picture: PICTURE,
   collar: collar.filter((_, i) => i % Math.ceil(collar.length / 40) === 0 || i === collar.length - 1).map((at) => at.map((x) => +x.toFixed(4))),
 };
-// Her hair covers the back and the top of her head, so that part is left out: how far back it is kept, at each height from her eyes.
+// Her hair covers the back and the top of her head, and her neck its lower end, so those parts are left out: how far back it is kept, at
+// each height from her eyes.
 const COVERED = [[-0.04, 0.08], [-0.03, 0.04], [-0.01, 0.031], [0, 0.02], [0.011, -0.028], [0.021, -0.053], [0.082, -0.06], [0.092, -0.11]];
 const kept = (y) => { const i = y > COVERED.at(-1)[0] ? COVERED.length - 1 : COVERED.findIndex(([h]) => h >= y), [[a, from], [b, to]] = [COVERED[i - 1], COVERED[i]]; return lerp(from, to, clamp((y - a) / (b - a), 0, 1)); };
-const shown = clip(head, (p) => (p.y - header.head.eyes < -0.04 ? 1 : kept(p.y - header.head.eyes) - p.z));
-writeModel(new URL('body.bin', OUT), header, { skin, head: shown, eyes, lashes, bodice: garb, shoes, gilt });
+const shown = clip(head, (p) => (p.y - header.head.eyes < -0.04 ? Math.min(p.y - JAW + 0.012, clear.get(p) ?? 1) : kept(p.y - header.head.eyes) - p.z));
+writeModel(new URL('body.bin', OUT), header, { skin, head: join(shown, neck), eyes, lashes, bodice: garb, shoes, gilt });
 console.log(header.head, header.heels, 'bust', bust.toFixed(3));
 for (const n of ['head', 'neck_01', 'upperarm_r', 'lowerarm_r', 'hand_r', 'spine_01', 'pelvis', 'thigh_r', 'calf_r', 'foot_r']) console.log(n.padEnd(12), joint(n).toArray().map((x) => x.toFixed(3)).join(' '));

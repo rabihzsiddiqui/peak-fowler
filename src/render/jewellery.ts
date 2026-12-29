@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { DIGITS, type Hand } from './hand';
 import { HERO, shaded, surface } from './palette';
 import { grid } from './shape';
-import { surfaceRay } from './surfaceRay';
+import type { Ray } from './surfaceRay';
 
 // The gold hand chain: a bangle at the wrist, chains wrapping to a gem on the back of the hand,
 // and more chains from the gem down to a ring. Lengths are in metres, in the hand's own space.
 
 const BANGLE = 0.03;
-const GEM = new THREE.Vector2(0.001, -0.044);
+const GEM = new THREE.Vector2(0.001, -0.046);
 const LINK = 0.0021;
 
 /** A place on the skin that moves with it. */
@@ -20,12 +20,10 @@ interface Spot {
 
 export class HandChain {
   private chains: { spots: Spot[]; links: THREE.InstancedMesh }[] = [];
-  private ray: ReturnType<typeof surfaceRay>;
   private gold = surface(HERO.gold, { metalness: 0.9, roughness: 0.28 });
 
-  constructor(private hand: Hand) {
-    // Everything is fitted to the hand at rest.
-    this.ray = surfaceRay(hand.skin.geometry);
+  /** Everything is fitted to the hand at rest. `cloth` is how far a sleeve stands off the skin, by the way round from the back of the hand and along the arm. */
+  constructor(private hand: Hand, private ray: Ray, private cloth: (angle: number, z: number) => number = () => 0) {
     this.addBangle();
     this.addGem();
     const ring = this.addRing();
@@ -92,9 +90,9 @@ export class HandChain {
     return { rest: point.addScaledVector(normal, lift), vertex, normal };
   }
 
-  /** The skin around the hand's long axis. A quarter turn is the back of the hand. */
-  private around(middle: THREE.Vector3, angle: number, lift?: number): Spot {
-    return this.hit(middle, new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0), lift);
+  /** The skin, or the cloth on it, around the hand's long axis. A quarter turn is the back of the hand. */
+  private around(middle: THREE.Vector3, angle: number, lift = 0.0006): Spot {
+    return this.hit(middle, new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0), lift + this.cloth(angle - Math.PI / 2, middle.z));
   }
 
   /** The back of the hand, seen from straight above. */
