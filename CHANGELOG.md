@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 13
 
+- **13.50** (2026-12-29) Tusk handles Ember with his whole body, as others see him. He carries the flame out on his palm, clear of himself, also on the run and in a double jump. Charging, he bends down, heaves the fire up beside his shoulder and holds his other claw out at his target, and a full charge presses him into his knees. Then he hurls it over the top like a boulder, and the fire burns in his hand until it leaves. He has a new quick throw as well
 - **13.40** (2026-12-29) You can tell from across the arena which spell someone holds: Bolt is a ball of blue light with sparks flying around it, Ember a flame and Ray a small yellow sun. They light up the arm and body beside them, and look larger from far away. Ray's sun sinks after a shot and comes back as it is ready again
 - **13.32** (2026-12-29) Heat distortion stays off for everyone who had turned the graphics down before it existed
 - **13.31** (2026-12-29) Ember in the air looks better up close: a smooth, white-hot heart in broad flames that rise

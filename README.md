@@ -70,6 +70,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `sparks.ts` has the trails and bursts of the hunters' spells, and the flames on whoever burns.
     - `props.ts` has the pickups and the jump pads.
     - `lob.ts` is the timing of Ember's throw, shared by the hand, the body and the fireball.
+    - `hurl.ts` is how a heavy body carries, charges and throws fire without burning itself, as everyone else sees it. `tuskHurl.ts` has Tusk's poses for it: every moment of the charge, the quick throw and the full one.
     - `flick.ts` is the cast of a quick Bolt in first person: the arm, the wrist and each finger, and how one shot flows into the next.
     - `downfall.ts` is what is seen when someone is defeated.
     - `splash.ts` is a charged Bolt landing: a flash, splinters of light, and threads of it that fork over the surface it struck.
