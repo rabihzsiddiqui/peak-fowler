@@ -13,6 +13,7 @@ import { handIdle, Idle } from './idle';
 import { HandChain } from './jewellery';
 import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
 import { atPeak, BRUTE, glowSprite, LEATHER, magicColour, OVERCHARGED, shaded, SKIN, SPELL_COLOURS, surface } from './palette';
+import { GOLDEN } from './radiance';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { grid } from './shape';
 import { Streak } from './streak';
@@ -529,20 +530,20 @@ export class CastingArm {
 
   /** The light of Bolt and Ray: how large and how bright each is in this frame. */
   private conjure(p: Player, color: THREE.Color, gilt: number, ready: number, recoil: number, dt: number): void {
-    const { swell, pop, flash, opened } = this, star = flash * STAR[this.force], bolt = p.spell === 'bolt', charge = bolt ? p.charge : 0;
+    const { swell, pop, flash, opened } = this, star = flash * STAR[this.force], bolt = p.spell === 'bolt', charge = bolt ? p.charge : 0, gold = Math.max(swell, gilt);
     // It leaves with the cast, then gathers again.
     this.bolt.update({
-      held: bolt, color: bolt ? color : BLUE,
+      held: bolt, color: bolt ? TINT.copy(color).lerp(GOLDEN, gold) : BLUE,
       ball: bolt ? (0.0145 + charge * 0.0195 + swell * 0.007 + pop * 0.01) * (1 - recoil * 0.75) : 0.0145,
       reach: 0.055 + charge * 0.065 + (bolt ? swell * 0.03 + pop * 0.045 + star * 0.11 : 0), behind: 0.1 + 0.02 * opened,
-      lit: 1, charge, heat: bolt ? Math.max(swell, pop) : 0, burst: bolt ? swell * 0.5 + star * 1.6 + pop : 0, gold: Math.max(swell, gilt), gather: 1,
+      lit: 1, charge, heat: bolt ? Math.max(swell, pop) : 0, burst: bolt ? swell * 0.5 + star * 1.6 + pop : 0, gold, gather: 1,
     }, dt);
     const ray = p.spell === 'ray', left = ray ? Math.max(this.lit, flash) : 1;
     this.ray.update({
       held: ray, color: ray ? color : YELLOW, ball: 0.0085 * (0.5 + 0.5 * left) + (ray ? pop * 0.003 : 0), reach: 0.054 * (0.6 + 0.4 * left) + (ray ? pop * 0.02 + flash * 0.02 : 0), behind: 0.012,
       lit: left, charge: 0, heat: ray ? pop : 0, burst: ray ? pop * 0.5 : 0, gold: 0, gather: ray ? THREE.MathUtils.smoothstep(ready, 0.45, 1) : 1,
     }, dt);
-    if (bolt) this.firelight.update(dt, 'bolt', this.bolt.glow * (1 - recoil * 0.4), this.bolt.mesh.getWorldPosition(HEART), 0.07 + charge * 0.06, 1 + charge * 1.2 + swell + pop + star * 1.5, Math.max(swell, gilt));
+    if (bolt) this.firelight.update(dt, 'bolt', this.bolt.glow * (1 - recoil * 0.4), this.bolt.mesh.getWorldPosition(HEART), 0.07 + charge * 0.06, 1 + charge * 1.2 + swell + pop + star * 1.5, gold);
     else if (ray) this.firelight.update(dt, 'ray', this.ray.glow, this.ray.mesh.getWorldPosition(HEART), 0.06, 1 + pop);
   }
 }
@@ -575,7 +576,7 @@ function mix(from: Gesture, to: Gesture, amount: number): Gesture {
 
 const LIFT = new THREE.Vector3(), MOVES = new THREE.Vector3(), RISE = new THREE.Vector3();
 const WHITE = new THREE.Color(0xffffff), BLUE = new THREE.Color(SPELL_COLOURS.bolt), YELLOW = new THREE.Color(SPELL_COLOURS.ray);
-const GILDED = new THREE.Color(OVERCHARGED);
+const GILDED = new THREE.Color(OVERCHARGED), TINT = new THREE.Color();
 
 function blend(from: number[], to: number[], amount: number): void {
   to.forEach((v, i) => (from[i]! += (v - from[i]!) * amount));

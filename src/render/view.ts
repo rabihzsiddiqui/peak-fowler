@@ -949,7 +949,7 @@ export class View {
         continue;
       }
       const flown = velocity.clone().multiplyScalar(-TICK * joined);
-      const seen = this.bolts.show(shot.id, { place, start: launch.start, hand: launch.hand, velocity, size: 0.6 + shot.size * 7, charge: shot.charge, over: shot.over });
+      const seen = this.bolts.show(shot.id, { place, start: launch.start, hand: launch.hand, velocity, size: 0.6 + shot.size * 7, charge: shot.charge, over: shot.over, yours: !shot.owner && !this.outside });
       // Right before the eye, motes would be large blobs.
       if (shot.over && joined > 0.3) this.sparks.spray(often(240, dt), seen, GLITTER, flown);
       this.spellLights.shine(seen, shot.over ? OVERCHARGED : SPELL_COLOURS.bolt, lit);

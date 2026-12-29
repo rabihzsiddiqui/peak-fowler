@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { noise } from './fire';
-import { OVERCHARGED, SPELL_COLOURS } from './palette';
-import { RADIANCE } from './radiance';
+import { SPELL_COLOURS } from './palette';
+import { GOLDEN, RADIANCE } from './radiance';
 
 /*
  * Every Bolt in the air: a streak of light with strands that swirl around the way it came. The strands stay where they are
@@ -31,8 +31,8 @@ varying float bright, gold, run, spot;
 vec3 path(float far) { return mix(hand.xyz, from.xyz + way.xyz * far, min(1.0, far / joins)); }
 /** Close to the eye it would look huge, so it grows to its full size on the way. */
 float grown(float far) { return 0.17 + 0.83 * min(1.0, far / joins); }
-/** How far around a strand has got. It counts the metres that can be seen, as a Bolt seems slow while it leaves the hand. */
-float around(float far) { return min(far, far * far / joins) * 6.2832 / swirl.y; }
+/** How far around a strand has got. From behind the hand that lets go of it a Bolt seems slow at first, so there it only counts the metres that can be seen. */
+float around(float far) { return mix(far, min(far, far * far / joins), own.w) * 6.2832 / swirl.y; }
 void main() {
   kind = part.x;
   at = position.xy;
@@ -55,12 +55,14 @@ void main() {
   } else {
     float back = part.z, far = from.w - back * swirl.x;
     spot = clamp(far, 0.0, way.w);
-    float large = grown(spot);
+    float large = mix(min(1.0, 0.25 + spot * 0.4), grown(spot), own.w);
+    // Behind your own hand they leave the palm as one and open on the way. Already spread there, they would bend sharply.
+    float open = mix(large, smoothstep(0.0, 0.5, spot / joins) * (0.3 + 0.7 * min(1.0, spot / joins)), own.w);
     // It is nowhere before it left the hand, or beyond where it struck.
     bright = step(0.0, far) * step(far, way.w);
     vec3 side = normalize(cross(way.xyz, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0)), up = cross(side, way.xyz);
     // No two strands are alike, or they would look like a braid.
-    float wide = swirl.z * large * (0.3 + 0.7 * smoothstep(0.0, 0.3, back)) * (0.8 + 0.7 * back) * (1.0 + 0.3 * sin(spot * 1.7 + part.y * 2.4 + own.x * 3.0)) * step(1.5, kind);
+    float wide = swirl.z * open * (0.3 + 0.7 * smoothstep(0.0, 0.3, back)) * (0.8 + 0.7 * back) * (1.0 + 0.3 * sin(spot * 1.7 + part.y * 2.4 + own.x * 3.0)) * step(1.5, kind);
     float strand = own.x + part.y * 2.0944 + back * 1.5, turn = strand + around(spot), next = spot + 0.04 * swirl.y;
     vec3 place = path(spot) + (side * cos(turn) + up * sin(turn)) * wide;
     turn = strand + around(next);
@@ -147,6 +149,8 @@ export interface Flying {
   /** How far it was charged, from 0 to 1, and whether it is golden. */
   charge: number;
   over: boolean;
+  /** Whether it left the hand right before your eyes. */
+  yours: boolean;
 }
 
 interface Flight {
@@ -160,6 +164,7 @@ interface Flight {
   size: number;
   charge: number;
   over: boolean;
+  yours: boolean;
   seen: boolean;
 }
 
@@ -179,7 +184,7 @@ export class Bolts {
     };
     this.rows = { from: row('from', 4), way: row('way', 4), hand: row('hand', 4), own: row('own', 4), swirl: row('swirl', 3) };
     this.mesh = new THREE.Mesh(shape, new THREE.ShaderMaterial({
-      uniforms: { stir: { value: noise() }, joins: { value: joins }, blue: { value: new THREE.Color(SPELL_COLOURS.bolt) }, golden: { value: new THREE.Color(OVERCHARGED) } },
+      uniforms: { stir: { value: noise() }, joins: { value: joins }, blue: { value: new THREE.Color(SPELL_COLOURS.bolt) }, golden: { value: GOLDEN } },
       vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     }));
     this.mesh.frustumCulled = this.mesh.visible = false;
@@ -188,10 +193,10 @@ export class Bolts {
   }
 
   /** Call for each one in every frame that it is in the air. Gives back where it is drawn. */
-  show(id: number, { place, start, hand, velocity, size, charge, over }: Flying): THREE.Vector3 {
+  show(id: number, { place, start, hand, velocity, size, charge, over, yours }: Flying): THREE.Vector3 {
     const far = place.distanceTo(start), speed = velocity.length();
     const way = far > 0.5 ? place.clone().sub(start).divideScalar(far) : velocity.clone().divideScalar(speed);
-    this.flights.set(id, { hand, start, way, speed, far, end: Infinity, size, charge, over, seen: true });
+    this.flights.set(id, { hand, start, way, speed, far, end: Infinity, size, charge, over, yours, seen: true });
     return new THREE.Vector3().lerpVectors(hand, place, Math.min(1, far / this.joins));
   }
 
@@ -219,7 +224,7 @@ export class Bolts {
         from.setXYZW(count, flight.start.x, flight.start.y, flight.start.z, flight.far);
         way.setXYZW(count, flight.way.x, flight.way.y, flight.way.z, Math.min(flight.end, 1e6));
         hand.setXYZW(count, flight.hand.x, flight.hand.y, flight.hand.z, flight.size);
-        own.setXYZW(count, (id * 2.4) % 6.2832, flight.over ? 1 : 0, Math.min(1, kind), 0);
+        own.setXYZW(count, (id * 2.4) % 6.2832, flight.over ? 1 : 0, Math.min(1, kind), flight.yours ? 1 : 0);
         swirl.setXYZ(count++, of(TRAIL.long), of(TRAIL.pitch), of(TRAIL.wide));
       }
     }

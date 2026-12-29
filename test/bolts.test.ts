@@ -7,7 +7,7 @@ const START = new THREE.Vector3(0, 1.6, 0), HAND = new THREE.Vector3(0.3, 1.3, -
 const KINDS = { quick: { size: 0.6, charge: 0, over: false }, full: { size: 2.7, charge: 1, over: false }, gold: { size: 4.8, charge: 1, over: true } };
 
 /** A Bolt that has come so many metres. */
-const flying = (far: number, kind: keyof typeof KINDS = 'quick'): Flying => ({ place: START.clone().addScaledVector(AHEAD, far), start: START, hand: HAND, velocity: AHEAD.clone().multiplyScalar(SPEED), ...KINDS[kind] });
+const flying = (far: number, kind: keyof typeof KINDS = 'quick'): Flying => ({ place: START.clone().addScaledVector(AHEAD, far), start: START, hand: HAND, velocity: AHEAD.clone().multiplyScalar(SPEED), yours: true, ...KINDS[kind] });
 
 /** Seconds that a Bolt's trail can still be seen after it struck something 25 metres away. */
 function lingers(kind: keyof typeof KINDS): number {
@@ -54,6 +54,14 @@ describe('Bolts in the air', () => {
     expect(full).toBeGreaterThan(quick * 2);
     expect(gold).toBeGreaterThan(full);
     expect(gold).toBeLessThan(0.4);
+  });
+
+  it('open their swirl on the way only behind your own hand', () => {
+    const bolts = new Bolts(JOINS), own = bolts.mesh.geometry.getAttribute('own');
+    bolts.show(1, flying(5, 'full'));
+    bolts.show(2, { ...flying(5, 'full'), yours: false });
+    bolts.update(DT);
+    expect([own.getW(0), own.getW(1)]).toEqual([1, 0]);
   });
 
   it('are gone with the last game', () => {

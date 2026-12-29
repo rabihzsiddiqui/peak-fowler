@@ -1,8 +1,13 @@
+import * as THREE from 'three';
+
 /*
  * How the light of Bolt and Ray is worked out, wherever it is drawn: in the hand, in the air and in a beam. A light that is
  * simply its own colour looks like paint, and one that gets white all at once like a hole. This one does what light does on
  * film: it is deep and full of colour where it only just gets to, and burns out to white where it is strongest.
  */
+/** The gold of an overcharged Bolt in this light. The plain one gets as orange as Ember where it is faint, and a yellower one looks like Ray. */
+export const GOLDEN = new THREE.Color(1, 0.49, 0.015);
+
 export const RADIANCE = /* glsl */ `
 vec3 film(vec3 tint, float much) { return 1.0 - exp(-much * (tint * (0.5 + 0.5 * tint) + (0.12 + tint * tint) * much * 0.5)); }
 /** A little unevenness that nobody sees, but without which a wide and faint glow shows steps. */
