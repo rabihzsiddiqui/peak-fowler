@@ -13,7 +13,7 @@ function wear(data: string, parts: string[]) {
   const worn = Object.fromEntries(parts.map((name) => [name, body.wear(body.geometry(name), new THREE.MeshBasicMaterial())]));
   return { group, body, worn };
 }
-const HUNTERS = [['Kestrel', kestrelData, ['head', 'eyes', 'lashes'], ['skin', 'bodice', 'shoes']], ['Tusk', tuskData, ['eyes'], ['flesh', 'fur', 'gold', 'horn', 'leather']]] as const;
+const HUNTERS = [['Kestrel', kestrelData, ['head', 'eyes', 'lashes'], ['skin', 'bodice', 'boots']], ['Tusk', tuskData, ['eyes'], ['flesh', 'fur', 'gold', 'horn', 'leather']]] as const;
 
 describe('your own body', () => {
   it.each(HUNTERS)('leaves out what would be in the way of %s, and nothing else', (_, data, away, kept) => {

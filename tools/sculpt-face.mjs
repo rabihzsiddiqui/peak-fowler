@@ -285,7 +285,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     for (const v of source.verts) { const d = v.p.distanceToSquared(p); if (d < best) { best = d; found = v; } }
     return found.w;
   };
-  const point = (p, w) => ({ p, q: p.clone(), w: w ?? nearest(p) });
+  const point = (p, w) => ({ p, w: w ?? nearest(p) });
 
   // The head itself: a net of points that is finest around the nose, eyes and mouth.
   const U = 150, R = 124;
@@ -333,7 +333,7 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
       }
       return 0;
     };
-    verts.forEach((v, i) => { v.p.addScaledVector(directions[i], moved[i] * MM); v.q.copy(v.p); });
+    verts.forEach((v, i) => { v.p.addScaledVector(directions[i], moved[i] * MM); });
     console.log('evened out by up to', Math.max(...moved.map(Math.abs)).toFixed(1), 'mm');
   }
   const head = clip({ verts, faces }, (p) => {

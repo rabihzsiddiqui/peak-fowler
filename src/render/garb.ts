@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Body } from './body';
+import { Brush, dusk } from './brush';
 import { curve, divide, inset, Needlework, type Point, type Ribbon } from './needlework';
 import { css, HERO, keep, surface, type Dyes, type Look } from './palette';
 import { scatter } from './scatter';
@@ -24,6 +25,8 @@ export const REACH = 0.23, ARM = 0.046;
 export const SILVER = 0xb4bad6;
 /** The blue of her dress, a little deeper than what she is dyed in elsewhere. */
 export const deep = (dyes: Dyes) => new THREE.Color(dyes.blue).lerp(new THREE.Color(dyes.navy), 0.42).getHex();
+/** The dark blue of her leggings. */
+export const hose = (dyes: Dyes) => new THREE.Color(dyes.navy).lerp(new THREE.Color(dyes.blue), 0.09).getHex();
 
 export type View = (x: number, y: number) => Point;
 export interface Views {
@@ -118,87 +121,12 @@ export function onSleeve(body: Body, angle: number, down: number): Point {
 /** How far down the sleeve its hem is, by the way round. It comes to a point on the back of her hand. The same line is in tools/sew-sleeves.mjs. */
 export const cuffAt = (angle: number) => 2.05 + 0.15 * Math.max(0, 1 - Math.abs(angle) / 1.25) - 0.03 * THREE.MathUtils.smoothstep(Math.abs(angle), 1.2, Math.PI);
 
-type Place = (point: Point) => Point;
-/** What the painting of both parts needs: shapes on the picture, and soft shade. */
-class Brush {
-  readonly c: CanvasRenderingContext2D;
-
-  constructor(readonly art: Needlework, private place: Place) {
-    this.c = art.colour;
-  }
-
-  path(points: readonly Point[], closed = false): Path2D {
-    const path = new Path2D();
-    for (const point of points) path.lineTo(...this.place(point));
-    if (closed) path.closePath();
-    return path;
-  }
-
-  fill(points: readonly Point[] | Path2D, color: string): Path2D {
-    const path = points instanceof Path2D ? points : this.path(points, true);
-    this.c.fillStyle = color;
-    this.c.fill(path);
-    return path;
-  }
-
-  /** Soft shade inside a shape, spreading out from another one. */
-  shade(within: Path2D | undefined, from: Path2D, color: string, blur: number, width = 0): void {
-    const { c } = this;
-    c.save();
-    if (within) c.clip(within);
-    // Only the shadow is wanted, so what casts it is drawn far off to the side.
-    c.shadowColor = color, c.shadowBlur = blur, c.shadowOffsetX = W * 2;
-    c.translate(-W * 2, 0);
-    c.fillStyle = c.strokeStyle = '#000';
-    if (width) c.lineWidth = width, c.stroke(from);
-    else c.fill(from);
-    c.restore();
-  }
-
-  /** Fills a shape with a colour that fades from one place to another. */
-  wash(within: Path2D, from: Point, to: Point, color: number): void {
-    const { c } = this, tone = c.createLinearGradient(...this.place(from), ...this.place(to)), rgb = [1, 3, 5].map((i) => parseInt(css(color).slice(i, i + 2), 16)).join(' ');
-    tone.addColorStop(0, `rgb(${rgb} / 1)`), tone.addColorStop(1, `rgb(${rgb} / 0)`);
-    c.fillStyle = tone, c.fill(within);
-  }
-
-  /** A seam that fades out at both ends. */
-  fading(points: readonly Point[], strength: number, width?: number): void {
-    this.art.seam(this.path(points), strength, width, [this.place(points[0]!), this.place(points.at(-1)!)]);
-  }
-
-  /** Dark along gold, which stands up from the cloth. */
-  under(points: readonly Point[], width: number, closed?: boolean): void {
-    const path = this.path(points, closed);
-    this.c.strokeStyle = 'rgb(2 2 22 / 0.4)';
-    for (const more of [1.35, 1.7, 2.2]) this.c.lineWidth = width * 1000 * MM * more, this.c.stroke(path);
-  }
-
-  /** Paints only inside a box of the picture. */
-  within(x: number, width: number, paint: () => void): void {
-    for (const each of [this.c, this.art.height]) each.save(), each.beginPath(), each.rect(x, 0, width, H), each.clip();
-    paint();
-    for (const each of [this.c, this.art.height]) each.restore();
-  }
-}
-
-/** The threads of blue cloth: long faint streaks and soft creases. `place` gives a random place and the way it runs. */
-function threads({ c }: Brush, count: number, random: () => number, streak: () => Path2D): void {
-  for (let i = 0; i < count; i++) {
-    c.strokeStyle = random() < 0.5 ? `rgb(4 4 40 / ${0.03 + random() * 0.08})` : `rgb(70 90 235 / ${0.04 + random() * 0.09})`;
-    c.lineWidth = 1 + random() * 6;
-    c.stroke(streak());
-  }
-}
-
 const IVORY = css(HERO.ivory), EDGE = css(SILVER), GOLD = css(HERO.gold);
-/** The shade that falls on ivory. */
-const dusk = (strength: number) => `rgb(58 42 78 / ${strength})`;
 
 /** The bodice, unrolled with its front in the middle. `frame` is the gold around her gem, as angles and heights. */
 function paintBodice(art: Needlework, body: Body, dyes: Dyes, frame: Trimming[]): void {
   const { front, side, back } = sheetOf(body), { collar } = body.size;
-  const brush = new Brush(art, ([a, y]) => { const [u, v] = onBodice(body, a, y); return [u * W, (1 - (v === 0 ? (y - body.size.picture.low) * 1.8 : v)) * H]; }), random = scatter(31);
+  const brush = new Brush(art, ([a, y]) => { const [u, v] = onBodice(body, a, y); return [u * W, (1 - (v === 0 ? (y - body.size.picture.low) * 1.8 : v)) * H]; }, MM), random = scatter(31);
   const mirror = (points: readonly Point[]): Point[] => points.map(([a, y]) => [-a, y]);
   /** Paints something on her right and then on her left. */
   const both = (draw: (path: (points: readonly Point[], closed?: boolean) => Path2D, flip: (points: readonly Point[]) => readonly Point[]) => void) => {
@@ -207,7 +135,7 @@ function paintBodice(art: Needlework, body: Body, dyes: Dyes, frame: Trimming[])
   const { c } = brush, navy = css(dyes.navy);
 
   brush.fill([[-4, 0.9], [4, 0.9], [4, 1.6], [-4, 1.6]], css(deep(dyes)));
-  threads(brush, 420, random, () => {
+  brush.threads(420, random, () => {
     const at = (random() * 2 - 1) * Math.PI, y = 0.98 + random() * 0.46, long = 0.05 + random() * 0.14, lean = (random() - 0.5) * 0.12;
     return brush.path(curve([[at, y], [at + lean, y - long / 2], [at + lean * 0.6, y - long]], 0.02));
   });
@@ -296,8 +224,8 @@ function paintBodice(art: Needlework, body: Body, dyes: Dyes, frame: Trimming[])
     brush.shade(undefined, path(bend(back, [[921, 362], [926, 378], [929, 398], [928, 420]])), 'rgb(4 4 34 / 0.6)', 26, 12);
   });
 
-  // Its short legs under her skirt take their colour from the lowest edge of the picture.
-  brush.fill([[-4, 0.9], [4, 0.9], [4, 0.995], [-4, 0.995]], navy);
+  // Her leggings take their colour from the lowest edge of the picture.
+  brush.fill([[-4, 0.9], [4, 0.9], [4, 0.995], [-4, 0.995]], css(hose(dyes)));
 
   // Seams down the middle of her front and her back.
   brush.fading(line(front, [[243.5, 322], [243.5, 366]]), 0.9, 2);
@@ -332,10 +260,10 @@ function paintBodice(art: Needlework, body: Body, dyes: Dyes, frame: Trimming[])
 
 /** A sleeve, with the outside of the arm in the middle. */
 function paintSleeve(art: Needlework, body: Body, dyes: Dyes): void {
-  const brush = new Brush(art, ([angle, down]) => { const [u, v] = onSleeve(body, degToRad(angle), down); return [u * W, (1 - v) * H]; }), random = scatter(53), { c } = brush;
+  const brush = new Brush(art, ([angle, down]) => { const [u, v] = onSleeve(body, degToRad(angle), down); return [u * W, (1 - v) * H]; }, MM), random = scatter(53), { c } = brush;
   const bow = (points: readonly Point[]) => curve(points, 0.02, () => 1 / 400);
   brush.fill([[-190, -0.3], [190, -0.3], [190, 2.4], [-190, 2.4]], css(deep(dyes)));
-  threads(brush, 260, random, () => {
+  brush.threads(260, random, () => {
     const at = random() * 360 - 180, from = random() * 2.2 - 0.2, long = 0.1 + random() * 0.4;
     return brush.path([[at, from], [at + (random() - 0.5) * 14, from + long]]);
   });
@@ -402,7 +330,7 @@ export interface Cloth {
 export function garbCloth(body: Body, dyes: Dyes, frame: Trimming[], more: Look = {}): THREE.MeshStandardMaterial {
   let map = pictures.get(dyes.blue);
   if (!map) {
-    const art = new Needlework(W, H), split = body.size.picture.bodice * W, brush = new Brush(art, (point) => point);
+    const art = new Needlework(W, H), split = body.size.picture.bodice * W, brush = new Brush(art, (point) => point, MM);
     brush.within(0, split, () => paintBodice(art, body, dyes, frame));
     brush.within(split, W - split, () => paintSleeve(art, body, dyes));
     pictures.set(dyes.blue, (map = keep(art.picture())));

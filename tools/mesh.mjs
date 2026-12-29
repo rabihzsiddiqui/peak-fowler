@@ -52,7 +52,7 @@ export function readHuman(source, shape) {
 
 /** Keeps the part of a mesh where the value is above zero, cutting triangles so that the edge is clean. */
 export function clip({ verts, faces }, value) {
-  const amount = verts.map((v) => value(v.p, v.q));
+  const amount = verts.map((v) => value(v.p));
   const out = [], kept = new Map(), cuts = new Map(), triangles = [], rim = [];
   const keep = (i) => { if (!kept.has(i)) kept.set(i, out.push(verts[i]) - 1); return kept.get(i); };
   const cut = (a, b) => {
@@ -63,7 +63,7 @@ export function clip({ verts, faces }, value) {
       for (const [bone, x] of verts[a].w) w.set(bone, x * (1 - t));
       for (const [bone, x] of verts[b].w) w.set(bone, (w.get(bone) ?? 0) + x * t);
       const n = verts[a].n?.clone().lerp(verts[b].n, t).normalize();
-      cuts.set(key, out.push({ p: verts[a].p.clone().lerp(verts[b].p, t), q: verts[a].q?.clone().lerp(verts[b].q, t), w, n }) - 1);
+      cuts.set(key, out.push({ p: verts[a].p.clone().lerp(verts[b].p, t), w, n }) - 1);
     }
     return cuts.get(key);
   };

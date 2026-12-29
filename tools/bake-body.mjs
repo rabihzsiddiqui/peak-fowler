@@ -4,10 +4,11 @@
 // then run: node tools/bake-body.mjs <folder>/anny/data/mpfb2
 // Lengths are in metres. She faces -z, with her feet at y = 0.
 import * as THREE from 'three';
-import { makeShoes } from './make-shoes.mjs';
+import { behindGuard, intoBoot, makeBoots, PLACES, RIM } from './make-boots.mjs';
 import { both, clip, join, loops, normals, pick, readHuman, writeModel } from './mesh.mjs';
 import { sculptFace } from './sculpt-face.mjs';
 import { downArm, hemAt, measureArm, sewSleeve } from './sew-sleeves.mjs';
+import { simplify } from './simplify.mjs';
 
 const SOURCE = process.argv[2];
 if (!SOURCE) throw new Error('Pass the folder that holds the MakeHuman data');
@@ -42,6 +43,8 @@ const SHAPE = {
 };
 
 const { points, groups, weights, sourceWeights, NAMES, cube, joint, skeleton } = readHuman(SOURCE, SHAPE);
+/** The number of the same bone on her other side. */
+const OTHER = NAMES.map((name) => NAMES.indexOf(name.replace(/_[lr]$/, (side) => (side === '_r' ? '_l' : '_r'))));
 const share = (i, names) => weights[i].reduce((sum, [b, w]) => sum + (names.some((n) => NAMES[b].startsWith(n)) ? w : 0), 0);
 
 /** The lowest point of the chin. */
@@ -63,12 +66,8 @@ const bump = (x, at, width) => Math.exp(-(((x - at) / width) ** 2));
     p.set(lerp(p.x, p.x * lerp(0.93, wide, smoothstep(p.y, chin, eye.y)) * (p.y > eye.y + 0.02 ? 1 : 1 - 0.04 * smoothstep(Math.abs(p.x), 0.03, 0.07)), k), lerp(p.y, y, k), lerp(p.z, p.z * FACE.deep, k));
   });
 }
-/** Every point as it was with her feet flat, which is easier for cutting the shoes. */
-const flatPoints = [];
 {
   // Her feet stand in heels: the foot tips forward at the ankle, and the toes stay flat.
-  const lowest = Math.min(...[...new Set(groups.body.flat())].map((i) => points[i].y));
-  for (const p of points) flatPoints.push(V(p.x, p.y - lowest, p.z));
   for (const side of ['l', 'r']) {
     const ankle = joint(`foot_${side}`), ball = joint(`ball_${side}`);
     const tip = (p, about, angle) => p.sub(about).applyAxisAngle(V(1, 0, 0), angle).add(about);
@@ -153,11 +152,10 @@ const heldBack = through([[1.36, 0], [1.44, 0.017], [1.505, 0.03]]), RAISED = 0.
 function smooth({ verts, faces }) {
   const add = (sum, v, k) => {
     sum.p.addScaledVector(v.p, k);
-    sum.q.addScaledVector(v.q, k);
     for (const [b, w] of v.w) sum.w.set(b, (sum.w.get(b) ?? 0) + w * k);
   };
   const blend = (list) => {
-    const sum = { p: V(), q: V(), w: new Map() };
+    const sum = { p: V(), w: new Map() };
     for (const [v, k] of list) add(sum, v, k);
     return sum;
   };
@@ -178,7 +176,7 @@ function smooth({ verts, faces }) {
     const rim = es.filter((e) => e.faces.length === 1);
     if (rim.length) return push(blend([[v, 0.75], ...rim.map((e) => [verts[e.a === i ? e.b : e.a], 0.25 / rim.length])]));
     const n = fs.length;
-    if (!n) return push({ p: v.p.clone(), q: v.q.clone(), w: new Map(v.w) });
+    if (!n) return push({ p: v.p.clone(), w: new Map(v.w) });
     return push(blend([[v, (n - 2) / n], ...fs.map((k) => [centres[k], 1 / (n * n)]), ...es.map((e) => [verts[e.a === i ? e.b : e.a], 1 / (n * n)])]));
   });
   const centre = centres.map(push);
@@ -193,7 +191,7 @@ function smooth({ verts, faces }) {
 function take(name) {
   const used = new Map(), verts = [];
   const faces = groups[name].map((f) => f.map((i) => {
-    if (!used.has(i)) used.set(i, verts.push({ p: points[i].clone(), q: flatPoints[i].clone(), w: new Map(weights[i]) }) - 1);
+    if (!used.has(i)) used.set(i, verts.push({ p: points[i].clone(), w: new Map(weights[i]) }) - 1);
     return used.get(i);
   }));
   return { verts, faces };
@@ -210,8 +208,8 @@ const inBodice = (p) => {
   if (x > 0.24) return -1;
   // Below her armpits her sides are part of it, and so are her hips.
   const side = Math.max(-ARMHOLE.distanceToPoint(V(x, p.y, p.z)), Math.min(1.312 - p.y, 0.12 + 0.08 * smoothstep(1.04 - p.y, 0, 0.03) - x));
-  // It ends in short legs that only show when a knee comes up high under her skirt.
-  return Math.min(side, p.y - (hip.y - 0.17), p.z < 0 && p.y > 1.43 ? x - opening(p.y) : 1);
+  // It runs on down her legs as leggings, which end inside her boots.
+  return Math.min(side, p.y - 0.49, p.z < 0 && p.y > 1.43 ? x - opening(p.y) : 1);
 };
 /** Evens out a mesh, so the fabric spans the body like tailored cloth. */
 function relax(m, rounds, amount) {
@@ -219,7 +217,7 @@ function relax(m, rounds, amount) {
   for (const f of m.faces) f.forEach((a, i) => { const b = f[(i + 1) % f.length]; near[a].add(b); near[b].add(a); });
   for (let k = 0; k < rounds; k++) {
     const next = m.verts.map((v, i) => {
-      const how = amount(v.p, v.q);
+      const how = amount(v.p);
       const mean = V();
       for (const j of near[i]) mean.add(m.verts[j].p);
       return how > 0 && near[i].size ? v.p.clone().lerp(mean.divideScalar(near[i].size), how) : v.p;
@@ -240,6 +238,30 @@ swell(garment, (v) => {
   const at = V(Math.abs(v.p.x), v.p.y, v.p.z);
   return CAPS.reduce((sum, [middle, by, wide]) => sum + by * Math.exp(-(at.distanceTo(middle) ** 2) / wide), 0.006 * smoothstep(v.n.y, 0.3, 0.8) * smoothstep(at.x, 0.042, 0.062) * smoothstep(at.y, 1.38, 1.42));
 });
+{
+  // Her legs in their leggings, after the newest sheet: how far in and out they reach, seen from the front, and how far back at the side.
+  const legs = garment.verts.filter(({ p }) => Math.abs(p.x) < 0.2 && p.y < 0.9), levels = Array.from({ length: 23 }, (_, i) => 0.45 + i * 0.02);
+  const reach = (f) => through(levels.map((y) => [y, Math.max(...legs.filter(({ p }) => p.x > 0.004 && Math.abs(p.y - y) < 0.014).map(({ p }) => f(p)))]));
+  const now = { inner: reach((p) => -p.x), outer: reach((p) => p.x), back: reach((p) => p.z), front: reach((p) => -p.z) };
+  const drawn = {
+    inner: through([[0.5, -0.0215], [0.54, -0.018], [0.58, -0.0112], [0.62, -0.006], [0.66, -0.0025], [0.7, -0.0014], [0.86, -0.0014]]),
+    outer: through([[0.5, 0.1155], [0.54, 0.1165], [0.58, 0.1185], [0.62, 0.125], [0.66, 0.13], [0.7, 0.1345], [0.74, 0.137], [0.86, 0.138]]),
+    back: through([[0.5, 0.0285], [0.54, 0.022], [0.58, 0.015], [0.62, 0.0118], [0.68, 0.0135], [0.74, 0.0205], [0.86, 0.03]]),
+  };
+  const [inner, outer, back] = ['inner', 'outer', 'back'].map((edge) => (y) => lerp(now[edge](y), drawn[edge](y), smoothstep(y, 0.47, 0.53) * (1 - smoothstep(y, 0.74, 0.84))));
+  for (const { p } of legs) {
+    const x = Math.abs(p.x), across = (x + now.inner(p.y)) / (now.outer(p.y) + now.inner(p.y)), middle = (now.back(p.y) - now.front(p.y)) / 2;
+    p.x = Math.sign(p.x) * lerp(-inner(p.y), outer(p.y), across);
+    if (p.z > middle) p.z = lerp(middle, back(p.y), (p.z - middle) / (now.back(p.y) - middle));
+    if (p.y > 0.575) continue;
+    const right = V(Math.abs(p.x), p.y, p.z);
+    intoBoot(right);
+    p.set(Math.sign(p.x) * right.x, p.y, right.z);
+  }
+  // The source holds her left knee a little differently from her right one, but both boots are the same.
+  const far = (a, b) => (a.p.x + b.p.x) ** 2 + (a.p.y - b.p.y) ** 2 + (a.p.z - b.p.z) ** 2, rights = legs.filter(({ p }) => p.x > 0);
+  for (const v of legs) if (v.p.x < 0) v.w = new Map([...rights.reduce((a, b) => (far(b, v) < far(a, v) ? b : a)).w].map(([bone, share]) => [OTHER[bone], share]));
+}
 normals(garment);
 const bodice = clip(garment, inBodice);
 const NECK = joint('neck_01').y;
@@ -254,13 +276,10 @@ for (const v of whole.verts) {
 const isHead = (f, verts) => f.every((i) => verts[i].p.y > NECK - 0.012 && Math.abs(verts[i].p.x) < 0.11);
 const baseHead = pick(whole, whole.faces.filter((f) => isHead(f, whole.verts)));
 baseHead.verts = baseHead.verts.map((v) => ({ ...v, p: v.p.clone() }));
-// Below her neck only her legs and hands are bare. Her skin runs on for a bit under the edge of her clothes, and ends inside her shoes.
-const skin = clip(whole, (p) => {
-  if (Math.abs(p.x) > 0.2 || (p.y > 1.2 && Math.abs(p.x) > 0.1 && inBodice(p) < 0)) return (downArm(arm, p) - 1.88) * 0.2;
-  return p.y > NECK - 0.03 ? -1 : Math.min(0.003 - inBodice(p), Math.max(p.y - 0.04, p.z + 0.036));
-});
+// Below her neck only her hands are bare. Her skin runs on for a bit under the hems of her sleeves.
+const skin = clip(whole, (p) => (Math.abs(p.x) > 0.2 || (p.y > 1.2 && Math.abs(p.x) > 0.1 && inBodice(p) < 0) ? (downArm(arm, p) - 1.88) * 0.2 : -1));
 // In front the tops of her thighs are a little slimmer, where her skirt always covers them, so that they can't come through its folds as a knee is raised.
-for (const { p, n } of [...skin.verts, ...bodice.verts]) if (Math.abs(p.x) < 0.2 && p.y < 0.93) p.addScaledVector(n, -0.011 * smoothstep(p.y, 0.755, 0.835) * smoothstep(0.93 - p.y, 0, 0.03) * smoothstep(-n.z, 0, 0.6));
+for (const { p, n } of bodice.verts) if (Math.abs(p.x) < 0.2 && p.y < 0.93) p.addScaledVector(n, -0.011 * smoothstep(p.y, 0.755, 0.835) * smoothstep(0.93 - p.y, 0, 0.03) * smoothstep(-n.z, 0, 0.6));
 
 // Her neck is the body's own, from under her collar up into the face that is made below.
 const JAW = CHIN();
@@ -295,35 +314,36 @@ const clear = new Map();
   }
 }
 
-// ---- Shoes ----
-const corner = V(), part = V(), plane = new THREE.Triangle();
-/** Puts a point onto her skin, raised by so much. */
-function stick(point, lift) {
-  let best = Infinity, result;
-  for (const f of whole.faces) {
-    const [a, b, c, d] = f.map((i) => whole.verts[i]);
-    if (Math.abs(a.p.y - point.y) > 0.05 || Math.abs(a.p.x - point.x) > 0.08) continue;
-    for (const t of [[a, b, c], [a, c, d]]) {
-      plane.set(t[0].p, t[1].p, t[2].p);
-      plane.closestPointToPoint(point, corner);
-      const distance = corner.distanceTo(point);
-      if (distance < best) {
-        best = distance;
-        plane.getBarycoord(corner, part);
-        result = { p: corner.clone(), n: V().addScaledVector(t[0].n, part.x).addScaledVector(t[1].n, part.y).addScaledVector(t[2].n, part.z).normalize(), w: t[0].w };
-      }
+// ---- Boots ----
+/** Finds her right leg, in its leggings, on a line out from its middle: how far away it is, and the bones that hold it there. */
+const leg = (() => {
+  const parts = garment.faces.flatMap((f) => Array.from({ length: f.length - 2 }, (_, k) => [f[0], f[k + 1], f[k + 2]].map((i) => garment.verts[i]))).filter((t) => t.every(({ p }) => p.x > 0 && p.x < 0.2 && p.y < 0.9));
+  const ray = new THREE.Ray(), hit = V(), part = V();
+  return (from, way) => {
+    ray.set(from, way);
+    let far = 0, w;
+    for (const [a, b, c] of parts) {
+      if (!ray.intersectTriangle(a.p, b.p, c.p, false, hit) || hit.distanceTo(from) < far) continue;
+      far = hit.distanceTo(from), w = new Map();
+      THREE.Triangle.getBarycoord(hit, a.p, b.p, c.p, part);
+      for (const [v, share] of [[a, part.x], [b, part.y], [c, part.z]]) for (const [bone, x] of v.w) w.set(bone, (w.get(bone) ?? 0) + x * share);
     }
-  }
-  result.p.addScaledVector(result.n, lift);
-  return result;
-}
+    return { far, w };
+  };
+})();
 /** The same mesh on her other side. */
 const mirrored = ({ verts, faces }) => ({
-  verts: verts.map((v) => ({ ...v, p: V(-v.p.x, v.p.y, v.p.z), n: v.n && V(-v.n.x, v.n.y, v.n.z), w: new Map([...v.w].map(([b, w]) => [NAMES.indexOf(NAMES[b].replace(/_r$/, '_l')), w])) })),
+  verts: verts.map((v) => ({ ...v, p: V(-v.p.x, v.p.y, v.p.z), n: v.n && V(-v.n.x, v.n.y, v.n.z), w: new Map([...v.w].map(([b, w]) => [OTHER[b], w])) })),
   faces: faces.map((f) => [...f].reverse()),
 });
-const { shoes, gilt } = makeShoes({ joint, stick, bones: NAMES, mirrored });
-for (const m of [shoes, gilt]) if (m.verts.some((v) => !v.n)) normals(m);
+const boots = makeBoots({ joint, leg, bones: NAMES, mirrored });
+// Her leggings are slimmer behind the guards on her knees, so that they can't come through as she bends them.
+for (const { p } of bodice.verts) {
+  if (Math.abs(p.x) > 0.2 || p.y > 0.66) continue;
+  const right = V(Math.abs(p.x), p.y, p.z);
+  behindGuard(right);
+  p.set(Math.sign(p.x) * right.x, p.y, right.z);
+}
 /** The underside of each heel. */
 const heels = [-1, 1].map((side) => V(side * 0.0655, 0.0917, 0.0301));
 
@@ -361,8 +381,8 @@ function relaxTable() {
 // ---- The picture of her clothes: the bodice on the left, unrolled with its front in the middle, and a sleeve on the right ----
 /** The heights the bodice's picture reaches from and to, how much of the width it has, and what the sleeve's picture spans down her arm. */
 const PICTURE = { low: 0.985, high: 1.53, bodice: 0.75, sleeve: { from: -0.2, to: 2.25, margin: 0.015 } };
-/** Whatever is one plain dark blue takes its colour from the bottom of the picture. */
-const PLAIN = [PICTURE.bodice / 2, 0];
+/** Whatever is one plain dark blue takes its colour from the bottom of the picture, at the middle of a thread, where its weave is flat (70 times 16 threads go into its width). */
+const PLAIN = [(26 + 2.5 / 16) / 70, 0];
 /** The way round her at a point of the bodice, for one half of it: the seam runs down her back. */
 function wayRound(p, side) {
   const row = clamp((p.y - torso.bottom) / (torso.top - torso.bottom), 0, 1) * (ROWS - 1);
@@ -374,8 +394,9 @@ const rims = loops(bodice).filter((l) => l.every((v) => v.p.y > 1.43));
 const collar = rims.flat().filter((v) => v.p.x > 1e-4).map((v) => [wayRound(v.p, 1), v.p.y]).sort((a, b) => b[0] - a[0]);
 const garb = (() => {
   const halves = [1, -1].map((side) => {
-    const half = clip(bodice, (p) => side * p.x + 1e-7);
-    return { faces: half.faces, verts: half.verts.map((v) => ({ ...v, uv: [(wayRound(v.p, side) / (Math.PI * 2) + 0.5) * PICTURE.bodice, clamp((v.p.y - PICTURE.low) / (PICTURE.high - PICTURE.low), 0, 1)] })) };
+    // Her leggings need far fewer triangles than what is above them, and are one plain colour.
+    const half = simplify(clip(bodice, (p) => side * p.x + 1e-7), 0.0005, (p) => (p.y > 0.83 ? Infinity : 1));
+    return { faces: half.faces, verts: half.verts.map((v) => ({ ...v, uv: v.p.y < 0.9 ? PLAIN : [(wayRound(v.p, side) / (Math.PI * 2) + 0.5) * PICTURE.bodice, clamp((v.p.y - PICTURE.low) / (PICTURE.high - PICTURE.low), 0, 1)] })) };
   });
   const { from, to, margin } = PICTURE.sleeve, sleeve = sewSleeve({ arm, hole: ARMHOLE, cloth: garment, skin: whole });
   for (const v of sleeve.verts) v.uv = [PICTURE.bodice + (1 - PICTURE.bodice) * lerp(margin, 1 - margin, v.angle / (Math.PI * 2) + 0.5), 1 - (v.s - from) / (to - from)];
@@ -409,6 +430,7 @@ const header = {
   heels: heels.map((h) => h.toArray().map((x) => +x.toFixed(4))),
   head: { ...headSize(), mouth: +mouth.toFixed(4), held: heldBack(2) },
   picture: PICTURE,
+  boots: { ...PLACES, rim: RIM },
   collar: collar.filter((_, i) => i % Math.ceil(collar.length / 40) === 0 || i === collar.length - 1).map((at) => at.map((x) => +x.toFixed(4))),
 };
 // Her hair covers the back and the top of her head, and her neck its lower end, so those parts are left out: how far back it is kept, at
@@ -416,6 +438,6 @@ const header = {
 const COVERED = [[-0.04, 0.08], [-0.03, 0.04], [-0.01, 0.031], [0, 0.02], [0.011, -0.028], [0.021, -0.053], [0.082, -0.06], [0.092, -0.11]];
 const kept = (y) => { const i = y > COVERED.at(-1)[0] ? COVERED.length - 1 : COVERED.findIndex(([h]) => h >= y), [[a, from], [b, to]] = [COVERED[i - 1], COVERED[i]]; return lerp(from, to, clamp((y - a) / (b - a), 0, 1)); };
 const shown = clip(head, (p) => (p.y - header.head.eyes < -0.04 ? Math.min(p.y - JAW + 0.012, clear.get(p) ?? 1) : kept(p.y - header.head.eyes) - p.z));
-writeModel(new URL('body.bin', OUT), header, { skin, head: join(shown, neck), eyes, lashes, bodice: garb, shoes, gilt });
+writeModel(new URL('body.bin', OUT), header, { skin, head: join(shown, neck), eyes, lashes, bodice: garb, boots });
 console.log(header.head, header.heels, 'bust', bust.toFixed(3));
 for (const n of ['head', 'neck_01', 'upperarm_r', 'lowerarm_r', 'hand_r', 'spine_01', 'pelvis', 'thigh_r', 'calf_r', 'foot_r']) console.log(n.padEnd(12), joint(n).toArray().map((x) => x.toFixed(3)).join(' '));
