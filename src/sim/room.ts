@@ -9,6 +9,8 @@ export interface Solid {
   max: Vec3;
   rise?: '+x' | '-x' | '+z' | '-z';
   style: SolidStyle;
+  /** A low part of a wall that can be stepped on, and is drawn in the wall's own stone. */
+  sill?: boolean;
 }
 
 /** Throws anyone who steps on it, at this velocity. */
@@ -171,8 +173,10 @@ const OPPOSITE = { '+x': '-x', '-x': '+x', '+z': '-z', '-z': '+z' } as const;
 const bothEnds = (solids: Solid[]): Solid[] =>
   solids.flatMap((s) => [
     s,
-    box(-s.max.x, s.min.y, -s.max.z, -s.min.x, s.max.y, -s.min.z, s.style, s.rise && OPPOSITE[s.rise]),
+    { ...s, ...box(-s.max.x, s.min.y, -s.max.z, -s.min.x, s.max.y, -s.min.z, s.style, s.rise && OPPOSITE[s.rise]) },
   ]);
+
+const sill = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Solid => ({ ...box(x0, y0, z0, x1, y1, z1, 'platform'), sill: true });
 
 const turned = ({ x, y, z }: Vec3): Vec3 => ({ x: -x, y, z: -z });
 
@@ -219,10 +223,10 @@ export const mews: Room = {
       box(9, 0, -22, 10, ROOF, -20, 'wall'),
       box(9, 3, -20, 10, ROOF, -17, 'wall'),
       box(9, 0, -17, 10, ROOF, -14, 'wall'),
-      box(9, 0, -14, 10, 0.9, -12, 'platform'),
+      sill(9, 0, -14, 10, 0.9, -12),
       box(9, 2.1, -14, 10, ROOF, -12, 'wall'),
       box(9, 0, -12, 10, ROOF, -9, 'wall'),
-      box(9, 0, -9, 10, 0.9, -7, 'platform'),
+      sill(9, 0, -9, 10, 0.9, -7),
       box(9, 2.1, -9, 10, ROOF, -7, 'wall'),
       box(9, 0, -7, 10, ROOF, -4, 'wall'),
       box(9, 3, -4, 10, ROOF, -1, 'wall'),
@@ -234,7 +238,7 @@ export const mews: Room = {
       box(12, 0, 2, 13, ROOF, 17, 'wall'),
       ...risingBurrow(10, 12, 2, 14),
       box(10, 0, 14, 12, LOFT, 17, 'platform'),
-      box(9, 0, 15, 10, LOFT, 17, 'platform'),
+      sill(9, 0, 15, 10, LOFT, 17),
       box(9, LOFT + BURROW, 15, 10, ROOF, 17, 'wall'),
       box(10, LOFT + BURROW, 14, 12, ROOF, 17, 'wall'),
       box(9, 3, 17, 13, ROOF, 20, 'wall'),

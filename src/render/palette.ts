@@ -112,9 +112,9 @@ export interface Look {
   weave?: { repeat: [number, number]; strength: number };
   /**
    * Fine grain for hide, fur and stone: how strong it is, how many specks there are to a metre in each direction, and how far they
-   * sink for every metre towards the back, as fur does.
+   * sink for every metre towards the back, as fur does. `flat` leaves more of it to the colour and less to the shape, from 0 to 1.
    */
-  grain?: { strength: number; scale: [number, number, number]; lean?: number };
+  grain?: { strength: number; scale: [number, number, number]; lean?: number; flat?: number };
 }
 
 const GRAIN = `
@@ -201,11 +201,11 @@ export function surface(color: number, look: Look = {}): THREE.MeshStandardMater
         `#include <normal_fragment_maps>
         vec3 acrossX = -dFdx(vViewPosition), acrossY = -dFdy(vViewPosition);
         vec3 r1 = cross(acrossY, normal), r2 = cross(normal, acrossX);
-        float facing = dot(acrossX, r1), depth = grain * ${(grain.strength * 0.8 / Math.max(...grain.scale)).toFixed(6)};
+        float facing = dot(acrossX, r1), depth = grain * ${((grain.strength * 0.8 * (1 - (grain.flat ?? 0))) / Math.max(...grain.scale)).toFixed(6)};
         normal = normalize(abs(facing) * normal - sign(facing) * (dFdx(depth) * r1 + dFdy(depth) * r2));`,
       );
   };
-  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale},${grain.lean ?? 0}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
+  material.customProgramCacheKey = () => `rim${rim}${inside === undefined ? '' : `inside${inside}`}${look.outward ? 'outward' : ''}${grain ? `grain${grain.strength},${grain.scale},${grain.lean ?? 0},${grain.flat ?? 0}` : ''}${weave ? `weave${weave.strength},${weave.repeat}` : ''}`;
   return material;
 }
 
