@@ -79,15 +79,19 @@ async function picture(source: string, plain = false): Promise<THREE.Texture> {
   return texture;
 }
 
+/** Where the light round his edges can't reach, on the hand as it lies: the front of the palm, apart from its sides. */
+const HOLLOW = 'smoothstep(-0.2, 0.3, -normal.y) * smoothstep(-0.45, 0.1, -normal.x * sign(position.x)) * smoothstep(-0.12, -0.095, position.z)';
+
 /** The shared surface, with its details read from the pictures. */
-function detailed({ colour, across, upward, rough }: Pictures, rim: number, metalness = 0): THREE.MeshStandardMaterial {
+function detailed({ colour, across, upward, rough }: Pictures, rim: number, metalness = 0, hollow = '0.0'): THREE.MeshStandardMaterial {
   const material = surface(0xffffff, { map: colour, facing: across, roughness: 1, rim, metalness });
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     Object.assign(shader.uniforms, { upward: { value: upward }, coarse: { value: rough } });
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHollow;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvHollow = ${hollow};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D upward, coarse;')
+      .replace('#include <common>', '#include <common>\nvarying float vHollow;\nuniform sampler2D upward, coarse;')
       .replace('#include <roughnessmap_fragment>', 'float coarseness = texture2D(coarse, vNormalMapUv).r, roughnessFactor = coarseness;')
       .replace('#include <normal_fragment_maps>', `vec2 lean = vec2(texture2D(normalMap, vNormalMapUv).r, texture2D(upward, vNormalMapUv).r) * 2.0 - 1.0;
       normal = normalize(tbn * vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean)))));
@@ -97,11 +101,11 @@ function detailed({ colour, across, upward, rough }: Pictures, rim: number, meta
       // Light along his edges follows the shape of the hand. In every fold it would draw a bright line.
       .replace('float edge = 1.0 - saturate(dot(normal,', 'float edge = 1.0 - saturate(dot(normalize(mix(nonPerturbedNormal, normal, 0.25)),')
       // The roughest places are deep inside the cuff, where the light of the sky doesn't reach.
-      .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, coarseness)) *')
+      .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, coarseness)) * (1.0 - 0.9 * vHollow) *')
       // Light from behind a finger doesn't reach the folds on its front, however steep they are.
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/RE_Direct\( ?directLight/g, 'directLight.color *= smoothstep(-0.15, 0.2, dot(nonPerturbedNormal, directLight.direction));\n$&'));
   };
-  material.customProgramCacheKey = () => `${key}detailed`;
+  material.customProgramCacheKey = () => `${key}detailed${hollow}`;
   return material;
 }
 
@@ -147,7 +151,7 @@ export class TuskHand {
     this.root.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton([...this.bones, ...this.halves, this.heel, this.root]);
     const hair = surface(0x1f150f, { roughness: 0.85, rim: 0.08, doubleSided: true });
-    for (const [name, material] of [['skin', detailed(skin, 0.35)], ['leather', detailed(leather, 0.3)], ['gold', detailed(leather, 0.3, 0.85)], ['hair', hair]] as const) {
+    for (const [name, material] of [['skin', detailed(skin, 0.35, 0, HOLLOW)], ['leather', detailed(leather, 0.3)], ['gold', detailed(leather, 0.3, 0.85)], ['hair', hair]] as const) {
       const mesh = shaded(new THREE.SkinnedMesh(parts.get(name), material));
       mesh.frustumCulled = false;
       mesh.bind(skeleton, new THREE.Matrix4());
