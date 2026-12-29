@@ -24,7 +24,7 @@ import { handAround, type Windup } from './windup';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' | 'pump' | 'fist' | 'claw' | 'paw', HandPose> = {
+export const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' | 'pump' | 'fist' | 'claw' | 'paw', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.7, wrist: 0.17, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
@@ -38,13 +38,15 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'low' | 'run' | 'hang' 
   // As he sees it himself when he looks down, hanging by his side with its back to the front.
   hang: { roll: 1.15, wrist: 0.2, thumb: -0.05, index: 0.04, middle: 0.09, ring: 0.15, pinky: 0.22, palm: 1 },
   // And on a run: a fist, turned over a little, so that the thumb lies across the fingers.
-  pump: { roll: 0.55, wrist: 0, thumb: 1.2, index: 0.95, middle: 1.05, ring: 1.1, pinky: 1.12, palm: 1 },
+  pump: { roll: 0.55, wrist: 0, thumb: 0.62, index: 0.98, middle: 1.04, ring: 1.05, pinky: 1, palm: 1 },
   fist: { roll: 0.4, wrist: 0, thumb: 0.6, index: 1.15, middle: 1.2, ring: 1.2, pinky: 1.2, palm: 0.5 },
   // Torn open, with the claws spread.
   claw: { roll: 0.8, wrist: 0.55, thumb: -0.15, index: 0.3, middle: 0.26, ring: 0.3, pinky: 0.36, palm: 0.8 },
   // Flat on the ground, with the claws dug in.
   paw: { roll: 1.5, wrist: 1.2, thumb: 0, index: 0.25, middle: 0.25, ring: 0.25, pinky: 0.25, palm: 0.5 },
 };
+/** The furthest that his fingers bend. In a tighter fist his claws would come out of the back of his hand. */
+export const CLAWED = 1.1;
 
 /** Charging Bolt, he scoops the light up from the ground and winds it up by his hip, with his other claw held out at his target. */
 const CHARGE: Windup = {
@@ -225,7 +227,7 @@ export class Tusk implements Figure {
   readonly eyes = new THREE.Object3D();
   private figure = new THREE.Group();
   private body = new Body(this.figure, tuskData);
-  private arms = [-1, 1].map((side) => new Arm(this.body, side));
+  private arms = [-1, 1].map((side) => new Arm(this.body, side, CLAWED));
   private skirt: StripSkirt;
   private ember: Ember;
   /** The casting hand, and the one that isn't casting. */

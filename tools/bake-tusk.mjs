@@ -153,12 +153,13 @@ for (const [s, side] of [['r', 1], ['l', -1]]) {
   claws.push(...foot.claws.map(put));
   // Fingers end in claws.
   for (const finger of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
-    const { start, end } = bone(`${finger}_03_${s}`), before = bone(`${finger}_02_${s}`).start;
-    const way = end.clone().sub(start).normalize(), hand = bone(`hand_${s}`).start;
-    // Claws hook towards the palm, which faces down and in with the arms held out.
-    const palm = V().crossVectors(bone(`index_01_${s}`).start.clone().sub(hand), bone(`pinky_01_${s}`).start.clone().sub(hand)).multiplyScalar(-side).normalize();
+    const { start, end } = bone(`${finger}_03_${s}`), way = end.clone().sub(start).normalize(), hand = bone(`hand_${s}`).start;
+    // Claws hook the way that a finger bends, which is out of the palm. A thumb is turned against the fingers (THUMB in limbs.ts).
+    const palm = V().crossVectors(bone(`index_01_${s}`).start.clone().sub(hand), bone(`pinky_01_${s}`).start.clone().sub(hand)).multiplyScalar(side), whole = start.clone().sub(bone(`${finger}_01_${s}`).start).normalize();
+    if (finger === 'thumb') palm.applyAxisAngle(whole, -side * 1.13);
+    const pad = V().crossVectors(whole, palm).cross(way).normalize();
     const r = finger === 'thumb' ? 0.0125 : finger === 'pinky' ? 0.009 : 0.0108;
-    const at = (f, d) => end.clone().addScaledVector(way, f).addScaledVector(palm, d);
+    const at = (f, d) => end.clone().addScaledVector(way, f).addScaledVector(pad, d);
     claws.push(Object.assign(cone([at(-0.012, -r * 0.55), at(0.008, -r * 0.4), at(0.026, r * 0.1), at(0.042, r * 1.3)], [r * 0.95, r * 0.95, r * 0.6, 0.001], HORN, hex(0x6d6150)), {}));
     for (const v of claws.at(-1).verts) v.w = only(`${finger}_03_${s}`);
   }

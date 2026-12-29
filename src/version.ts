@@ -8,4 +8,4 @@
  * With no tenths left, as at 10.91, a refinement also goes up by one hundredth. After 10.99 comes 11.00.
  * Add a line to CHANGELOG.md each time.
  */
-export const VERSION = '14.60';
+export const VERSION = '14.61';

@@ -25,7 +25,7 @@ import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import type { Rod } from './fabric';
 import { handAround, type Windup } from './windup';
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'loose' | 'fist' | 'wing', HandPose> = {
+export const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'loose' | 'fist' | 'wing', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.6, thumb: 0.1, index: 0.1, middle: 0.38, ring: 0.55, pinky: 0.68, palm: 1 },
   charged: { roll: 1.5, wrist: 1.15, thumb: -0.1, index: -0.05, middle: -0.05, ring: -0.02, pinky: 0, palm: 1 },
   ember: { roll: -1.8, wrist: 0.2, thumb: 0.1, index: 0.3, middle: 0.32, ring: 0.36, pinky: 0.42, palm: 1 },
@@ -35,10 +35,10 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'loose' | 'fist
   // The free hand between casts: fingers hooked and ready.
   guard: { roll: 1, wrist: 0.35, thumb: 0.1, index: 0.16, middle: 0.34, ring: 0.44, pinky: 0.5, palm: 1 },
   // Running: palms to her sides, fingers loose. The free hand has no light to hold and closes further.
-  run: { roll: 0, wrist: 0, thumb: 0.2, index: 0.3, middle: 0.42, ring: 0.5, pinky: 0.56, palm: 1 },
+  run: { roll: 0, wrist: 0, thumb: 0.4, index: 0.3, middle: 0.42, ring: 0.5, pinky: 0.56, palm: 1 },
   loose: { roll: 0, wrist: 0, thumb: 0.55, index: 0.7, middle: 0.86, ring: 0.96, pinky: 1.02, palm: 1 },
   // As she sees it herself from above, turned over a little, so that the thumb lies across the fingers.
-  fist: { roll: 0.4, wrist: 0, thumb: 1, index: 0.95, middle: 1.08, ring: 1.14, pinky: 1.16, palm: 1 },
+  fist: { roll: 0.4, wrist: 0, thumb: 0.65, index: 1.1, middle: 1.2, ring: 1.25, pinky: 1.28, palm: 1 },
 };
 
 /** Her hands are open to call the light in. */
