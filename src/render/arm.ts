@@ -161,8 +161,8 @@ const HANDS: Record<HunterId, { size: number; place: Record<SpellId, [number, nu
   tusk: { size: 1.2, place: { bolt: [0.075, -0.055, -0.115], ember: [0.15, -0.12, -0.155], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
-/** How a charge draws the hand back, ready to throw: its place, and how far the forearm and the wrist tip up. */
-const DRAWN = { place: [0.02, -0.035, 0.075], arm: -0.32, wrist: 0.3 };
+/** How a charge draws the hand back, ready to throw: its place, and how far the forearm and the wrist tip up. The fingers stay in sight around the fire. */
+const DRAWN = { place: [0.02, -0.015, 0.07], arm: -0.2, wrist: 0.05 };
 
 /** How much further an overcharge pushes the hand back. */
 const STRAINED = 0.018;
