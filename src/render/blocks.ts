@@ -3,16 +3,17 @@ import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 
 const AXES = ['x', 'y', 'z'] as const;
-type Axis = (typeof AXES)[number];
+export type Axis = (typeof AXES)[number];
 /** The other two axes, in the order that makes them turn left as seen from outside. */
-const ACROSS: Record<Axis, readonly [Axis, Axis]> = { x: ['y', 'z'], y: ['z', 'x'], z: ['x', 'y'] };
+export const ACROSS: Record<Axis, readonly [Axis, Axis]> = { x: ['y', 'z'], y: ['z', 'x'], z: ['x', 'y'] };
 
 type Point = [number, number];
 
-interface Patch {
+export interface Patch {
   axis: Axis;
-  /** Whether it looks up its axis or down it. */
+  /** Whether it looks up its axis or down it, and where on it it lies. */
   out: 1 | -1;
+  at: number;
   /** Along the two axes of `ACROSS`. */
   from: Point;
   to: Point;
@@ -24,7 +25,7 @@ function openSides(s: Solid, solids: Solid[]): Patch[] {
   for (const axis of AXES) {
     const [a, b] = ACROSS[axis];
     for (const out of [-1, 1] as const) {
-      const at = (out < 0 ? s.min : s.max)[axis] + out * 1e-3;
+      const side = (out < 0 ? s.min : s.max)[axis], at = side + out * 1e-3;
       // Stairs leave parts of what they stand against open, so they never count. The floor runs on below everything in one piece.
       const covers = s.style === 'floor' ? [] : solids.filter((o) => o !== s && !o.rise && o.min[axis] < at && o.max[axis] > at);
       const lines = (k: Axis) => [...new Set([s.min[k], s.max[k], ...covers.flatMap((o) => [o.min[k], o.max[k]])])].filter((x) => x >= s.min[k] && x <= s.max[k]).sort((x, y) => x - y);
@@ -42,7 +43,7 @@ function openSides(s: Solid, solids: Solid[]): Patch[] {
           const row = (n: number) => open.slice(n * wide + i, n * wide + right + 1);
           while (top + 1 < high && row(top + 1).every((free) => free)) top++;
           for (let n = k; n <= top; n++) open.fill(false, n * wide + i, n * wide + right + 1);
-          patches.push({ axis, out, from: [across[i]!, along[k]!], to: [across[right + 1]!, along[top + 1]!] });
+          patches.push({ axis, out, at: side, from: [across[i]!, along[k]!], to: [across[right + 1]!, along[top + 1]!] });
         }
       }
     }
@@ -73,68 +74,71 @@ export function triangles(points: Point[]): number[] {
   return index;
 }
 
+/** A corner of a piece, or any other point of it, in the room. */
+function place({ axis, at }: Patch, [u, v]: Point): Vec3 {
+  const spot = { x: 0, y: 0, z: 0 }, [a, b] = ACROSS[axis];
+  spot[axis] = at;
+  spot[a] = u;
+  spot[b] = v;
+  return spot;
+}
+/** Names the line along an axis that a point lies on. */
+const line = ({ x, y, z }: Vec3, axis: Axis) => (axis === 'x' ? `x ${y} ${z}` : axis === 'y' ? `y ${x} ${z}` : `z ${x} ${y}`);
+const around = ({ from, to }: Patch): Point[] => [from, [to[0], from[1]], to, [from[0], to[1]]];
+
 /**
- * Builds the solids of a room as they are drawn. Rooms are put together from solids that touch, and where one covers another's
- * side there is nothing to draw. It would only show as a thin line along the joint.
+ * Makes shapes out of pieces that touch each other. Where a corner of one lies halfway along the edge of another, that edge has to
+ * have a corner there as well, or single pixels would stay open between the two.
  */
-export function masonry(solids: Solid[]) {
-  const patches = new Map(solids.map((s) => [s, openSides(s, solids)]));
-
-  /** A corner of a piece, or any other point of it, in the room. */
-  const place = (s: Solid, { axis, out }: Patch, [u, v]: Point): Vec3 => {
-    const at = { x: 0, y: 0, z: 0 }, [a, b] = ACROSS[axis];
-    at[axis] = (out < 0 ? s.min : s.max)[axis];
-    at[a] = u;
-    at[b] = v;
-    return at;
-  };
-  const line = (at: Vec3, axis: Axis) => `${axis} ${AXES.filter((k) => k !== axis).map((k) => at[k]).join(' ')}`;
-  const around = ({ from, to }: Patch): Point[] => [from, [to[0], from[1]], to, [from[0], to[1]]];
-
-  /**
-   * Every corner of every piece, by the lines it lies on. Where one lies halfway along the edge of another piece, that edge has to
-   * have a corner there as well, or single pixels would stay open between the two.
-   */
+export function joined<P extends Patch>(all: P[]) {
+  /** Every corner of every piece, by the lines it lies on. */
   const corners = new Map<string, Set<number>>();
-  for (const [s, sides] of patches) {
-    for (const patch of sides) for (const point of around(patch)) {
-      const at = place(s, patch, point);
-      for (const axis of ACROSS[patch.axis]) {
-        const key = line(at, axis), known = corners.get(key);
-        if (known) known.add(at[axis]);
-        else corners.set(key, new Set([at[axis]]));
-      }
+  for (const patch of all) for (const point of around(patch)) {
+    const at = place(patch, point);
+    for (const axis of ACROSS[patch.axis]) {
+      const key = line(at, axis), known = corners.get(key);
+      if (known) known.add(at[axis]);
+      else corners.set(key, new Set([at[axis]]));
     }
   }
 
   /** Goes round a piece, with the corners of others along its edges. */
-  function outline(s: Solid, patch: Patch): Point[] {
+  function outline(patch: P): Point[] {
     const points = around(patch);
     return points.flatMap((point, i) => {
       const k = i % 2 ? 1 : 0, axis = ACROSS[patch.axis][k], end = points[(i + 1) % 4]!, low = Math.min(point[k], end[k]), high = Math.max(point[k], end[k]);
-      const between = s.style === 'floor' ? [] : [...corners.get(line(place(s, patch, point), axis))!].filter((x) => x > low && x < high).sort((x, y) => (end[k] > point[k] ? x - y : y - x));
+      const between = [...corners.get(line(place(patch, point), axis))!].filter((x) => x > low && x < high).sort((x, y) => (end[k] > point[k] ? x - y : y - x));
       return [point, ...between.map((x): Point => (k ? [point[0], x] : [x, point[1]]))];
     });
   }
 
-  function block(s: Solid): THREE.BufferGeometry {
-    const position: number[] = [], normal: number[] = [], index: number[] = [];
-    for (const patch of patches.get(s)!) {
-      const first = position.length / 3, points = outline(s, patch), pieces = triangles(points).map((i) => first + i);
+  /** `on` tells where on its picture a point of a piece lies. */
+  return (patches: P[], on?: (patch: P, at: Vec3) => Point): THREE.BufferGeometry => {
+    const position: number[] = [], normal: number[] = [], uv: number[] = [], index: number[] = [];
+    for (const patch of patches) {
+      const first = position.length / 3, points = outline(patch), pieces = triangles(points).map((i) => first + i);
       for (const point of points) {
-        const at = place(s, patch, point);
+        const at = place(patch, point);
         position.push(at.x, at.y, at.z);
         normal.push(...AXES.map((k) => (k === patch.axis ? patch.out : 0)));
+        uv.push(...(on?.(patch, at) ?? [0, 0]));
       }
       index.push(...(patch.out > 0 ? pieces : pieces.reverse()));
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geometry.setIndex(index);
     return geometry;
-  }
+  };
+}
 
-  return { sides: (s: Solid) => patches.get(s)!, block };
+/**
+ * Builds the solids of a room as they are drawn. Rooms are put together from solids that touch, and where one covers another's
+ * side there is nothing to draw. It would only show as a thin line along the joint.
+ */
+export function masonry(solids: Solid[]) {
+  const patches = new Map(solids.map((s) => [s, openSides(s, solids)])), shape = joined([...patches.values()].flat());
+  return { sides: (s: Solid) => patches.get(s)!, block: (s: Solid) => shape(patches.get(s)!) };
 }
