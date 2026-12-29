@@ -7,6 +7,7 @@ import type { Heard } from './expression';
 import type { Force } from './flick';
 import type { Cloth } from './garb';
 import type { Morph } from './morph';
+import type { Climb } from './treads';
 
 /** What a moving figure needs to know to pose itself for a frame. */
 export interface Motion {
@@ -25,6 +26,8 @@ export interface Motion {
   billow: boolean;
   /** What can be heard from them. Only Kestrel's mouth follows it. */
   heard?: Heard;
+  /** The stairs below them, if any, for their feet to land on. */
+  climb?: Climb;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */

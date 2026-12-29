@@ -3,7 +3,7 @@ import { EMBER, HUNTERS, MINE, RAM, type HunterId } from '../sim/arsenal';
 import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type GameEvent, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
-import type { Theme } from '../sim/room';
+import type { Solid, Theme } from '../sim/room';
 import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
@@ -36,6 +36,7 @@ import { Sparks, type Spray } from './sparks';
 import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
+import { stairsBy } from './treads';
 import { Tusk } from './tusk';
 import { nextGust, Wind } from './wind';
 import { WARD_LIGHT, wardOf } from './ward';
@@ -176,6 +177,8 @@ export class View {
   rehearsed = false;
   private posing = false; // whether the last frame was drawn that way
   private sight!: Sight;
+  /** Every flight of stairs in the arena. */
+  private flights: Solid[] = [];
   private frame = 0;
   private outside = false; // whether your own hunter is in view
   private fov = VERTICAL_FOV;
@@ -284,6 +287,7 @@ export class View {
     this.world.add(this.scenery.group);
     this.stirring.enter(game.room);
     this.stirring.adjust(this.graphics);
+    this.flights = game.room.solids.filter((s) => s.rise);
     this.sight = new Sight(game.room, SKIES[this.theme].from.clone().normalize());
     // Anything outside the shadows' reach would be lit through the walls.
     const { max } = game.room.solids.find((s) => s.style === 'floor')!;
@@ -790,7 +794,7 @@ export class View {
         y: pivot.y - dir.y * FORM_CAMERA_DISTANCE + 0.9,
         z: pivot.z - dir.z * FORM_CAMERA_DISTANCE,
       };
-      const clear = Math.max(0, (firstSolidHit(pivot, far, game.room.solids) ?? 1) - 0.06);
+      const clear = Math.max(0, (firstSolidHit(pivot, far, game.room.solids, 'steps') ?? 1) - 0.06);
       const behind = new THREE.Vector3().copy(pivot).lerp(new THREE.Vector3().copy(far), clear);
       // From above the animal, the way back levels out into a straight line through the head, along your gaze.
       const line = new THREE.Vector3().copy(dir).multiplyScalar(-Math.max(0, eyes.clone().sub(behind).dot(dir)));
@@ -806,7 +810,7 @@ export class View {
   private updateAvatar(game: Game, p: Player, pos: THREE.Vector3, yaw: number, pitch: number, dt: number): void {
     const avatar = this.avatars[p.id]!;
     const { hunter, form, change } = avatar;
-    const alive = p.health > 0, { fall } = avatar;
+    const alive = p.health > 0, { fall } = avatar, stairs = stairsBy(this.flights, pos);
     if (fall) this.scatterFall(p, fall, dt);
     // The body stays as it was at the final blow while it crumbles.
     const shown = alive || (!!fall && !fall.over);
@@ -838,7 +842,7 @@ export class View {
       figure.group.position.copy(pos);
       // The boar leans by himself.
       figure.group.rotation.set(0, yaw, p.hunter === 'tusk' ? 0 : -drift.x * 0.04 * change.amount, 'YXZ');
-      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible, heard: this.heard(p.id) });
+      figure.update(alive ? this.seenAs(p) : { ...p, charge: 0, over: 0 }, { time: this.time, dt, stride: avatar.stride, drift, pitch, change, space, billow: billow && figure.group.visible, heard: this.heard(p.id), climb: stairs && { stairs, pos, yaw } });
       if (!fall) continue;
       fall.carry(figure.group);
       figure.shine.set(fall.shine, fall.gone, new THREE.Vector3().copy(fall.wound).applyMatrix4(this.camera.matrixWorldInverse));

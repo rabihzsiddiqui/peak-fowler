@@ -19,6 +19,8 @@ export interface Relief {
 
 /** Metres covered by one picture. */
 export const RELIEF_SPAN: Record<ReliefKind, number> = { ashlar: 4, flagstones: 4, planks: 2 };
+/** How high each row of stones is in the walls, in metres, from the bottom of the picture up. */
+export const ASHLAR = [0.42, 0.55, 0.36, 0.6, 0.45, 0.5, 0.4, 0.72];
 
 const clamp = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -261,7 +263,7 @@ export function relief(kind: ReliefKind, size: number): Relief {
   if (kind === 'planks') return pictures(planks(size), span);
   if (kind === 'ashlar') {
     return pictures(masonry(size, {
-      courses: [0.42, 0.55, 0.36, 0.6, 0.45, 0.5, 0.4, 0.72], widths: [0.5, 1.15],
+      courses: ASHLAR, widths: [0.5, 1.15],
       joint: 0.009, bevel: 0.03, hewn: 0.03, lean: 0.012, ragged: 0.035, rough: 0.86, polish: 0.12, moss: 0.35, seed: 11,
     }), span);
   }

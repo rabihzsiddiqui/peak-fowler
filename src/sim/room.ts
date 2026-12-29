@@ -3,7 +3,7 @@ import type { Vec3 } from './vec';
 
 export type SolidStyle = 'floor' | 'wall' | 'platform' | 'crate';
 
-/** A solid box. With `rise`, its top slopes from `min.y` up to `max.y` towards that side. */
+/** A solid box. With `rise`, it is a flight of stairs that climbs from `min.y` to `max.y` towards that side. */
 export interface Solid {
   min: Vec3;
   max: Vec3;
@@ -51,13 +51,13 @@ export const testRoom: Room = {
     box(-12, 0, -17, 12, 7, -16, 'wall'),
     box(-12, 0, 16, 12, 7, 17, 'wall'),
 
-    // Centre block with a ramp on its south side and a tunnel that only movement forms fit through.
+    // Centre block with stairs on its south side and a tunnel that only movement forms fit through.
     box(-3, 0, -1, 3, 1.8, 1, 'platform'),
     box(-3, 0, -5, 3, 1.8, -3, 'platform'),
     box(-3, 1.25, -3, 3, 1.8, -1, 'platform'),
     box(-1.5, 0, 1, 1.5, 1.8, 6, 'platform', '-z'),
 
-    // North balcony, reached by a side ramp or by double jumping from the centre block.
+    // North balcony, reached by stairs at its side or by double jumping from the centre block.
     box(-12, 0, -16, 12, 3, -11, 'platform'),
     box(9, 0, -11, 12, 3, -2, 'platform', '-z'),
 
@@ -101,7 +101,7 @@ export const arena: Room = {
     box(-20, 0, -21, 20, 9, -20, 'wall'),
     box(-20, 0, 20, 20, 9, 21, 'wall'),
 
-    // Tower, with a tunnel from east to west and ramps to the north and south.
+    // Tower, with a tunnel from east to west and stairs to the north and south.
     box(-4, 0, 1, 4, 3.2, 4, 'platform'),
     box(-4, 0, -4, 4, 3.2, -1, 'platform'),
     box(-4, 1.25, -1, 4, 3.2, 1, 'platform'),
@@ -114,14 +114,14 @@ export const arena: Room = {
     box(4, 2.9, -1, 14, 3.2, 1, 'platform'),
     box(-14, 2.9, -1, -4, 3.2, 1, 'platform'),
 
-    // East balcony, its tunnel and ramp.
+    // East balcony, its tunnel and stairs.
     box(14, 0, -12, 16, 3.2, 12, 'platform'),
     box(18, 0, -12, 20, 3.2, 12, 'platform'),
     box(16, 1.25, -12, 18, 3.2, 12, 'platform'),
     box(6, 0, 8, 14, 3.2, 11, 'platform', '+x'),
     box(14, 3.2, 3, 15, 4.3, 6, 'crate'),
 
-    // West balcony, its tunnel and ramp.
+    // West balcony, its tunnel and stairs.
     box(-16, 0, -12, -14, 3.2, 12, 'platform'),
     box(-20, 0, -12, -18, 3.2, 12, 'platform'),
     box(-18, 1.25, -12, -16, 3.2, 12, 'platform'),
@@ -180,7 +180,7 @@ const ROOF = 11;
 const LOFT = 4; // height of the roosts and the bridge
 const BURROW = 1.5; // headroom for animals, too low to stand in
 
-/** The rising part of a burrow, whose ceiling climbs in steps above its sloping floor. */
+/** The rising part of a burrow, whose ceiling climbs with the stairs in steps of its own. */
 function risingBurrow(x0: number, x1: number, from: number, to: number): Solid[] {
   const solids = [box(x0, 0, from, x1, LOFT, to, 'platform', '+z')];
   for (let z = from; z < to; z++) {
@@ -205,7 +205,7 @@ export const mews: Room = {
       box(16, 0, -23, 17, ROOF, 23, 'wall'),
       box(-16, 0, 22, 16, ROOF, 23, 'wall'),
 
-      // South roost, on two pillars, with a ramp and part of a parapet.
+      // South roost, on two pillars, with stairs and part of a parapet.
       box(-9, 3.4, 14, 9, LOFT, 22, 'platform'),
       box(-5, 0, 15, -4, 3.4, 16, 'platform'),
       box(4, 0, 15, 5, 3.4, 16, 'platform'),

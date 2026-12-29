@@ -92,7 +92,8 @@ export function carveStone(deep: boolean, light: THREE.Vector3): void {
 // them as you move. Pictures lie along the axes of the world, so a step in metres is easily turned into a step on them.
 const CARVED = /* glsl */ `
 vec2 onPicture(vec3 way) {
-  return (abs(vWay.y) > 0.5 ? way.xz : abs(vWay.x) > 0.5 ? way.zy : way.xy) / SPAN;
+  // The treads of stairs that run along x have theirs turned, which they show by a shorter way out (stairs.ts).
+  return (abs(vWay.y) > 0.5 ? abs(vWay.y) < 0.65 ? way.zx : way.xz : abs(vWay.x) > 0.5 ? way.zy : way.xy) / SPAN;
 }
 vec2 laidAt;
 // The place found in the stone jumps at the edges of joints, so the size of picture to use comes from the smooth surface.

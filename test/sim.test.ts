@@ -58,7 +58,7 @@ describe('movement', () => {
     expect(game.players[0]!.pos.z).toBeCloseTo(16 - PLAYER_RADIUS);
   });
 
-  it('walks up the ramp and back down without leaving the ground', () => {
+  it('walks up the stairs and back down without leaving the ground', () => {
     const game = at(0, 0, 8);
     run(game, 1, { moveY: 1 }, () => expect(game.players[0]!.grounded).toBe(true));
     expect(game.players[0]!.pos.y).toBeCloseTo(1.8);
@@ -66,7 +66,7 @@ describe('movement', () => {
     expect(game.players[0]!.pos.y).toBeCloseTo(0);
   });
 
-  it('cannot enter a ramp from its side', () => {
+  it('cannot enter a flight of stairs from its side', () => {
     const game = at(-4, 0, 2);
     run(game, 1, { moveX: 1 });
     expect(game.players[0]!.pos.x).toBeLessThanOrEqual(-1.5 - PLAYER_RADIUS + 1e-6);
@@ -218,11 +218,11 @@ describe('shooting', () => {
     expect(target.health).toBe(60);
   });
 
-  it('blocks shots with solid ramps but lets them pass above the slope', () => {
-    const ramp: Solid = {
+  it('blocks what is aimed at a solid flight of stairs but lets it pass above the slope', () => {
+    const stairs: Solid = {
       min: { x: 0, y: 0, z: 0 }, max: { x: 4, y: 2, z: 2 }, rise: '+x', style: 'platform',
     };
-    const shot = (y: number) => segmentVsSolid({ x: -1, y, z: 1 }, { x: 5, y, z: 1 }, ramp);
+    const shot = (y: number) => segmentVsSolid({ x: -1, y, z: 1 }, { x: 5, y, z: 1 }, stairs);
     expect(shot(1)).toBeCloseTo(0.5);
     expect(shot(2.1)).toBeNull();
     expect(firstSolidHit({ x: 0, y: 1, z: 14 }, { x: 0, y: 1, z: 13 }, testRoom.solids)).toBeNull();
@@ -730,10 +730,10 @@ describe('space around an animal', () => {
     expect(across.headroom).toBeCloseTo(1.25);
   });
 
-  it('does not take a slope or a ceiling high over the floor for a tunnel', () => {
+  it('does not take stairs or a ceiling high over the floor for a tunnel', () => {
     for (const { solids } of [arena, mews]) {
-      for (const slope of solids.filter((s) => s.rise)) {
-        const [x, z] = [(slope.min.x + slope.max.x) / 2, (slope.min.z + slope.max.z) / 2], y = topAt(slope, x, z);
+      for (const flight of solids.filter((s) => s.rise)) {
+        const [x, z] = [(flight.min.x + flight.max.x) / 2, (flight.min.z + flight.max.z) / 2], y = topAt(flight, x, z);
         if (firstSolidHit({ x, y: y + 0.1, z }, { x, y: y + 4, z }, solids) !== null) continue;
         for (const [side, up] of [['x', '+x'], ['x', '-x'], ['z', '+z'], ['z', '-z']] as const) {
           const uphill = { ...still, [side]: up[0] === '+' ? 13 : -13 };

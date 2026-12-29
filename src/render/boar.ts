@@ -7,6 +7,7 @@ import { animalGone, carryAnimal, ease, pathOf, Shine, swell, timeOf } from './c
 import type { Figure, Motion } from './figure';
 import { type Anatomy, Morph, type PartName } from './morph';
 import { BRUTE, type Skin } from './palette';
+import { type Climb, gradeOf, Sole } from './treads';
 import { Ember, wearHide } from './tusk';
 import { AIRBORNE, flightOf, headingOf, stretchOf } from './tuskChange';
 
@@ -26,7 +27,7 @@ for (const [s, side] of [['l', -1], ['r', 1]] as const) {
   Object.assign(PARTS, { [`f${s}_upper`]: `upper_${s}`, [`f${s}_lower`]: `fore_${s}`, [`b${s}_upper`]: `thigh_${s}`, [`b${s}_lower`]: `shin_${s}` });
 }
 
-const { acos, atan2, hypot, min, max } = Math;
+const { acos, atan, atan2, cos, exp, hypot, min, max, sin } = Math;
 /** The point he tips and turns about, and how far his feet stand from the hips they hang from. */
 const MIDDLE = new THREE.Vector3(0, 0.55, 0.12);
 const LESS = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -45,6 +46,8 @@ interface Leg {
   /** Both lengths, and how far ahead of straight down each part points at rest. */
   long: [number, number];
   rest: [number, number];
+  /** What the hoof stands on. */
+  sole: Sole;
 }
 
 const AT = new THREE.Vector3(), LOOSE = new THREE.Vector3(), ROOT = new THREE.Matrix4(), HANG = new THREE.Matrix4();
@@ -60,6 +63,8 @@ export class Boar implements Figure {
   private ember: Ember;
   private moves = new BoarMoves(Math.random, () => !!LESS?.matches);
   private legs: Leg[];
+  /** How steeply the stairs below him climb the way he runs. He tips along with them. */
+  private grade = 0;
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, (name) => PARTS[name]);
 
@@ -76,7 +81,7 @@ export class Boar implements Figure {
       upper.rotation.order = 'ZYX';
       return {
         id, back: id[0] === 'b', upper, lower, hoof, from: upper.parent as THREE.Bone, stands: this.body.rest.get(`${id}_hoof`)!.start,
-        long: [lower.position.length(), hoof.position.length()], rest: [forwards(lower.position), forwards(hoof.position)],
+        long: [lower.position.length(), hoof.position.length()], rest: [forwards(lower.position), forwards(hoof.position)], sole: new Sole(0.05, 0.03),
       };
     });
   }
@@ -92,7 +97,7 @@ export class Boar implements Figure {
     if (from) bone.position.sub(from);
   }
 
-  update(p: Player, { time, drift, pitch, dt, change }: Motion): void {
+  update(p: Player, { time, drift, pitch, dt, change, climb }: Motion): void {
     const t = change.amount, whole = ease(t, 0.4, 0.64), path = pathOf('tusk', change);
     // The jump he changes in is only drawn, so it is added to how he really moves. His legs and his weight then follow it.
     const flight = t > 0 && t < 1 ? flightOf(change, timeOf(change, 'tusk')) : { aloft: false, up: 0 };
@@ -109,10 +114,12 @@ export class Boar implements Figure {
     this.animal.scale.set(1 + squash * 0.5, 1 - squash, 1 + squash * 0.35);
     carryAnimal(this.animal, path, MIDDLE.y, 0, -squash * 0.5);
 
-    const { trunk } = this;
-    trunk.rotation.set(pose.pitch, -pose.heading, pose.roll, 'YXZ');
+    // Up and down stairs he keeps along with them.
+    const { trunk } = this, steep = climb && p.grounded ? gradeOf(climb, sin(pose.heading), -cos(pose.heading)) * whole : 0;
+    this.grade += (steep - this.grade) * (1 - exp(-dt * 14));
+    trunk.rotation.set(pose.pitch + atan(this.grade) * 0.9, -pose.heading, pose.roll, 'YXZ');
     trunk.position.copy(MIDDLE).negate().applyEuler(trunk.rotation).add(MIDDLE);
-    trunk.position.y += pose.height;
+    trunk.position.y += pose.height - this.grade * MIDDLE.z;
 
     for (const name of ['chest', 'rump', 'head'] as const) this.bone(name).rotation.set(...pose[name], 'YXZ');
     this.shift('chest', 0, 0, -pose.long * 0.5);
@@ -136,19 +143,20 @@ export class Boar implements Figure {
         hang.up += (back ? 0.06 : 0.16) * stretch;
       }
     }
-    for (const leg of this.legs) this.stand(leg, pose.feet[leg.id], pose.heading, landing);
+    for (const leg of this.legs) this.stand(leg, pose.feet[leg.id], pose.heading, landing, climb, dt);
     this.shine.set(path.shine, animalGone(change));
     this.ember.update(time);
   }
 
   /** Bends a leg so that its foot is where it should be, whatever the body above it does. */
-  private stand({ back, upper, lower, hoof, from, stands, long: [a, b], rest }: Leg, foot: Foot, heading: number, landing: number): void {
+  private stand({ back, upper, lower, hoof, from, stands, long: [a, b], rest, sole }: Leg, foot: Foot, heading: number, landing: number, climb: Climb | undefined, dt: number): void {
     // On the ground a foot keeps to the ground. In the air it hangs from the body, tipped along with it.
     const { hang, loose } = foot;
     AT.set(stands.x + foot.right, stands.y + foot.up, stands.z - foot.ahead - landing * (back ? 0.1 : 0.05));
     AT.x -= MIDDLE.x;
     AT.z -= MIDDLE.z;
     AT.applyAxisAngle(UP, -heading).add(LOOSE.set(MIDDLE.x, 0, MIDDLE.z));
+    AT.y += sole.under(climb, AT.x, AT.z, -heading, ease(foot.up, 0.03, 0.09), dt);
     AT.applyMatrix4(HANG.copy(this.trunk.matrix).invert());
     AT.lerp(LOOSE.set(stands.x, stands.y + hang.up, stands.z - hang.ahead), loose);
     from.updateMatrix();

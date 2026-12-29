@@ -75,7 +75,7 @@ export class Sight {
   /** A solid has no hollows, so when it hides all the corners it also hides everything between them. */
   private behindWall(): boolean {
     return this.walls.some((wall) => {
-      for (let i = 0; i < 8; i++) if (segmentVsSolid(this.eye, this.corners[i]!, wall) === null) return false;
+      for (let i = 0; i < 8; i++) if (segmentVsSolid(this.eye, this.corners[i]!, wall, 'core') === null) return false;
       return true;
     });
   }

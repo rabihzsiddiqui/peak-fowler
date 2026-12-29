@@ -96,7 +96,7 @@ function sunbeams() {
 /** Each fire has a twin on the other side of the arena, half a turn away. */
 const FIRES: Fire[] = (
   [
-    [8.55, 6.4, 9, -Math.PI / 2, true], // hall, over the ramp
+    [8.55, 6.4, 9, -Math.PI / 2, true], // hall, over the stairs
     [8.55, 5.2, -10.5, -Math.PI / 2, false],
     [15.55, 2.3, -7, -Math.PI / 2, true], // the wide gallery room
     [15.55, 2.3, 12, -Math.PI / 2, false],

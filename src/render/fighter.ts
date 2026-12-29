@@ -10,6 +10,7 @@ import { FINGERS, type HandPose, turn, type ArmPose } from './limbs';
 import { follow, type Keys, kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { mix, type Stance } from './stance';
+import { gradeOf, Sole } from './treads';
 import { type Wind, windOf, type Windup, woundUp } from './windup';
 
 // How both hunters stand, run, jump and cast. Feet are placed on the ground first and the legs bend to reach them, so
@@ -54,6 +55,8 @@ const frame = (along: THREE.Vector3, ahead: THREE.Vector3) => {
   return new THREE.Matrix4().makeBasis(a, b, new THREE.Vector3().crossVectors(a, b));
 };
 const AHEAD = new THREE.Vector3(0, 0, -1);
+/** On stairs, for each metre up along the way they run: how far they lean into it, how far ahead their feet land, and how low they keep. */
+const UPHILL = { lean: 0.35, reach: 0.3, low: 0.1 };
 /** How long before a foot lands its knee is furthest ahead, as a share of two steps. */
 const LEAD = 0.2;
 /**
@@ -145,6 +148,10 @@ export class Fighter {
   private idle: Idle;
   private wave = 0;
   private carried?: SpellId;
+  /** On stairs: both feet, left then right, how steeply they climb, and how far the hips are moved after the lower foot. */
+  private soles = [new Sole(0.13, 0.05), new Sole(0.13, 0.05)];
+  private grade = 0;
+  private dip = 0;
   /** How they breathe, drift and play while they stand there. */
   private resting?: BodyIdle;
 
@@ -223,7 +230,7 @@ export class Fighter {
   }
 
   /** Poses everything but the arms, which are left in `arms`. */
-  update(p: Player, { time, dt, stride, drift, pitch, change }: Motion): void {
+  update(p: Player, { time, dt, stride, drift, pitch, change, climb }: Motion): void {
     const { style } = this;
     const near = (rate: number) => 1 - Math.exp(-dt * rate);
     const bone = (name: string) => this.body.bones.get(name)!;
@@ -359,8 +366,9 @@ export class Fighter {
     const breath = Math.sin(time * style.restless.pace) + Math.sin(time * 6.2) * strain * effort.heave, wander = Math.sin(time * style.restless.pace * 0.45), shift = lerp(wander, Math.tanh(wander * 1.9), this.idle.calm);
 
     const lean = (body[2] + idle.body[2]) * (1 - moving * 0.25) - arch * 0.3, into = style.run.lean * moving * (1 - air * lerp(0.2, 0.7, falling)) * lerp(0.35, 1, forwards / 2 + 0.5);
-    // Backing away they still lean towards the opponent, not away from them.
-    const onward = Math.max(0, -way.y) * into;
+    this.grade += ((climb ? gradeOf(climb, way.x, way.y) * running : 0) - this.grade) * near(12);
+    // Backing away they still lean towards the opponent, not away from them. On stairs they lean towards the higher steps.
+    const onward = Math.max(0, -way.y) * into - way.y * this.grade * UPHILL.lean;
     const hips = lerp(body[0], face * lerp(0.6, 0.36, aside), moving) + step * 0.2 + idle.body[0];
     const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * (1 - raised * 0.6) + idle.body[1];
     const pelvis = turn(-lean * 0.35 - onward * 0.5, hips, -way.x * into * 0.35 + Math.cos(beat - middleOfStep) * style.run.roll * running + shift * (0.03 + this.idle.calm * 0.035) * still);
@@ -368,7 +376,7 @@ export class Fighter {
     const sink = lerp(body[3], runningSink(style) + blend((s) => s.gait.low ?? 0), moving) + this.squash + breath * style.restless.bob * still + idle.body[3];
     // The body is lowest over a foot on the ground, and highest in the air between steps.
     const bounce = -Math.cos((beat - middleOfStep) * 2) * style.run.bounce * running;
-    const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * (1 + this.idle.calm * 0.6) * still, -sink * (1 - air * 0.6) + bounce, (lean * 0.12 - lunge * 0.1 + this.braced * effort.brace * 0.8) * still));
+    const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * (1 + this.idle.calm * 0.6) * still, -sink * (1 - air * 0.6) + bounce + this.dip * (1 - air), (lean * 0.12 - lunge * 0.1 + this.braced * effort.brace * 0.8) * still));
     bone('pelvis').position.copy(middle);
     bone('pelvis').quaternion.copy(pelvis);
     const third = new THREE.Quaternion().slerp(pelvis.clone().invert().multiply(upper), 1 / 3);
@@ -383,7 +391,8 @@ export class Fighter {
 
     // ---- Legs ----
     const { feet, run } = style;
-    const hipBack = rest('thigh_r').z - rest('pelvis').z;
+    const hipBack = rest('thigh_r').z - rest('pelvis').z, standing = (1 - air) * (1 - smoothstep(change.amount, 0, 0.15));
+    let lowest = Infinity;
     for (const side of [-1, 1]) {
       const s = side > 0 ? 'r' : 'l';
       const ankle = rest(`foot_${s}`);
@@ -393,6 +402,8 @@ export class Fighter {
 
       const foot: Footing = { along: 0, up: 0, tilt: 0 };
       for (const [steps, share] of shares) if (share > 0.001) steps.add(this.phase + (side > 0 ? 0 : 0.5), share, foot);
+      // Uphill their steps reach further ahead, and downhill less far.
+      foot.along += this.grade * UPHILL.reach * forwards;
       const beside = facing(face).cross(new THREE.Vector3(0, 1, 0)).multiplyScalar(side * run.narrow);
       const stepping = new THREE.Vector3(middle.x + beside.x + way.x * foot.along * forwards, ankle.y + foot.up, middle.z + hipBack + beside.z + way.y * foot.along * forwards);
       at.lerp(stepping, moving);
@@ -413,8 +424,13 @@ export class Fighter {
         at.lerp(new THREE.Vector3(side * feet.wide * 0.3, middle.y - lerp(0.92, 0.84, first), middle.z + lerp(0.2, 0.04, first)), kickOff * 0.9);
         tilt = lerp(tilt, -1, Math.max(tuck * 0.6, kickOff));
       }
+      const through = ((this.phase + (side > 0 ? 0 : 0.5)) % 1 - contact) / (1 - contact), lifted = smoothstep(through, 0, 0.2) * smoothstep(1 - through, 0, 0.2) * moving;
+      const step = this.soles[side > 0 ? 1 : 0]!.under(climb, at.x, at.z, toes, lifted, dt) * standing;
+      at.y += step;
+      lowest = Math.min(lowest, step);
       this.plant(s, at, toes, tilt, lerp(-side * feet.out * 0.8, 0, moving) + lerp(hips, toes, 0.5), pelvis, middle);
     }
+    this.dip += (lerp(lowest, -Math.abs(this.grade) * UPHILL.low, moving) - this.dip) * near(16);
 
     // ---- Arms ----
     const pump = step * run.pump * free, leaping = air * sprint;

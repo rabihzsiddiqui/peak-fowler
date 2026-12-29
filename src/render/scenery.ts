@@ -13,6 +13,7 @@ import { scatter } from './scatter';
 import { shelter } from './shelter';
 import { skyline, sliceOf } from './skyline';
 import { SKIES, skyOver } from './sky';
+import { stairs } from './stairs';
 import { carveStone, crated, weathered, wrapped } from './stonework';
 import { glowSprite, LEATHER, shaded } from './palette';
 
@@ -28,14 +29,14 @@ type Styles = Record<SolidStyle, Style>;
 const CASTLE: Styles = {
   floor: { material: () => weathered('flagstones', 0xa9a8b6, { damp: 1 }), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
   wall: { material: () => weathered('ashlar', 0x9a99a9, { damp: 0.7 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
-  platform: { material: () => weathered('ashlar', 0xc6c4d2, { damp: 0.6 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
+  platform: { material: () => weathered('ashlar', 0xc6c4d2, { damp: 0.6 }), shape: cut },
   crate: { material: () => weathered('planks', 0xffffff), shape: (s) => crated(solidGeometry(s), s) },
 };
 /** The same stone, baked to rust and ochre, and dry but for a little seepage. */
 const MEWS: Styles = {
   floor: { material: () => weathered('flagstones', 0xc2a27c), shape: (s) => wrapped(solidGeometry(s), 'flagstones') },
   wall: { material: () => weathered('ashlar', 0xb18a62, { damp: 0.25 }), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
-  platform: { material: () => weathered('ashlar', 0xd0a67a), shape: (s) => wrapped(solidGeometry(s), 'ashlar') },
+  platform: { material: () => weathered('ashlar', 0xd0a67a), shape: cut },
   crate: { material: () => weathered('planks', 0xffe2c0), shape: (s) => crated(solidGeometry(s), s) },
 };
 const LOOKS: Record<Theme, { styles: Styles; edges: number; motes: [number, number]; mist: [number, number] }> = {
@@ -43,22 +44,13 @@ const LOOKS: Record<Theme, { styles: Styles; edges: number; motes: [number, numb
   mews: { styles: MEWS, edges: 0xffc98a, motes: [0xffb05e, 0xffd9a0], mist: [0xa0713f, 0x7d4a30] },
 };
 
-/** Box geometry for a solid, with its top corners lowered to form the slope of a ramp. */
 function solidGeometry(s: Solid): THREE.BufferGeometry {
   const size = new THREE.Vector3(s.max.x - s.min.x, s.max.y - s.min.y, s.max.z - s.min.z);
-  const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
-  geometry.translate(s.min.x + size.x / 2, s.min.y + size.y / 2, s.min.z + size.z / 2);
-  const pos = geometry.getAttribute('position');
-  if (s.rise) {
-    const axis = s.rise[1] as 'x' | 'z';
-    const lowSide = s.rise[0] === '+' ? s.min[axis] : s.max[axis];
-    for (let i = 0; i < pos.count; i++) {
-      const along = axis === 'x' ? pos.getX(i) : pos.getZ(i);
-      if (Math.abs(along - lowSide) < 1e-4) pos.setY(i, s.min.y);
-    }
-    geometry.computeVertexNormals();
-  }
-  return geometry;
+  return new THREE.BoxGeometry(size.x, size.y, size.z).translate(s.min.x + size.x / 2, s.min.y + size.y / 2, s.min.z + size.z / 2);
+}
+/** A ledge or a wall of cut stone, or the steps up to one. */
+function cut(s: Solid): THREE.BufferGeometry {
+  return s.rise ? stairs(s) : wrapped(solidGeometry(s), 'ashlar');
 }
 
 export interface Scenery {
@@ -83,10 +75,10 @@ export function buildScenery(room: Room): Scenery {
     mesh.castShadow = style !== 'floor';
     group.add(mesh);
   }
-  // Edges catch a little moonlight, so ledges and ramps stay easy to read in the dark.
+  // Edges catch a little moonlight, so ledges and stairs stay easy to read in the dark.
   const raised = room.solids.filter((s) => s.style === 'platform' || s.style === 'crate');
   const ledges = new THREE.BufferGeometry();
-  ledges.setAttribute('position', new THREE.BufferAttribute(outerEdges(raised.map(solidGeometry), room.solids), 3));
+  ledges.setAttribute('position', new THREE.BufferAttribute(outerEdges(raised.map((s) => (s.rise ? stairs(s) : solidGeometry(s))), room.solids), 3));
   group.add(new THREE.LineSegments(ledges, new THREE.LineBasicMaterial({ color: look.edges, transparent: true, opacity: 0.32 })));
 
   const floor = room.solids.find((s) => s.style === 'floor')!;

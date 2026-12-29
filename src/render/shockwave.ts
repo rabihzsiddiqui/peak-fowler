@@ -3,7 +3,8 @@ import { firstSolidHit, PLAYER_RADIUS } from '../sim/collision';
 import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 import { OPEN } from './bloom';
-import { faceNear, NOISE, roomOn, type Face } from './eruption';
+import { drape, type Face } from './drape';
+import { faceNear, NOISE, roomOn } from './eruption';
 
 /*
  * The shockwave of the boar's charge. It is a ball that grows out of the place he struck, exactly as far as it hurts, and it
@@ -124,13 +125,13 @@ export function surfacesAround(heart: THREE.Vector3, struck: Face | undefined, g
   for (const [x, z] of SIDES) {
     for (const aside of [0, radius * 0.4, -radius * 0.4]) {
       const low = meets(x, z, aside, 0.25), high = meets(x, z, aside, 0.4);
-      // What gives way further up is a slope, not a wall.
+      // What gives way further up is a flight of stairs, not a wall.
       if (!low || !high || Math.hypot(low.x - high.x, low.z - high.z) > 0.02) continue;
       add({ at: low, normal: new THREE.Vector3(-x, 0, -z) });
       break;
     }
   }
-  // Ground at another height, beside a ledge or a ramp.
+  // Ground at another height, beside a ledge or stairs.
   for (const [x, z] of SIDES) {
     const floor = (far: number) => {
       from.set(heart.x + x * far, heart.y + 0.6, heart.z + z * far);
@@ -182,10 +183,8 @@ export class Shockwaves {
   burst(pos: Vec3, normal: Vec3, radius: number): void {
     const next = this.waves.reduce((a, b) => (b.age > a.age ? b : a)), { panels, cracks } = next;
     next.age = 0;
-    const turn = Math.random() * 50, place = (sheet: Sheet, { at, normal: up }: Face, size: number, height: number) => {
-      sheet.quaternion.setFromUnitVectors(OUT, up);
-      sheet.position.copy(at).addScaledVector(up, height);
-      sheet.scale.setScalar(size || 1);
+    const turn = Math.random() * 50, place = (sheet: Sheet, face: Face, size: number, height: number) => {
+      drape(sheet, face, size, height, this.solids);
       sheet.material.uniforms.turn!.value = turn;
       sheet.updateMatrixWorld();
     };

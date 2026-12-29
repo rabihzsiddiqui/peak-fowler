@@ -3,6 +3,7 @@ import { firstSolidHit } from '../sim/collision';
 import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
 import { light, OPEN } from './bloom';
+import { drape, type Face } from './drape';
 
 /*
  * Ember's blast. Fire billows out of the point of impact and turns to smoke, a wave of heat runs along the ground exactly
@@ -175,12 +176,6 @@ export function scattered(count: number): THREE.InstancedBufferGeometry {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** A surface near a point: the point on it, and the way it faces. */
-export interface Face {
-  at: THREE.Vector3;
-  normal: THREE.Vector3;
-}
-
 /** The surface that a blast happened on, or the ground not far below one in the air. */
 export function faceNear(pos: Vec3, solids: Solid[]): Face | undefined {
   const middle = new THREE.Vector3().copy(pos), from = new THREE.Vector3(), to = new THREE.Vector3();
@@ -205,7 +200,7 @@ export function faceNear(pos: Vec3, solids: Solid[]): Face | undefined {
     if (t) best = { at: from.clone().lerp(to, t), normal: UP.clone() };
   }
   if (!best || best.normal.y < 1) return best;
-  // The ground may slope, so feel for its height on both sides.
+  // It may be a flight of stairs, so feel for its height on both sides.
   const height = (dx: number, dz: number) => {
     from.copy(best!.at).add(new THREE.Vector3(dx, 0.4, dz));
     to.copy(from).setY(from.y - 0.8);
@@ -290,9 +285,8 @@ export class Eruptions {
       const away = face.at.distanceTo(group.position), turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), face.normal);
       const lay = (mesh: THREE.Mesh, size: number, height: number) => {
         mesh.userData.on = size > 0;
-        mesh.quaternion.copy(turn);
-        mesh.position.copy(face.at).addScaledVector(face.normal, height).sub(group.position);
-        mesh.scale.setScalar(size);
+        drape(mesh, face, size, height, this.solids);
+        mesh.position.sub(group.position);
       };
       // Along the ground the wave shows how far the blast hurts. On anything upright it stays on what it hit.
       const reach = Math.sqrt(Math.max(0, radius ** 2 - away ** 2));
