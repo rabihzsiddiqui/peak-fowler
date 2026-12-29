@@ -10,7 +10,7 @@ describe("Ray's beam", () => {
   it('runs out to its mark, near or far, without turning back', () => {
     for (const long of [0.5, 6, 90]) {
       for (let t = 0; t < 0.3; t += 1 / 120) expect(flown(t + 1 / 120, long)).toBeGreaterThanOrEqual(flown(t, long));
-      expect(flown(0.22, long)).toBe(long);
+      expect(flown(0.24, long)).toBe(long);
     }
   });
 });

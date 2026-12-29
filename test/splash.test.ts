@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Splashes } from '../src/render/splash';
+import type { Solid } from '../src/sim/room';
 
 const HERE = { x: 0, y: 1, z: 0 }, FROM = { x: 0, y: 1, z: 5 };
 const seen = (splashes: Splashes) => splashes.group.children.filter((one) => one.visible);
@@ -13,6 +14,18 @@ describe('where a Bolt lands', () => {
       splashes.update(0.01);
     }
     expect(seen(splashes).some((one) => one.position.x === 9)).toBe(true);
+  });
+
+  it('leaves only a flash and splinters where a Ray strikes, and lets the light of a Bolt run out over a wall', () => {
+    const wall = [{ min: { x: -5, y: -5, z: -2 }, max: { x: 5, y: 5, z: -0.1 } }] as unknown as Solid[];
+    const threads = (spills: boolean) => {
+      const splashes = new Splashes(wall);
+      splashes.burst({ x: 0, y: 1, z: -0.1 }, FROM, 0.7, 0xffffff, false, false, spills);
+      splashes.update(0);
+      return seen(splashes)[0]!.children.map((part) => part.visible);
+    };
+    expect(threads(true)).toEqual([true, true, true]);
+    expect(threads(false)).toEqual([false, true, true]);
   });
 
   it('is over sooner for a quick one, and sooner still when the next lands on the same spot', () => {
