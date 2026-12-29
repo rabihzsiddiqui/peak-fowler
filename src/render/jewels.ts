@@ -29,7 +29,7 @@ export function jewels(body: Body, gold: Gilding, gems: Gilding): void {
     const knuckle = finger.start.clone().sub(wrist), reach = knuckle.dot(along), side = knuckle.dot(across);
     for (const w of [-1, 1]) {
       const chains = [
-        [on(-0.012, w * 0.019, 0.013), on(0.012, w * 0.011, 0.018), on(0.034, w * 0.001, 0.0175)],
+        [on(-0.018, w * 0.0185, 0.0165), on(0.01, w * 0.0115, 0.0195), on(0.034, w * 0.001, 0.0175)],
         [on(0.05, w * 0.001, 0.0172), on(THREE.MathUtils.lerp(0.05, reach, 0.55), side / 2 + w * 0.004, 0.0165), on(reach - 0.004, side + w * 0.005, 0.0135), finger.start.clone().lerp(finger.end, 0.55).addScaledVector(back, 0.0088).addScaledVector(across, w * 0.0025)],
       ];
       chains.forEach((path, i) => {
