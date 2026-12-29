@@ -8,6 +8,7 @@ import { ball, bar, blend, mesh as clay, path } from './clay.mjs';
 import { both, clip, join, normals, pick, readHuman, writeModel } from './mesh.mjs';
 import { refine, simplify } from './simplify.mjs';
 import { BACK, COLLAR, creased, faceParts, FRONT, growHair, HALF, HEIGHT, LIFT, muscle, NECK, sculptHead } from './sculpt-tusk.mjs';
+import { chestOf } from './tusk-chest.mjs';
 import { badge, beltAt, cling, COLOURS, cone, emberSetting, footAt, goldRing, hex, hollows, mix, noise, paint, random, reach, scatter, shade, solid, strapAt, strapOf, stud, tufts, V, wrapped } from './tusk-parts.mjs';
 
 const SOURCE = process.argv[2];
@@ -97,9 +98,10 @@ for (const [s, side] of [['l', -1], ['r', 1]]) bones.push({ name: `mantle_${s}`,
 for (const b of bones) for (const k of ['position', 'end']) b[k] = b[k].map((x) => +x.toFixed(5));
 const only = (name, amount = 1) => new Map([[bone(name).index, amount]]);
 const between = (a, b, t) => new Map([[bone(a).index, 1 - t], [bone(b).index, t]]);
+const shared = (shares) => new Map(Object.entries(shares).map(([name, amount]) => [bone(name).index, amount]));
 
 // ---- Skin ----
-const headMesh = sculptHead({ only, between });
+const headMesh = sculptHead({ shared });
 /** How far along his forearm a point is, from the elbow (0) to the wrist (1). Below zero for anything that isn't one. */
 const onForearm = (p) => {
   const s = p.x > 0 ? 'r' : 'l', { start, end } = bone(`lowerarm_${s}`), way = bone(`hand_${s}`).start.sub(start);
@@ -110,6 +112,9 @@ normals(whole);
 whole = refine(clip(whole, (p) => 1.62 - p.y), (p) => p.y > 1 && onForearm(p) < 0.1);
 whole = refine(whole, creased);
 normals(whole);
+const inArm = new Set(bones.flatMap(({ name }, i) => (/arm|hand|thumb|index|middle|ring|pinky/.test(name) ? [i] : [])));
+const chest = chestOf({ arm: (w) => [...w].reduce((sum, [b, much]) => sum + (inArm.has(b) ? much : 0), 0), shoulder: bone('upperarm_r').start });
+whole = chest.sculpt(whole);
 whole.verts.map((v) => (1 - smoothstep(Math.abs(v.p.x), 0.26, 0.33)) * muscle(v.p, v.n)).forEach((d, i) => whole.verts[i].p.addScaledVector(whole.verts[i].n, d));
 normals(whole);
 // Skin is left out where nobody can see it: under his fur shorts, inside the wraps on his arms and legs, and inside his neck.
@@ -117,12 +122,12 @@ const covered = (p) => Math.min(Math.max(p.y - 0.955, 0.75 - p.y, Math.abs(p.x) 
 const skin = clip(whole, (p) => Math.min(p.y > 1.42 && Math.abs(p.x) < 0.25 ? NECK(p.x, p.y, p.z) + 0.012 : 1, p.y - 0.335, covered(p)));
 const cavity = hollows(skin);
 paint(skin, (p, v, i) => {
-  const a = Math.abs(p.x);
-  let c = shade(SKIN, DEEP, 0.35 * noise(p, 22) + 0.2 * noise(p, 70) + clamp(cavity[i] * 60, 0, 0.9));
-  c = mix(c, COLOURS.LIGHT, clamp(-cavity[i] * 60, 0, 0.4));
-  // Hair on the chest and down the belly, and on the forearms.
-  const front = v.n.z < 0 ? 1 : 0;
-  const hair = front * Math.max(bump(a, 0.03) * smoothstep(p.y, 1, 1.08) * (1 - smoothstep(p.y, 1.45, 1.53)), 0.8 * bump(a, 0.09) * bump(p.y - 1.37, 0.07), 0.7 * bump(a, 0.12) * bump(p.y - 1.06, 0.07));
+  const a = Math.abs(p.x), { on, dark, light, nipple } = v.n.z < 0.3 && p.y > 1.1 && p.y < 1.55 && p.z < 0.08 ? chest.look(v) : { on: 0, dark: 0, light: 0, nipple: 1 };
+  let c = shade(SKIN, DEEP, 0.35 * noise(p, 22) + 0.2 * noise(p, 70) + lerp(clamp(cavity[i] * 60, 0, 0.9), dark, on));
+  c = mix(c, COLOURS.LIGHT, lerp(clamp(-cavity[i] * 60, 0, 0.4), light, on));
+  c = mix(c, COLOURS.NIPPLE, 0.8 * (1 - smoothstep(nipple, 0.012, 0.022)) + 0.2 * (1 - smoothstep(nipple, 0.004, 0.007)));
+  // The hair on his chest and belly and on his forearms darkens the skin between.
+  const hair = v.n.z < 0 ? 0.55 * Math.max(bump(a, 0.028) * smoothstep(p.y, 1, 1.08) * (1 - smoothstep(p.y, 1.44, 1.52)), 0.5 * bump(a, 0.09) * bump(p.y - 1.37, 0.07), 0.8 * bump(a, 0.1) * bump(p.y - 1.07, 0.05)) : 0;
   return mix(c, MANE, 0.5 * Math.max(hair, 0.8 * smoothstep(onForearm(p), -0.05, 0.12)) * (0.45 + 0.55 * noise(V(p.x, p.y * 0.35, p.z), 160)));
 });
 
@@ -153,12 +158,13 @@ for (const [s, side] of [['r', 1], ['l', -1]]) {
   claws.push(...foot.claws.map(put));
   // Fingers end in claws.
   for (const finger of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
-    const { start, end } = bone(`${finger}_03_${s}`), before = bone(`${finger}_02_${s}`).start;
-    const way = end.clone().sub(start).normalize(), hand = bone(`hand_${s}`).start;
-    // Claws hook towards the palm, which faces down and in with the arms held out.
-    const palm = V().crossVectors(bone(`index_01_${s}`).start.clone().sub(hand), bone(`pinky_01_${s}`).start.clone().sub(hand)).multiplyScalar(-side).normalize();
+    const { start, end } = bone(`${finger}_03_${s}`), way = end.clone().sub(start).normalize(), hand = bone(`hand_${s}`).start;
+    // Claws hook the way that a finger bends, which is out of the palm. A thumb is turned against the fingers (THUMB in limbs.ts).
+    const palm = V().crossVectors(bone(`index_01_${s}`).start.clone().sub(hand), bone(`pinky_01_${s}`).start.clone().sub(hand)).multiplyScalar(side), whole = start.clone().sub(bone(`${finger}_01_${s}`).start).normalize();
+    if (finger === 'thumb') palm.applyAxisAngle(whole, -side * 1.13);
+    const pad = V().crossVectors(whole, palm).cross(way).normalize();
     const r = finger === 'thumb' ? 0.0125 : finger === 'pinky' ? 0.009 : 0.0108;
-    const at = (f, d) => end.clone().addScaledVector(way, f).addScaledVector(palm, d);
+    const at = (f, d) => end.clone().addScaledVector(way, f).addScaledVector(pad, d);
     claws.push(Object.assign(cone([at(-0.012, -r * 0.55), at(0.008, -r * 0.4), at(0.026, r * 0.1), at(0.042, r * 1.3)], [r * 0.95, r * 0.95, r * 0.6, 0.001], HORN, hex(0x6d6150)), {}));
     for (const v of claws.at(-1).verts) v.w = only(`${finger}_03_${s}`);
   }
@@ -167,7 +173,13 @@ for (const [s, side] of [['r', 1], ['l', -1]]) {
 const { ears, eyes, ivory, earring } = faceParts(only);
 /** His face needs its small triangles, above all along his lips, where his mouth is cut open. Under his hair nobody looks. */
 const faceCare = ({ x, y, z }) => (z > -0.06 || y > 1.86 ? 0.35 : z > -0.12 ? 1 : 2.2 + 3 * bump(y - LIFT - 1.578, 0.02));
-const flesh = join(simplify(skin, 0.0012), simplify(headMesh, 0.0009, faceCare), ...feet.map((m) => simplify(m, 0.0009)), ...ears);
+/** The fold under his pectorals has to run clean, and his nipples are small. */
+const chestCare = (p, v) => {
+  if (p.y < 1.27 || p.y > 1.42 || p.z > 0) return 1;
+  const { edge, nipple } = chest.look(v);
+  return edge < 0.004 || nipple < 0.016 ? 3 : 1;
+};
+const flesh = join(simplify(skin, 0.0012, chestCare), simplify(headMesh, 0.0009, faceCare), ...feet.map((m) => simplify(m, 0.0012)), ...ears);
 
 // ---- Leather wraps on the forearms and shins ----
 const trunkSolid = solid(clip(whole, (p) => 0.3 - Math.abs(p.x)));
@@ -271,7 +283,7 @@ for (const s of ['r', 'l']) {
   leather.push(greave, ...cross);
   // Fur spills over the top of the wraps on his shins, and out below them.
   const cut = (r) => greave.verts.slice(r * 23, r * 23 + 22).map((v) => ({ p: v.p, n: v.n.clone().setY(0).normalize() }));
-  roll(cut(1).filter((_, i) => i % 2 === 0).map((v) => ({ p: v.p.clone().addScaledVector(v.n, -0.006).add(V(0, 0.004, 0)), n: v.n })), only(`calf_${s}`), 0.015, 230, (v, out) => v.n.clone().multiplyScalar(0.7).addScaledVector(out, 0.25).add(V(random() * 0.5 - 0.25, random() * 0.8 - 0.2, random() * 0.5 - 0.25)), { length: 0.032, width: 0.0068, ...SOFT });
+  roll(cut(1).filter((_, i) => i % 2 === 0).map((v) => ({ p: v.p.clone().addScaledVector(v.n, -0.006).add(V(0, 0.004, 0)), n: v.n })), only(`calf_${s}`), 0.015, 205, (v, out) => v.n.clone().multiplyScalar(0.7).addScaledVector(out, 0.25).add(V(random() * 0.5 - 0.25, random() * 0.8 - 0.2, random() * 0.5 - 0.25)), { length: 0.032, width: 0.0068, ...SOFT });
   lid(cut(1).filter((_, i) => i % 2), V(0, -1, 0), only(`calf_${s}`));
   spill(cut(8), between(`calf_${s}`, `foot_${s}`, 0.4), 3, (v) => v.n.clone().multiplyScalar(0.5).add(V(0, -1, 0)), { length: 0.032, width: 0.007, ...SOFT });
 }
@@ -289,7 +301,7 @@ for (const v of buckle.verts) { v.p.add(FRONT_OF_BELT).add(V(0, -0.004, 0)); v.w
 gold.push(buckle);
 
 // From his left shoulder to his right hip, all the way round.
-const slope = V(0.66, -0.75, 0).normalize(), strapLine = wrapped(trunkSolid, V(0.045, 1.232, -0.05), V(0, 0, -1), slope, { half: 0.039, count: 64, rows: 5, rounds: 40, raise: 0.007 });
+const slope = V(0.66, -0.75, 0).normalize(), strapLine = wrapped(trunkSolid, V(0.045, 1.232, -0.05), V(0, 0, -1), slope, { half: 0.039, count: 64, rows: 5, rounds: 40, raise: 0.007, sag: 0.5 });
 const strap = cling(strapOf(strapLine, 0.008, strapAt(strapLine.reduce((sum, row, i) => sum + row[2].p.distanceTo(strapLine[(i + 1) % strapLine.length][2].p), 0))), skin);
 cloth.push(strap);
 const middles = strapLine.map((row) => ({ p: row[2].p, n: V().crossVectors(row[4].p.clone().sub(row[0].p), row[2].p).normalize() }));
@@ -302,7 +314,7 @@ const jewel = middles.filter(({ n }) => n.z < 0).reduce((a, b) => (Math.hypot(a.
 let since = 0;
 middles.forEach((v, i) => {
   since += i ? v.p.distanceTo(middles[i - 1].p) : 0;
-  if (since < 0.062 || v.p.distanceTo(jewel.p) < 0.085 || v.p.y > 1.5) return;
+  if (since < 0.062 || v.p.distanceTo(jewel.p) < 0.085 || v.p.y > 1.46) return;
   since = 0;
   gold.push(cling(stud(v.p.clone().addScaledVector(v.n, 0.001), v.n, 0.0088), skin));
 });
@@ -318,9 +330,9 @@ for (const v of shorts.verts) v.p.addScaledVector(v.n, 0.012);
 paint(shorts, (p) => shade(hex(0x261d1a), hex(0x120d0c), 0.8 * noise(V(p.x, p.y * 0.3, p.z), 70)));
 fur.push(shorts);
 fur.push(tufts(scatter(shorts, 150, (p) => (p.y < 0.73 ? 1 : p.y > 0.9 ? 0 : 0.35)).map((v) => ({ ...v, way: v.n.clone().multiplyScalar(0.45).add(V(0, -1, 0)) })), { length: 0.075, width: 0.015, root: hex(0x1f1815), tip: hex(0x43342c), rings: [[0, 0.9], [0.45, 0.8]] }));
-roll(waist.filter((_, i) => i % 2 === 0).map(([v]) => { const n = v.n.clone().setY(0).normalize(); return { p: v.p.clone().addScaledVector(n, -0.002).add(V(0, -0.021, 0)), n }; }), only('pelvis'), 0.021, 600, (v, out) => v.n.clone().multiplyScalar(0.5).addScaledVector(out, 0.45).add(V(random() * 0.6 - 0.3, -0.8, random() * 0.6 - 0.3)), { length: 0.05, width: 0.009, ...SOFT }, 6, ({ x, z }) => z > 0 || Math.abs(x) > 0.095);
+roll(waist.filter((_, i) => i % 2 === 0).map(([v]) => { const n = v.n.clone().setY(0).normalize(); return { p: v.p.clone().addScaledVector(n, -0.002).add(V(0, -0.021, 0)), n }; }), only('pelvis'), 0.021, 520, (v, out) => v.n.clone().multiplyScalar(0.5).addScaledVector(out, 0.45).add(V(random() * 0.6 - 0.3, -0.8, random() * 0.6 - 0.3)), { length: 0.05, width: 0.009, ...SOFT }, 6, ({ x, z }) => z > 0 || Math.abs(x) > 0.095);
 const hair = growHair({ only, between }, null, simplify);
-fur.push(...hair);
+fur.push(...hair, chest.hair(skin, hex(0x3c2b22), hex(0x5a4335)));
 
 // ---- Collar ----
 for (const [s, side] of [['r', 1], ['l', -1]]) stone.push(slab(side, only(`mantle_${s}`)));
@@ -354,11 +366,12 @@ function slab(side, w) {
     facet(f.map((i) => all[i]), V(0.2, 1, 0), f.map((i) => tone(all[i], 0.12 + 0.25 * Math.abs(n0.z) + own)));
     facet(f.map((i) => all[i + n]), V(-0.2, -1, 0), f.map(() => dark));
   }
+  const sides = rim.map((a, i) => all[a].clone().add(all[rim[(i + 1) % rim.length]]).multiplyScalar(0.5).sub(heart));
+  // A narrow worn edge catches the light between the top and the cut side. It stands out a little, by the same at each corner for both sides.
+  const worn = rim.map((a, i) => all[a].clone().lerp(all[a + n], 0.16).addScaledVector(sides[i].clone().normalize().add(sides.at(i - 1).clone().normalize()).normalize(), 0.0022));
   rim.forEach((a, i) => {
-    const b = rim[(i + 1) % rim.length], out = all[a].clone().add(all[b]).multiplyScalar(0.5).sub(heart), [p, q, r, t] = [all[a], all[b], all[b + n], all[a + n]];
-    // A narrow worn edge catches the light between the top and the cut side.
-    const bevel = 0.16, m = p.clone().lerp(t, bevel).add(out.clone().normalize().multiplyScalar(0.0022)), k = q.clone().lerp(r, bevel).add(out.clone().normalize().multiplyScalar(0.0022));
-    facet([p, q, k, m], out.clone().add(V(0, 0.4, 0)), [pale, pale, pale, pale]);
+    const j = (i + 1) % rim.length, b = rim[j], out = sides[i], [p, q, r, t, m, k] = [all[a], all[b], all[b + n], all[a + n], worn[i], worn[j]];
+    facet([p, q, k, m], out, [pale, pale, pale, pale]);
     facet([m, k, r, t], out, [tone(m, 0.3), tone(k, 0.3), tone(r, 0.65), tone(t, 0.65)]);
   });
   return { verts, faces: cut };

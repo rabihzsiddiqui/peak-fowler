@@ -74,7 +74,7 @@ export class Fixtures {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vFinish;')
         // Metal is smooth, and so is anything polished.
-        .replace('float grain = (', 'float grain = (1.0 - vFinish.y * 1.3) * smoothstep(0.3, 0.55, vFinish.x) * (')
+        .replace('vec4 coarse = ', 'clear *= (1.0 - vFinish.y * 1.3) * smoothstep(0.3, 0.55, vFinish.x);\nvec4 coarse = ')
         // What shines by itself needs no edge of light to stand out.
         .replace('totalEmissiveRadiance += rimColor', 'totalEmissiveRadiance += (1.0 - smoothstep(0.0, 0.4, vFinish.z)) * rimColor')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x + grain * 0.35, 0.05, 1.0);')
