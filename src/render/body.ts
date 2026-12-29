@@ -194,6 +194,19 @@ export class Body {
     return { at: new THREE.Vector3().fromBufferAttribute(position!, near), out: new THREE.Vector3().fromBufferAttribute(normal!, near), holds: holds.filter(([, share]) => share > 0.01) };
   }
 
+  /** A ring that goes round a part with this much room: its middle, and how wide and how deep it is. It lies level in `frame`, whose own middle is within the part. */
+  ring(name: string, frame: THREE.Matrix4, room: number): { middle: THREE.Vector2; wide: THREE.Vector2 } {
+    const at = this.geometry(name).getAttribute('position'), into = frame.clone().invert(), p = new THREE.Vector3(), points: THREE.Vector2[] = [];
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i).applyMatrix4(into);
+      if (Math.abs(p.y) < 0.012 && Math.hypot(p.x, p.z) < 0.05) points.push(new THREE.Vector2(p.x, p.z));
+    }
+    const box = new THREE.Box2().setFromPoints(points), middle = box.getCenter(new THREE.Vector2()), wide = box.getSize(new THREE.Vector2()).divideScalar(2);
+    // Its corners would come through a ring that only just clears its sides.
+    const more = Math.max(...points.map((q) => q.sub(middle).divide(wide).length()));
+    return { middle, wide: wide.multiplyScalar(more).addScalar(room) };
+  }
+
   /** How far back a part reaches at a place seen from behind, or nothing where it has none. */
   behind(name: string, x: number, y: number): number | undefined {
     const geometry = this.geometry(name), at = geometry.getAttribute('position'), index = geometry.getIndex()!;

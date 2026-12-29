@@ -516,6 +516,8 @@ function tuckIn(body: Body): void {
   geometry.userData.tucked = true;
   for (let i = 0; i < position.count; i++) {
     at.fromBufferAttribute(position, i);
+    // At rest her wrists are as high as her hips, and the ends of her sleeves stay as they are.
+    if (Math.abs(at.x) > 0.25) continue;
     // Under the top edge of the trim, which is higher at her sides than in front and behind.
     const round = Math.abs(Math.atan2(at.x, -at.z)), top = lerp(0.985, 1.085, smoothstep(round, 0.85, 1.25) * smoothstep(2.4 - round, 0, 0.4)), deep = 0.013 * smoothstep(top - at.y, 0, 0.045) * smoothstep(at.y, 0.872, 0.9);
     at.addScaledVector(out.fromBufferAttribute(normal, i), -deep);

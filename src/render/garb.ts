@@ -14,7 +14,7 @@ import { scatter } from './scatter';
  * they are: 0 at the shoulder, 1 at the elbow and 2 at the wrist. All of it is given for her right, and her left mirrors it.
  */
 
-const { clamp, lerp, degToRad } = THREE.MathUtils;
+const { clamp, lerp, degToRad, radToDeg } = THREE.MathUtils;
 
 /** How many metres one of the sheet's pixels is, and where the ground and the middle of each view are on it. */
 const PIXEL = 0.0021615, GROUND = 905, FRONT = 243.5, SIDE = 612, BACK = 949;
@@ -118,8 +118,15 @@ export function onSleeve(body: Body, angle: number, down: number): Point {
   return [bodice + (1 - bodice) * lerp(margin, 1 - margin, angle / (Math.PI * 2) + 0.5), 1 - (down - from) / (to - from)];
 }
 
-/** How far down the sleeve its hem is, by the way round. It comes to a point on the back of her hand. The same line is in tools/sew-sleeves.mjs. */
-export const cuffAt = (angle: number) => 2.05 + 0.15 * Math.max(0, 1 - Math.abs(angle) / 1.25) - 0.03 * THREE.MathUtils.smoothstep(Math.abs(angle), 1.2, Math.PI);
+/** How far down the sleeve its hem is, by the way round. It sweeps out to a point on the back of her hand. The same line is in tools/sew-sleeves.mjs. */
+export const cuffAt = (angle: number) => 2.05 + 0.15 * Math.max(0, 1 - Math.abs(angle) / 1.9) ** 1.6 - 0.03 * THREE.MathUtils.smoothstep(Math.abs(angle), 1.2, Math.PI);
+/** A line round the sleeve that stays this many metres up from its hem: the way round in degrees, and how far down it is. */
+function upFromHem(far: number): Point[] {
+  const half = inset(Array.from({ length: 121 }, (_, i): Point => [(i / 120) * Math.PI, cuffAt((i / 120) * Math.PI) * REACH]), far, () => ARM / 2);
+  // Its two sides run into one point on the back of her hand.
+  const first = half.findIndex(([a]) => a > 0), [a, b] = [half[first - 1]!, half[first]!], side = half.slice(first);
+  return [...side.map(([x, y]): Point => [-x, y]).reverse(), [0, lerp(a[1], b[1], a[0] / (a[0] - b[0]))] as Point, ...side].map(([x, y]) => [radToDeg(x), y / REACH]);
+}
 
 const IVORY = css(HERO.ivory), EDGE = css(SILVER), GOLD = css(HERO.gold);
 
@@ -260,7 +267,7 @@ function paintBodice(art: Needlework, body: Body, dyes: Dyes, frame: Trimming[])
 
 /** A sleeve, with the outside of the arm in the middle. */
 function paintSleeve(art: Needlework, body: Body, dyes: Dyes): void {
-  const brush = new Brush(art, ([angle, down]) => { const [u, v] = onSleeve(body, degToRad(angle), down); return [u * W, (1 - v) * H]; }, MM), random = scatter(53), { c } = brush;
+  const brush = new Brush(art, ([angle, down]) => { const [u, v] = onSleeve(body, degToRad(angle), down); return [u * W, (1 - v) * H]; }, MM), random = scatter(53);
   const bow = (points: readonly Point[]) => curve(points, 0.02, () => 1 / 400);
   brush.fill([[-190, -0.3], [190, -0.3], [190, 2.4], [-190, 2.4]], css(deep(dyes)));
   brush.threads(260, random, () => {
@@ -308,13 +315,13 @@ function paintSleeve(art: Needlework, body: Body, dyes: Dyes): void {
     // The seam under the arm, and one that comes round from the back.
     art.seam(path([[150, 0.72], [146, 1.2], [150, 2.1]]), 0.5, 2);
     art.seam(path(bow([[-50, 1.1], [-92, 1.02], [-128, 0.92]])), 0.45, 2);
-    // The hem: a silver edge that comes to a point on the back of her hand.
-    const wrist: Point[] = [];
-    for (let a = -180; a <= 180; a += 6) wrist.push([a, cuffAt(degToRad(a)) - 0.02]);
-    brush.shade(undefined, path(wrist), 'rgb(4 4 30 / 0.55)', 20, 16);
-    c.strokeStyle = EDGE, c.lineWidth = 22, c.stroke(path(wrist.map(([a, s]) => [a, s + 0.014])));
-    art.seam(path(wrist.map(([a, s]) => [a, s - 0.011])), 0.9, 2.2);
   });
+  // The hem: a silver edge, as wide all the way round, that comes to a point on the back of her hand.
+  const edge = [-360, 0, 360].flatMap((turn) => upFromHem(0.006).map(([a, s]): Point => [a + turn, s])), silver = brush.path([...edge, [540, 2.4], [-540, 2.4]], true);
+  brush.shade(undefined, brush.path(edge), 'rgb(4 4 30 / 0.55)', 20, 16);
+  brush.fill(silver, EDGE);
+  art.height.fillStyle = 'rgb(152 152 152)', art.height.fill(silver);
+  art.seam(brush.path(edge), 0.9, 2.2);
   for (const { on, points, width, closed } of trimmings(body)) if (on === 'sleeve') brush.under(points, width, closed);
 }
 

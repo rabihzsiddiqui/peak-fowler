@@ -13,7 +13,7 @@ import { HandChain } from './jewellery';
 import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
 import { atPeak, flareSprite, glowSprite, magicColour, OVERCHARGED, shaded, SKIN, surface } from './palette';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
-import { clothOn, makeSleeve } from './sleeve';
+import { Sleeve } from './sleeve';
 import { surfaceRay } from './surfaceRay';
 import { TuskHand } from './tuskHand';
 
@@ -196,6 +196,7 @@ export class CastingArm {
   private hand: Hand | TuskHand;
   private shine: Shine;
   private chain?: HandChain;
+  private sleeve?: Sleeve;
   private magic = new THREE.Group();
   private halo = glowSprite(0xffffff, 1);
   private core = glowSprite(0xffffff, 1);
@@ -253,9 +254,9 @@ export class CastingArm {
     if (hunter === 'tusk') this.hand = new TuskHand();
     else {
       const hand = (this.hand = new Hand(0xffffff, 0xf2c4b6)), ray = surfaceRay(hand.skin.geometry);
-      if (cloth) hand.root.add(makeSleeve(hand, cloth, ray));
+      if (cloth) hand.root.add((this.sleeve = new Sleeve(hand, cloth, ray)).mesh);
       else hand.root.add(shaded(new THREE.Mesh(hand.forearm(), surface(SKIN.kestrel, { roughness: 0.52, rim: 0.35 }))));
-      this.chain = new HandChain(hand, ray, cloth && clothOn);
+      this.chain = new HandChain(hand, ray, this.sleeve);
     }
     this.group.add(this.hand.root, ...this.trail.map(({ sprite }) => sprite));
     this.group.scale.setScalar(size);
@@ -419,6 +420,7 @@ export class CastingArm {
     if (this.hand instanceof TuskHand) this.hand.settle();
     const tip = new THREE.Vector3();
     this.group.updateMatrixWorld(true);
+    this.sleeve?.update();
     this.chain?.update();
     // The light of someone who can't be hurt yet runs out through the fingers.
     this.shine.guard(p.shield, this.time, this.group.localToWorld(ELBOW.set(0, 0, 0.12)), this.group.localToWorld(FINGERTIP.set(0, 0.02, -0.2)));
