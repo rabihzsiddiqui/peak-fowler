@@ -37,6 +37,7 @@ export const HERO = {
   skin: 0xeec4b3,
   hair: 0x2c5fd6,
   hairLight: 0x5b93f5,
+  hairEnds: 0x3fb2ee,
   blue: 0x2032b4,
   navy: 0x10174f,
   white: 0xdcd9e6,
