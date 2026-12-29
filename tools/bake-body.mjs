@@ -208,9 +208,10 @@ const opening = (y) => (y < 1.4866 ? ((y - 1.4414) / 0.0452) * 0.0078 : 0.0078 +
 const inBodice = (p) => {
   const x = Math.abs(p.x);
   if (x > 0.24) return -1;
-  // Below her armpits her sides are part of it.
-  const side = Math.max(-ARMHOLE.distanceToPoint(V(x, p.y, p.z)), Math.min(1.312 - p.y, 0.12 - x));
-  return Math.min(side, p.y - (hip.y - 0.1), p.z < 0 && p.y > 1.43 ? x - opening(p.y) : 1);
+  // Below her armpits her sides are part of it, and so are her hips.
+  const side = Math.max(-ARMHOLE.distanceToPoint(V(x, p.y, p.z)), Math.min(1.312 - p.y, 0.12 + 0.08 * smoothstep(1.04 - p.y, 0, 0.03) - x));
+  // It ends in short legs that only show when a knee comes up high under her skirt.
+  return Math.min(side, p.y - (hip.y - 0.17), p.z < 0 && p.y > 1.43 ? x - opening(p.y) : 1);
 };
 /** Evens out a mesh, so the fabric spans the body like tailored cloth. */
 function relax(m, rounds, amount) {
@@ -258,6 +259,8 @@ const skin = clip(whole, (p) => {
   if (Math.abs(p.x) > 0.2 || (p.y > 1.2 && Math.abs(p.x) > 0.1 && inBodice(p) < 0)) return (downArm(arm, p) - 1.88) * 0.2;
   return p.y > NECK - 0.03 ? -1 : Math.min(0.003 - inBodice(p), Math.max(p.y - 0.04, p.z + 0.036));
 });
+// In front the tops of her thighs are a little slimmer, where her skirt always covers them, so that they can't come through its folds as a knee is raised.
+for (const { p, n } of [...skin.verts, ...bodice.verts]) if (Math.abs(p.x) < 0.2 && p.y < 0.93) p.addScaledVector(n, -0.011 * smoothstep(p.y, 0.755, 0.835) * smoothstep(0.93 - p.y, 0, 0.03) * smoothstep(-n.z, 0, 0.6));
 
 // Her neck is the body's own, from under her collar up into the face that is made below.
 const JAW = CHIN();
