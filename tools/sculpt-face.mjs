@@ -26,7 +26,7 @@ const front = through([[0, 134.4], [-11.1, 134.6], [-21.2, 135.5], [-36.3, 136.3
 /** How far forward the edge of the jaw is: it climbs from the chin to the corner under the ear, then goes up. */
 const jaw = through([[-21.2, 40], [-47.5, 45], [-59.6, 50], [-67.7, 58], [-79.8, 82], [-94, 108], [-99, 118]]);
 /** How far the nose stands out, from the brow to the lip: a gentle dip, then a small tip that turns up. */
-const nose = through([[24, 0], [10, 1.6], [2, 2.6], [-6, 2.7], [-13.1, 3.3], [-19.2, 4.9], [-25.7, 8.1], [-32.3, 12], [-36.7, 13.7], [-39.2, 13.4], [-41.4, 11.8], [-43.4, 9], [-45.4, 4.6], [-47.9, 1.3], [-50.5, 0]]);
+const nose = through([[24, 0], [10, 1.6], [2, 2.6], [-6, 2.7], [-13.1, 3.3], [-19.2, 4.9], [-25.7, 8.1], [-32.3, 12], [-36.7, 13.7], [-39.4, 13.6], [-41.8, 12.2], [-43.8, 9.2], [-45.6, 4.8], [-47.9, 1.3], [-50.5, 0]]);
 /** How far the forehead rounds out over the eyes, up to where her hair covers it. */
 const forehead = through([[88, 0], [66, 4], [50, 6.4], [36, 7.2], [24, 7], [15, 5.6], [8, 3.8], [2, 1.4], [-4, 0]]);
 /** The edges of the eyelids, from the inner corner to the outer one, which is the higher of the two. */
@@ -90,8 +90,8 @@ function relief(x, y) {
   const tip = smoothstep(-y, 16, 36);
   const ridge = nose(y - 0.035 * Math.min(a, 9) ** 2) * (0.8 * Math.exp(-((a / lerp(5, 7.8, tip)) ** 2.2)) + 0.2 * bump(a, 12));
   // The wings are small and round. They melt into the tip, and a soft crease parts them from the cheek.
-  const wing = Math.hypot((a - 7) / 5.2, (y + 40) / 6.2), full = 7.8 * (1 - smoothstep(wing, 0.15, 1.12));
-  out += softMax(ridge, full, 0.01 + 7 * smoothstep(full, 0, 6)) - 0.6 * bump(wing - 1.2, 0.26) * smoothstep(a, 7, 11);
+  const wing = Math.hypot((a - 6.8) / 5.2, (y + 41.2) / 5.8), full = 6.4 * (1 - smoothstep(wing, 0.1, 1.15));
+  out += softMax(ridge, full, 0.01 + 7 * smoothstep(full, 0, 6)) - 0.4 * bump(wing - 1.2, 0.26) * smoothstep(a, 7, 11);
   // The mouth stands out a little from the cheeks.
   out += 2.3 * bump(a, 14) * bump(y + 51, 7) - 0.8 * bump(a, 12) * bump(y + 71, 4);
   // Beside the nose the cheeks are further back, so that it stands on her face with clear sides.

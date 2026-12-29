@@ -5,6 +5,8 @@ import { NECK } from './skin';
 
 // Her face paint and eyes. Pictures are drawn as seen from the front and laid flat onto the head.
 
+const { lerp, smoothstep } = THREE.MathUtils;
+
 /** Half the width of the picture, in metres. */
 const HALF = 0.09;
 /** The unit the face is designed in. */
@@ -36,6 +38,17 @@ function project(geometry: THREE.BufferGeometry, place: (x: number, y: number, z
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+/** Lays her neck in the shade of her jaw, which rises from her chin to below her ears. All Kestrels share the shape. */
+function shadeNeck(shape: THREE.BufferGeometry, eyes: number): void {
+  if (shape.hasAttribute('color')) return;
+  const position = shape.getAttribute('position'), colors = new Float32Array(position.count * 3), color = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const back = position.getZ(i), jaw = eyes - lerp(0.084, 0.05, smoothstep(back, -0.095, -0.01));
+    color.setRGB(1, 1, 1).lerp(NECK, smoothstep(jaw - position.getY(i), 0, 0.012) * smoothstep(back, -0.075, -0.045)).toArray(colors, i * 3);
+  }
+  shape.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
 /**
  * Skin with make-up. Units are those of tools/sculpt-face.mjs, about a millimetre, from the point between the
  * eyes, but with y pointing down. The eyelid lines match the ones there.
@@ -58,18 +71,15 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.restore();
     };
     c.lineCap = c.lineJoin = 'round';
-    // The strip below her chin is for her neck, which lies in its shade.
-    const shade = c.createLinearGradient(0, 85.5, 0, 91.5), neck = new THREE.Color(HERO.skin).multiply(NECK).getHex();
-    shade.addColorStop(0, `${css(neck)}00`);
-    shade.addColorStop(1, css(neck));
-    c.fillStyle = shade;
-    c.fillRect(-HALF / UNIT, 85, (HALF / UNIT) * 2, 9);
-    soft(0, 39, 9, '222 124 112 / 0.1', 1.2); // the tip of the nose
+    soft(0, 39, 9, '222 124 112 / 0.1', 1.2); // the tip of the nose, and the light on it and under it
+    soft(0, 36.5, 5.5, '255 232 220 / 0.55', 0.8);
+    soft(0, 43.5, 6, '255 214 196 / 0.7', 1.2);
     soft(0, 86.5, 16, '222 140 126 / 0.14', 1.5); // the chin
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
       soft(44, 27, 24, '230 122 104 / 0.17', 1.2); // cheeks
+      soft(9, 38.5, 4.5, '206 140 122 / 0.4', 0.9); // the wings of the nose are no brighter than its tip
       soft(4.4, 43.8, 1.5, '150 74 62 / 0.4', 1.4); // nostrils
       // Warm brown under the brow and beside the bridge, and smoke at the outer corner.
       soft(17, -7, 17, '156 86 72 / 0.34', 0.8);
@@ -216,7 +226,8 @@ export function wearFace(body: Body, cloth?: number): { face: THREE.Mesh; lashes
   const shape = body.geometry('head');
   // The back of her head takes its colour from the plain lower edge, so the face does not show there too.
   project(shape, (x, y, z) => [0.5 - x / (HALF * 2), z > 0 ? 0.01 : 0.5 + (y - head.eyes) / (HALF * 2)]);
-  const skin = surface(0xffffff, { map: faceTexture(cloth), roughness: 0.66, rim: 0.12 });
+  shadeNeck(shape, head.eyes);
+  const skin = surface(0xffffff, { map: faceTexture(cloth), roughness: 0.66, rim: 0.12, coloured: true });
   // Hair shades the whole face, so give it a little light of its own to stay readable.
   skin.emissive.set(0xffffff);
   skin.emissiveMap = skin.map;

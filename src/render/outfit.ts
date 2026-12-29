@@ -78,7 +78,7 @@ export function dress(body: Body, dyes: Dyes): Outfit {
   finery ??= makeFinery(body);
   shaded(body.wear(body.geometry('bodice'), garbCloth(body, dyes, frameOn(body), { lies: 'under' })));
   // Shoes: pointed toes and heel cups with straps across, on slim heels.
-  shaded(body.wear(body.geometry('shoes'), surface(deep(dyes), { roughness: 0.3, doubleSided: true, grain: { strength: 0.12, scale: [560, 560, 560] } })));
+  shaded(body.wear(body.geometry('shoes'), surface(deep(dyes), { roughness: 0.38, rim: 0.08, doubleSided: true, grain: { strength: 0.12, scale: [560, 560, 560] } })));
   // Gold is too thin to cast a shadow that shows.
   body.wear(finery.gold, worn(0.3, 0.05)).receiveShadow = true;
   body.wear(finery.gems, cutStone()).receiveShadow = true;

@@ -4,7 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 14
 
-- **14.00** (2026-12-29) Both hunters, both animals and both arenas made over. Kestrel follows her new reference sheet, with long sleeves, a two-tailed cape, a recut skirt, pointed shoes, new hair and coral lips. Tusk, his boar and the bird are closer to their sheets as well. Every slope is a flight of stone stairs that shots and blasts meet step by step, while everyone still climbs it smoothly. You can see your own body when you look down. All of it runs faster than before
+- **14.00** (2026-12-29) Both hunters, both animals and both arenas made over. Kestrel follows her new reference sheet, with long sleeves, a two-tailed cape, a recut skirt, pointed shoes, new hair, coral lips and a slimmer nose. Tusk, his boar and the bird are closer to their sheets as well. Every slope is a flight of stone stairs that shots and blasts meet step by step, while everyone still climbs it smoothly. You can see your own body when you look down. All of it runs faster than before
 
 ## 13
 
