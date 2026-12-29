@@ -115,13 +115,13 @@ function faceTexture(cloth?: number): THREE.Texture {
     // Lips.
     c.translate(0, -1.9);
     c.shadowBlur = 3;
-    c.fillStyle = c.shadowColor = '#cf575c';
+    c.fillStyle = c.shadowColor = '#f28a80';
     c.fill(new Path2D('M-16 61.7 Q-9 59.9 -3.4 58.3 Q0 59.6 3.4 58.3 Q9 59.9 16 61.7 Q0 64.4 -16 61.7 Z'));
-    c.fillStyle = c.shadowColor = '#ee7d7c';
+    c.fillStyle = c.shadowColor = '#ed7977';
     c.fill(new Path2D('M-13.6 62.2 Q0 64.2 13.6 62.2 Q8.6 70.2 0 70.4 Q-8.6 70.2 -13.6 62.2 Z'));
     c.shadowBlur = 0;
-    soft(0, 67, 4, '255 220 208 / 0.45', 1.5);
-    c.strokeStyle = 'rgb(134 44 44 / 0.8)';
+    soft(0, 67, 4, '255 214 202 / 0.24', 1.5);
+    c.strokeStyle = 'rgb(158 62 56 / 0.75)';
     c.lineWidth = 0.7;
     c.stroke(new Path2D('M-16.4 60.9 Q-7 63 0 62 Q7 63 16.4 60.9'));
   });
