@@ -90,7 +90,7 @@ THREE.ShaderChunk.lights_pars_begin += /* glsl */ `
   uniform vec4 spellFrom[${MOST}];
   uniform vec3 spellSpan[${MOST}], spellColor[${MOST}];
 #endif`;
-// SPELL_SHADE is how much of the light gets to a surface that knows about the walls in between.
+// SPELL_SHADE is how much of the light gets to a surface that knows about the walls in between, or to a hunter who holds the light.
 THREE.ShaderChunk.lights_fragment_begin += /* glsl */ `
 #if defined(STANDARD) && defined(RE_Direct)
   for (int i = 0; i < ${MOST}; i++) {
