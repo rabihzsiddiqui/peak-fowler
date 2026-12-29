@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Body } from './body';
+import { paintLips } from './lips';
 import { css, HERO, painted, rehue, surface } from './palette';
 import { NECK } from './skin';
 
@@ -71,16 +72,18 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.restore();
     };
     c.lineCap = c.lineJoin = 'round';
-    soft(0, 39, 9, '222 124 112 / 0.1', 1.2); // the tip of the nose, and the light on it and under it
-    soft(0, 36.5, 5.5, '255 232 220 / 0.55', 0.8);
-    soft(0, 43.5, 6, '255 214 196 / 0.7', 1.2);
+    soft(0, 41, 9, '224 120 104 / 0.2', 1.1); // the end of the nose
     soft(0, 86.5, 16, '222 140 126 / 0.14', 1.5); // the chin
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
-      soft(44, 27, 24, '230 122 104 / 0.17', 1.2); // cheeks
-      soft(9, 38.5, 4.5, '206 140 122 / 0.4', 0.9); // the wings of the nose are no brighter than its tip
-      soft(4.4, 43.8, 1.5, '150 74 62 / 0.4', 1.4); // nostrils
+      soft(43, 28, 25, '232 116 108 / 0.23', 1.2); // cheeks
+      // Her nostrils are small and soft, each a short arc on the underside of the nose.
+      soft(5, 43.7, 2.7, '178 84 68 / 0.5', 1.15);
+      c.fillStyle = c.shadowColor = 'rgb(132 58 48 / 0.62)';
+      c.shadowBlur = 5;
+      c.fill(new Path2D('M3.5 43.4 Q4.5 42.4 5.6 42.7 Q6.5 43 7 43.8 Q6 43.7 5.1 43.8 Q4.1 43.9 3.5 43.4 Z'));
+      c.shadowBlur = 0;
       // Warm brown under the brow and beside the bridge, and smoke at the outer corner.
       soft(17, -7, 17, '156 86 72 / 0.34', 0.8);
       soft(34, -12.5, 10, '150 80 66 / 0.5', 2.3);
@@ -122,18 +125,7 @@ function faceTexture(cloth?: number): THREE.Texture {
       c.shadowBlur = 0;
       c.restore();
     }
-    // Lips.
-    c.translate(0, -1.9);
-    c.shadowBlur = 3;
-    c.fillStyle = c.shadowColor = '#f28a80';
-    c.fill(new Path2D('M-16 61.7 Q-9 59.9 -3.4 58.3 Q0 59.6 3.4 58.3 Q9 59.9 16 61.7 Q0 64.4 -16 61.7 Z'));
-    c.fillStyle = c.shadowColor = '#ed7977';
-    c.fill(new Path2D('M-13.6 62.2 Q0 64.2 13.6 62.2 Q8.6 70.2 0 70.4 Q-8.6 70.2 -13.6 62.2 Z'));
-    c.shadowBlur = 0;
-    soft(0, 67, 4, '255 214 202 / 0.24', 1.5);
-    c.strokeStyle = 'rgb(158 62 56 / 0.75)';
-    c.lineWidth = 0.7;
-    c.stroke(new Path2D('M-16.4 60.9 Q-7 63 0 62 Q7 63 16.4 60.9'));
+    paintLips(c, 512, (UNIT * 512) / HALF);
   });
 }
 
