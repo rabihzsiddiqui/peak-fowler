@@ -242,15 +242,19 @@ export function holder(bones, thick, reach, loose = Infinity) {
 
 /**
  * How the game moves each bone from where the model was made when it bends the digits. `digits` is written as in arm.ts: three
- * curls for each, then its spread and its twist. The palm and the arm stay where they are.
+ * curls for each, then its spread and its twist. `shares` says how much of its first bend each digit makes where it starts, and
+ * the next joint makes the rest (`bend` in src/render/jointedHand.ts). The palm and the arm stay where they are.
  */
-export function bent(bones, straight, digits) {
+export function bent(bones, straight, digits, shares = []) {
   const moves = new Map([0, WRIST, FOREARM].map((bone) => [bone, new THREE.Matrix4()])), ONE = V(1, 1, 1), none = new THREE.Quaternion();
   bones.forEach((parts, d) => {
-    let parent = new THREE.Matrix4();
+    let parent = new THREE.Matrix4(), rest = none;
+    const share = shares[d] ?? 1;
     parts.forEach(({ p, q }, s) => {
       const before = s ? parts[s - 1] : { p: V(), q: none }, back = before.q.clone().invert(), at = p.clone().sub(before.p).applyQuaternion(back), way = new THREE.Quaternion(...straight[d][s]);
       const [spread = 0, twist = 0] = s ? [] : digits[d].slice(3), turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(-digits[d][s], spread, twist, 'YXZ')), made = way.clone().invert().multiply(back).multiply(q);
+      if (s === 1) turn.premultiply(way.clone().invert().multiply(rest).multiply(way));
+      if (!s) { rest = none.clone().slerp(turn, 1 - share); turn.slerp(none, 1 - share); }
       /** The bone's place now, and where it was, with a `part` of the bend. */
       const place = (from, bend, part) => from.clone().multiply(new THREE.Matrix4().compose(at, way.clone().multiply(none.clone().slerp(bend, part)), ONE)), was = new THREE.Matrix4().compose(before.p, before.q, ONE), now = place(parent, turn, 1);
       moves.set(number(d, s), now.clone().multiply(place(was, made, 1).invert()));

@@ -13,6 +13,8 @@ export interface Digit {
   long: [number, number, number];
   straight: [Turn, Turn, Turn];
   bound: [Turn, Turn, Turn];
+  /** How much of its first bend it makes where it starts, if not all. The next joint makes the rest, so that its end faces the same way. */
+  share?: number;
 }
 
 interface Header {
@@ -132,6 +134,7 @@ export class JointedHand {
   private halves: THREE.Bone[] = [];
   private heel = new THREE.Bone();
   private straight: THREE.Quaternion[] = [];
+  private shares: number[] = [];
   private curled: number[] = [];
   /** How far the last three fingers are closed, from 0 to 1. */
   protected readonly closed = { value: 0 };
@@ -141,8 +144,9 @@ export class JointedHand {
     this.root.add(this.palm, this.heel);
     this.palm.position.copy(WRIST);
     this.heel.position.copy(WRIST);
-    for (const { at, long, straight, bound } of digits) {
+    for (const { at, long, straight, bound, share = 1 } of digits) {
       let parent = this.palm;
+      this.shares.push(share);
       for (let s = 0; s < JOINTS; s++) {
         const bone = new THREE.Bone(), half = new THREE.Bone(), from = new THREE.Quaternion(...straight[s]!).normalize();
         if (s) bone.position.z = -long[s - 1]!;
@@ -173,7 +177,16 @@ export class JointedHand {
    * and twist turns it about its own length, which decides the way it curls. */
   bend(digit: number, curl: readonly number[], spread: number, twist = 0): void {
     this.curled[digit] = curl[0]! + curl[1]! + curl[2]!;
-    for (let joint = 0; joint < JOINTS; joint++) this.turn(digit * JOINTS + joint, BENT.setFromEuler(TURN.set(-curl[joint]!, joint ? 0 : spread, joint ? 0 : twist, 'YXZ')));
+    const first = digit * JOINTS, share = this.shares[digit]!;
+    for (let joint = 0; joint < JOINTS; joint++) {
+      BENT.setFromEuler(TURN.set(-curl[joint]!, joint ? 0 : spread, joint ? 0 : twist, 'YXZ'));
+      if (share < 1 && joint < 2) {
+        // What the first joint leaves over, as the second one sees it.
+        if (joint) BENT.premultiply(REST.multiply(this.straight[first + 1]!)).premultiply(HALF.copy(this.straight[first + 1]!).invert());
+        else { REST.identity().slerp(BENT, 1 - share); BENT.slerp(HALF.identity(), 1 - share); }
+      }
+      this.turn(first + joint, BENT);
+    }
   }
 
   /** Call it once the palm and all digits are in place. The heel of the hand bends half as far as the palm, and hollows of a closed hand get darker. */
@@ -186,3 +199,4 @@ export class JointedHand {
 const TURN = new THREE.Euler();
 const BENT = new THREE.Quaternion();
 const HALF = new THREE.Quaternion();
+const REST = new THREE.Quaternion();

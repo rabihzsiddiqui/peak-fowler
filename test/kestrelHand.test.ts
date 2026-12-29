@@ -100,6 +100,44 @@ describe("Kestrel's own hand", () => {
     }
   });
 
+  it('turns the end of her thumb as far as its pose says, and the base only part of the way', () => {
+    const hand = new Hand(false), [, base, middle] = hand.bones as [THREE.Bone, THREE.Bone, THREE.Bone], facing = (bone: THREE.Bone) => { hand.root.updateMatrixWorld(true); return bone.getWorldQuaternion(new THREE.Quaternion()); };
+    hand.bend(0, [0, 0, 0], 0);
+    const from = [facing(base), facing(middle)] as const, turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.4, 0.2, 0.3, 'YXZ'));
+    hand.bend(0, [0.4, 0, 0], 0.2, 0.3);
+    // Where the middle of the thumb would face if its base took the whole turn.
+    const whole = from[0].clone().multiply(turn).multiply(from[0].clone().invert()).multiply(from[1]), share = facing(base).angleTo(from[0]) / turn.angleTo(new THREE.Quaternion());
+    expect(facing(middle).angleTo(whole)).toBeLessThan(1e-3);
+    expect(share).toBeGreaterThan(0.5);
+    expect(share).toBeLessThan(0.8);
+  });
+
+  it('runs from her thumb to her wrist in one line, without a bump at the joint', () => {
+    const { skin, bones } = new Hand(false), place = skin.geometry.getAttribute('position'), at = new THREE.Vector3(), base = bones[1]!, long = bones[2]!.position.length();
+    skin.updateMatrixWorld(true);
+    /** The farthest that skin on the outer side of the thumb's back lies from the bone, from one part of its length to another. */
+    const thick = (from: number, to: number) => {
+      let most = 0;
+      for (let i = 0; i < place.count; i++) {
+        base.worldToLocal(at.fromBufferAttribute(place, i));
+        const along = -at.z / long, angle = Math.atan2(at.x, at.y), far = Math.hypot(at.x, at.y);
+        if (along > from && along < to && angle > -0.9 && angle < 0 && far < 0.02) most = Math.max(most, far);
+      }
+      return most;
+    };
+    expect(thick(0.8, 1.05)).toBeLessThan(thick(0.3, 0.6));
+  });
+
+  it('shows a sinew for each finger on the back of her hand', () => {
+    const skin = new THREE.Mesh(new Hand(false).skin.geometry, new THREE.MeshBasicMaterial()), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
+    const height = (x: number, z: number) => { ray.set(new THREE.Vector3(x, 0.1, z), down); return ray.intersectObject(skin)[0]!.point.y; };
+    for (const z of [-0.04, -0.047, -0.054]) {
+      const line = Array.from({ length: 100 }, (_, i) => height(-0.022 + i * 0.0005, z)), over = line.map((y, i) => (i < 8 || i > 91 ? 0 : y - (line[i - 8]! + line[i + 8]!) / 2));
+      // Each stands out above the skin 4 mm to both of its sides.
+      expect(over.filter((h, i) => h > 0.0008 && h > over[i - 1]! && h >= over[i + 1]!)).toHaveLength(4);
+    }
+  });
+
   it('gets darker between her fingers only as she closes them', () => {
     const hand = new Hand(false), { closed } = hand as unknown as { closed: { value: number } }, shade = hand.skin.geometry.getAttribute('shade');
     expect(Array.from({ length: shade.count }, (_, i) => shade.getX(i)).every((much) => much >= 0 && much < 0.9)).toBe(true);

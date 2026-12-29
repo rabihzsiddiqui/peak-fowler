@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { beneath, polish, skinOf } from './kestrel-hand-skin.mjs';
 import { fill, layout, light, model, pictures, sculpted, shared, short } from './paint.mjs';
 import { bent, CORNERS, DIGITS, facing, few, holder, number, seenFrom } from './real-hand.mjs';
-import { grow, PARTS, LOOSE, REACH } from './sculpt-kestrel-hand.mjs';
+import { grow, PARTS, LOOSE, REACH, SHARES } from './sculpt-kestrel-hand.mjs';
 import { solid } from './solid.mjs';
 import { pack, pieces, unfold } from './unfold.mjs';
 
@@ -116,7 +116,7 @@ async function bake() {
   faces.sort((a, b) => far(a) - far(b));
   const bare = faces.filter((f) => !far(f)).length;
 
-  closedShade(points, faces, bent(bones, hand.straight, CLOSED));
+  closedShade(points, faces, bent(bones, hand.straight, CLOSED, SHARES));
   log('shaded');
 
   // ---- The pictures ----
@@ -126,7 +126,7 @@ async function bake() {
   log('painted');
   mkdirSync(fileURLToPath(OUT), { recursive: true });
   await pictures(skin.plan, 'skin', OUT);
-  const digits = bones.map((parts, d) => ({ at: short(parts[0].p.toArray()), long: short(parts.map(({ long }) => long)), bound: parts.map(({ q }, s) => short((s ? parts[s - 1].q.clone().invert().multiply(q) : q).toArray())), straight: hand.straight[d].map((q) => short(q)) }));
+  const digits = bones.map((parts, d) => ({ at: short(parts[0].p.toArray()), long: short(parts.map(({ long }) => long)), bound: parts.map(({ q }, s) => short((s ? parts[s - 1].q.clone().invert().multiply(q) : q).toArray())), straight: hand.straight[d].map((q) => short(q)), ...(SHARES[d] < 1 && { share: SHARES[d] }) }));
   model({ digits, tip: short([0, 0, -ends[1].long * 1.03]) }, [['skin', { points, faces, shown: bare * 3 }]], OUT, 0.43);
   log('saved');
 }

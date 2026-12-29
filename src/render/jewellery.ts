@@ -159,6 +159,9 @@ export class HandChain {
 
   private addGem(): void {
     const { rest, normal } = this.above(GEM.x, GEM.y, 0.0006);
+    // It lies against a sinew, so it leans the way that all the skin under it does.
+    for (const [x, z] of [[-1, 0], [1, 0], [0, -1.6], [0, 1.6]] as const) normal.add(this.above(GEM.x + x * 0.004, GEM.y + z * 0.004).normal);
+    normal.normalize();
     const setting = new THREE.Group();
     // A diamond outline with its long side towards the fingers.
     const diamond = (scale: number, height: number) => {

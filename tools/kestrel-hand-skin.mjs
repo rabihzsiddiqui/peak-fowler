@@ -3,20 +3,20 @@
 import * as THREE from 'three';
 import { seenFrom } from './real-hand.mjs';
 import { bell, cells, clouds, curve, furrows, hash, mix, noise } from './noise.mjs';
-import { almond, cuticle, NAIL, PALM } from './sculpt-kestrel-hand.mjs';
+import { almond, cuticle, linesOver, NAIL, PALM } from './sculpt-kestrel-hand.mjs';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 /** Colours as light: the skin of her body, a little pinker in the palm, on the pads and round the joints. */
 const tone = (n) => new THREE.Color(n).toArray();
-const TONES = { skin: tone(0xf2ccba), palm: tone(0xf2c3b1), warm: tone(0xe6a592), pale: tone(0xfae0d2), fold: tone(0xc98472), vein: tone(0xd8b8b8), nail: tone(0xf1c0b0), moon: tone(0xf6dacd), rim: tone(0xf5dfd2), under: tone(0xe8c2b1) };
+const TONES = { skin: tone(0xf2ccba), palm: tone(0xf2c3b1), warm: tone(0xe6a592), rose: tone(0xe09b94), pale: tone(0xfae0d2), fold: tone(0xc98472), vein: tone(0xd8b8b8), blue: tone(0xaba9cc), shade: tone(0xd6a598), nail: tone(0xf1c0b0), moon: tone(0xf6dacd), rim: tone(0xf5dfd2), under: tone(0xe8c2b1) };
 
 /** Fades a line in and out at its ends. */
 const ends = (t, a = 0.15, b = a) => smoothstep(t, 0, a) * (1 - smoothstep(t, 1 - b, 1));
 
-/** Veins under the skin on the back of her hand, and on the inside of her wrist. */
-const VEINS = [curve([[22, -4], [20, -26], [13, -44], [8, -62], [6, -80]]), curve([[13, -44], [22, -58], [25, -74]]), curve([[-14, -2], [-18, -26], [-16, -48], [-13, -74]])];
+/** Veins under the skin on the back of her hand, beside the sinews, and on the inside of her wrist. */
+const VEINS = [curve([[13, 12], [15, -18], [10, -36], [9, -58], [8, -74]]), curve([[10, -36], [20, -52], [24, -68]]), curve([[-6, 10], [-10, -20], [-11, -42], [-12, -70]]), curve([[-10, -30], [1, -44], [9, -56]])];
 const INNER = [curve([[-9, 70], [-7, 44], [-8, 20], [-5, 0]]), curve([[8, 90], [6, 58], [9, 28], [7, 4]]), curve([[-7, 44], [2, 26], [9, 14]])];
 
 /** The folds over the back of a joint, a soft cushion with thin lines round it: where each lies, how much it bows, half its length and how deep it is. */
@@ -31,7 +31,7 @@ function fold(far, wide) {
 /** Reads the skin of a hand in the pose it was sculpted in. */
 export function skinOf({ bones, thick, ends: tips }) {
   const at = V(), read = (bone) => { const seen = seenFrom(bone); return (p, out) => { seen(p, at); out[0] = at.x * 1000; out[1] = at.y * 1000; out[2] = at.z * 1000; return out; }; };
-  const palmQ = new THREE.Quaternion(), knuckles = bones.map(([{ p }]) => [p.x * 1000, p.z * 1000]);
+  const palmQ = new THREE.Quaternion(), knuckles = bones.map(([{ p }]) => [p.x * 1000, p.z * 1000]), { sinews, between } = linesOver(bones.slice(1).map(([{ p }]) => p));
   const digits = bones.map((parts, d) => {
     // Half way between the parts that meet in a joint.
     const joints = parts.map(({ p, q }, j) => read({ p, q: (j ? parts[j - 1].q : d ? palmQ : q).clone().slerp(q, 0.5) }));
@@ -48,7 +48,7 @@ export function skinOf({ bones, thick, ends: tips }) {
     let d = 0;
     for (let i = 1; i < 5; i++) if (held[i] > held[d]) d = i;
     const on = smoothstep(held[d], 0.25, 0.75), off = 1 - on, { r, long, parts, joints, ups, nail } = digits[d];
-    let h = 0, crease = 0, red = 0, pale = 0, vein = 0, smooth = 0;
+    let h = 0, crease = 0, red = 0, pale = 0, vein = 0, blue = 0, rose = 0, shade = 0, smooth = 0, grain = 0;
     /** Lays a fold `far` away: how deep in tenths of a millimetre, how wide, and how much of it is there. */
     const cut = (far, deep, wide, much) => { if (much < 0.004 || Math.abs(far) > wide * 9) return; const f = fold(far, wide); h += 0.1 * deep * much * f.h; crease = Math.max(crease, f.dark * much * Math.min(1, deep / 2)); };
 
@@ -74,14 +74,21 @@ export function skinOf({ bones, thick, ends: tips }) {
     if (off > 0.01 && back > 0.01) {
       const k = off * back, loose = k * (1 - 0.7 * arm);
       const fine = Math.max(furrows((wz * 0.88 + wx * 0.42) / 2.4, wx, 11), 0.85 * furrows((wz * 0.84 - wx * 0.52) / 2.7, wx, 23));
-      h -= 0.016 * fine * loose;
-      for (const line of VEINS) { const [far, t] = line(wx, wz); if (Math.abs(far) < 6) { const v = bell(far, 1.9) * ends(t, 0.25) * k; h += 0.07 * v; vein = Math.max(vein, 0.5 * v); } }
+      h -= 0.022 * fine * loose;
+      grain = k * (1 - arm);
+      for (const line of VEINS) { const [far, t] = line(wx, wz); if (Math.abs(far) < 6) { const v = bell(far, 1.6) * Math.sqrt(ends(t, 0.4)) * k; h += 0.16 * v; blue = Math.max(blue, v); } }
+      // Light from the front flattens the back of the hand. A little shade between the sinews keeps them in sight.
+      for (const line of between) { const [far, t] = line(p.x, p.z); shade = Math.max(shade, bell(far * 1000, 3.6) * smoothstep(t, 0.12, 0.5) * k); }
+      let taut = 0;
+      for (const line of sinews) { const [far, t] = line(p.x, p.z); taut = Math.max(taut, bell(far * 1000, 2.4) * smoothstep(t, 0.03, 0.32) * k); }
+      shade *= 1 - taut; pale = Math.max(pale, 0.8 * taut);
     }
     if (back > 0.01) for (let i = 1; i < 5; i++) {
       // The knuckles are a little pinker, with a few faint rings.
       const [kx, kz] = knuckles[i], dx = x - kx, dz = z - kz + 1, near = bell(Math.hypot(dx, dz * 0.85), 10.5);
       if (near < 0.03) continue;
-      red += near * back * 0.42;
+      red += near * back * 0.12;
+      rose += bell(Math.hypot(dx, dz * 0.9), 7.6) * back * (i < 4 ? 0.36 : 0.24);
       const ring = dz + Math.sign(dz) * dx * dx * 0.02 + (noise(x * 0.3, z * 0.3, i) - 0.5) * 1.8, line = furrows(ring / 2.1, dx, 50 + i) * near * back;
       h -= 0.035 * line; crease = Math.max(crease, 0.09 * line);
     }
@@ -101,6 +108,8 @@ export function skinOf({ bones, thick, ends: tips }) {
       const [ax, ay, az] = a, round = Math.atan2(ax, ay), along = -az + (s ? long[0] : 0) + (s > 1 ? long[1] : 0), over = round * r, up = clamp(n.dot(ups[s]), -1, 1);
       const top = smoothstep(up, -0.1, 0.55), below = 1 - smoothstep(up, -0.55, 0.1);
       own = on * below;
+      // Ray's light sits right in front of her fingertips, and would sparkle on a coarser grain there.
+      grain = Math.max(grain, on * top * lerp(0.8, 0.25, smoothstep(along, long[0] + long[1] - 12, long[0] + long[1])));
       // A net of tiny furrows, mostly across the digit.
       const wob = (noise(along * 0.16, over * 0.16, d * 9) - 0.5) * 2.4, net = Math.max(furrows((along * 0.92 + over * 0.36 + wob) / 1.9, over, 71 + d), 0.85 * furrows((along * 0.92 - over * 0.36 + wob) / 2.1, over, 81 + d));
       h -= 0.018 * net * on * (1 - 0.5 * below);
@@ -108,10 +117,11 @@ export function skinOf({ bones, thick, ends: tips }) {
         const [cx, , cz] = joints[j](p, b), e = -cz, near = bell(e, r * 0.75);
         if (Math.abs(e) > r * 1.7) continue;
         const across = cx / r, size = d ? [1, 0.62][j - 1] : [0.35, 0.9][j - 1], wander = (noise(cx * 0.22, e * 0.1, j * 5 + d) - 0.5) * 1.3 + (noise(cx * 0.7, e * 0.3, j * 5 + d) - 0.5) * 0.4;
-        red += near * on * (top * 0.5 * size + below * 0.22);
+        red += near * on * below * 0.22;
+        rose += near * on * top * 0.52 * size;
         if (top > 0.01) FOLDS.forEach(([place, bow, half, deep], k) => {
           const seed = d * 17 + j * 7 + k, far = e - place * r * lerp(0.7, 1, size) * (0.88 + 0.24 * hash(seed, 3)) * (1 - bow * across * across) - wander * 0.6, t = Math.abs(across - (hash(seed, 1) - 0.5) * 0.35 * (1 - bow)) / half;
-          cut(far, 1.05 * deep * size, 0.36 + 0.12 * hash(seed, 5), (1 - smoothstep(t, 0.35, 1)) * top * on * (0.55 + 0.45 * noise(cx * 0.4, place * 9, seed)));
+          cut(far, (j < 2 ? 1.5 : 1.1) * deep * size, 0.36 + 0.12 * hash(seed, 5), (1 - smoothstep(t, 0.35, 1)) * top * on * (0.55 + 0.45 * noise(cx * 0.4, place * 9, seed)));
         });
         h += 0.09 * size * bell(e / (0.3 * r), 1) * bell(across, 0.6) * top * on;
         // Lines round the front, where the digit closes: two at its middle joint, and one at its last.
@@ -142,6 +152,9 @@ export function skinOf({ bones, thick, ends: tips }) {
     // ---- All over ----
     const fine = 1 - 0.75 * arm;
     h += 0.16 * (clouds(x * 0.14, y * 0.14, z * 0.14) - 0.5) - 0.007 * fine * (1 - smoothstep(cells(x * 1.15, y * 1.15, z * 1.3), 0.02, 0.32)) + 0.006 * fine * (noise(x * 2.6, y * 2.6, z * 2.6) - 0.5);
+    // The back of the hand has a clearer grain than its front.
+    const net = grain > 0.01 ? grain * (1 - smoothstep(cells(x * 0.95, y * 0.95, z * 0.95), 0, 0.26)) : 0;
+    h -= 0.032 * net;
     if (!full) return h;
 
     const blotch = clouds(x * 0.06, y * 0.06, z * 0.06) - 0.5, mottle = clouds(x * 0.24, y * 0.24, z * 0.24) - 0.5, fleck = noise(x * 1.1, y * 1.1, z * 1.1) - 0.5;
@@ -149,11 +162,14 @@ export function skinOf({ bones, thick, ends: tips }) {
     pale = clamp(0.3 + blotch * 0.9 + mottle * 0.5 * inside, 0, 1) * (1 - 0.4 * inside);
     let colour = mix(TONES.skin, TONES.palm, inside * 0.9);
     colour = mix(colour, TONES.pale, pale * 0.42);
+    colour = mix(colour, TONES.shade, shade * 0.55);
     colour = mix(colour, TONES.vein, vein * 0.55);
+    colour = mix(colour, TONES.blue, blue * 0.46);
     colour = mix(colour, TONES.warm, clamp(red * 0.72 + (mottle * 0.5 + Math.max(0, -blotch) * 0.3) * (0.35 + inside * 0.5), 0, 0.8));
+    colour = mix(colour, TONES.rose, clamp(rose * 0.8, 0, 0.7));
     colour = mix(colour, TONES.fold, clamp(crease * 0.58, 0, 0.7));
-    colour = colour.map((c) => c * (1 + fleck * 0.035));
-    return { h, colour, rough: clamp(0.53 + crease * 0.16 - red * 0.05 - smooth * 0.12 + fleck * 0.05 + blotch * 0.06, 0.34, 0.85), crease };
+    colour = colour.map((c) => c * (1 + fleck * 0.035) * (1 - 0.085 * net));
+    return { h, colour, rough: clamp(0.53 + crease * 0.16 - (red + rose) * 0.05 - smooth * 0.12 + fleck * 0.05 + blotch * 0.06, 0.34, 0.85), crease };
   };
 }
 

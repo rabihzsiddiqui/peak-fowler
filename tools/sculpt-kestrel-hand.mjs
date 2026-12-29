@@ -4,7 +4,7 @@
 // It lies palm down, fingers along -z, thumb at -x, with the wrist at the origin. Lengths are in metres.
 // tools/bake-kestrel-hand.mjs makes the model from it.
 import * as THREE from 'three';
-import { curve } from './noise.mjs';
+import { curve, noise } from './noise.mjs';
 import { bell, bonesOf, CORNERS, dome, facing, holding, lineOn, realHand, round, seenFrom, slice } from './real-hand.mjs';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -165,26 +165,51 @@ export const PALM = [
   { line: curve([[14, -93], [23, -87], [30, -82]]), deep: 0.24, wide: 0.7, fade: [0.35, 0.35] },
 ];
 
+/** How far each sinew, each knuckle and each bone on the back of her hand stands out, from the index finger to the little one, and how deep the skin sinks in between the bones, in millimetres. */
+const SINEW = [1.25, 1.2, 1.1, 1], KNUCKLE = [1.5, 1.5, 1.45, 1.3], BONE = [0.8, 0.25, 0.25, 0.8], HOLLOW = [0.5, 0.6, 0.6];
+/** How much of the base of her thumb is taken off, so that it runs on to the wrist in one soft line, in millimetres. */
+const SOFT = 2.8;
+
+/** The lines on the back of her hand from the wrist to the `knuckles`: sinews, bones, and half way between each two sinews. */
+export function linesOver(knuckles) {
+  // Sinews fan out from the middle of the wrist.
+  const paths = knuckles.map((k) => [[k.x * 0.32 + 0.001, -0.004], [k.x * 0.52, -0.036], [k.x * 0.8, k.z * 0.78], [k.x, k.z + 0.004]]);
+  // The bones run straighter. Those of the index and the little finger show, as nothing lies beside them.
+  const beams = knuckles.map((k) => [[k.x * 0.62, -0.02], [k.x * 0.8, (k.z - 0.02) / 2], [k.x, k.z]]);
+  return { sinews: paths.map(lineOn), beams: beams.map(lineOn), between: paths.slice(1).map((path, i) => lineOn(path.map((at, j) => at.map((x, k) => (x + paths[i][j][k]) / 2)))) };
+}
+
 /** How far the flesh stands out above the plain hand at a place, in metres. */
 function relief(bones, thick) {
   const half = bones.map((b) => [1, 2].map((s) => seenFrom({ p: b[s].p, q: b[s - 1].q.clone().slerp(b[s].q, 0.5) }))), ups = bones.map((b) => b.map(({ q }) => V(0, 1, 0).applyQuaternion(q))), l = V();
-  const knuckles = bones.slice(1).map(([{ p }]) => p);
-  // Sinews fan out from the middle of the wrist to the knuckles.
-  const sinews = knuckles.map((k) => lineOn([[k.x * 0.3 + 0.002, -0.014], [k.x * 0.52 + 0.001, -0.042], [k.x * 0.83, k.z * 0.8], [k.x, k.z + 0.004]]));
+  const knuckles = bones.slice(1).map(([{ p }]) => p), thumb = bones[0].map(seenFrom);
+  const { sinews, beams, between } = linesOver(knuckles);
   return (p, n, held) => {
     let h = 0, d = 0;
     for (let i = 1; i < 5; i++) if (held[i] > held[d]) d = i;
     const on = smoothstep(held[d], 0.3, 0.8), back = smoothstep(n.y, 0.1, 0.7), under = smoothstep(-n.y, 0.1, 0.7);
     if (back > 0) {
+      const off = back * (1 - on);
       knuckles.forEach((k, i) => {
-        const size = [1, 1.05, 0.95, 0.85][i];
-        h += 1.05 * mm * size * dome(Math.hypot(p.x - k.x, (p.z - k.z + 0.001) * 0.8), 0.0092 * size) * back;
-        // Dips between the knuckles.
-        if (i < 3) { const o = knuckles[i + 1]; h -= 0.7 * mm * bell(p.x - (k.x + o.x) / 2, 0.0048) * bell(p.z - (k.z + o.z) / 2 + 0.003, 0.013) * back; }
-        const [far, t] = sinews[i](p.x, p.z), live = smoothstep(t, 0.15, 0.6) * (1 - 0.7 * smoothstep(t, 0.8, 1)) * back * (1 - on);
-        h += 0.42 * mm * bell(far, 0.0026) * live;
-        h -= 0.22 * mm * bell(far - 0.0068, 0.0036) * live;
+        // The end of the bone is round, and what lies behind it a little lower.
+        const size = [1, 1.05, 0.95, 0.85][i], along = p.z - k.z + 0.001;
+        h += KNUCKLE[i] * mm * bell(Math.hypot(p.x - k.x, along * 0.85), 0.0078 * size) * back;
+        h -= 0.25 * mm * bell(p.x - k.x, 0.007) * bell(along - 0.015, 0.007) * back;
+        const [far, t] = sinews[i](p.x + (noise(p.z * 45, i * 5, 1) - 0.5) * 0.0024, p.z);
+        h += SINEW[i] * mm * (0.8 + 0.4 * noise(t * 7, i * 3, 2)) * bell(far, 0.0019 + 0.0007 * noise(t * 5, i * 3, 6)) * smoothstep(t, 0.03, 0.32) * (1 - 0.35 * smoothstep(t, 0.8, 1)) * off;
+        const [wide, b] = beams[i](p.x, p.z);
+        h += BONE[i] * mm * bell(wide, i % 3 ? 0.004 : 0.0052) * smoothstep(b, 0, 0.3) * off;
+        if (i > 2) return;
+        // The skin dips between the knuckles, and sinks in a little between the bones behind them.
+        const o = knuckles[i + 1], [away, u] = between[i](p.x, p.z);
+        h -= 1.2 * mm * bell(p.x - (k.x + o.x) / 2, 0.0048) * bell(p.z - (k.z + o.z) / 2 + 0.003, 0.012) * back;
+        h -= HOLLOW[i] * mm * bell(away, 0.0036) * smoothstep(u, 0.2, 0.7) * off;
       });
+    }
+    {
+      // The thumb's joint stands out on a real hand. Hers doesn't.
+      const s = thumb[1](p, l).z < 0 ? 1 : 0, t = s ? 1 - l.z / bones[0][0].long : -thumb[0](p, l).z / bones[0][0].long;
+      if (t > 0 && t < 2 && l.length() < 0.06) h -= SOFT * mm * bell(t - 0.92, 0.33) * dome(Math.atan2(l.x, l.y) + 0.56, 1.13);
     }
     if (under > 0) {
       // The balls of the thumb and of the little finger, the pads under the knuckles, and the hollow in the middle.
@@ -199,8 +224,8 @@ function relief(bones, thick) {
       const parts = [1 - smoothstep(m.e, -0.004, 0.004), 0, smoothstep(e.e, -0.004, 0.004)]; parts[1] = 1 - parts[0] - parts[2];
       const up = clamp(parts.reduce((sum, w, s) => sum + w * n.dot(ups[d][s]), 0), -1, 1), top = smoothstep(up, 0.05, 0.75), below = smoothstep(-up, 0.05, 0.75), side = 1 - Math.abs(up);
       // Joints are a little bony at the back and the sides, and the bones between them slimmer.
-      h += on * size * mm * (0.55 * dome(m.e, 0.0095 * size) * dome(m.x, 0.011 * size) * top + 0.22 * bell(m.e, 0.008 * size) * side + 0.3 * dome(e.e, 0.0065 * size) * dome(e.x, 0.0098 * size) * top + 0.2 * bell(e.e, 0.0055 * size) * side);
-      h -= on * size * mm * (0.35 * bell(m.e - 0.52 * two, 0.22 * two) * (top + 0.7 * side) + 0.3 * bell(m.e + 0.42 * one, 0.17 * one) * (d ? top + 0.5 * side : 0));
+      h += on * size * mm * ((d ? 0.55 * dome(m.e, 0.0095 * size) * dome(m.x, 0.011 * size) * top + 0.22 * bell(m.e, 0.008 * size) * side : 0) + 0.3 * dome(e.e, 0.0065 * size) * dome(e.x, 0.0098 * size) * top + 0.2 * bell(e.e, 0.0055 * size) * side);
+      h -= on * size * mm * ((d ? 0.35 : 0.15) * bell(m.e - 0.52 * two, 0.22 * two) * (top + 0.7 * side) + 0.3 * bell(m.e + 0.42 * one, 0.17 * one) * (d ? top + 0.5 * side : 0));
       // Full pads on the front, with a dip at each joint between them.
       h += on * below * size * mm * ((d ? 0.45 : 0.3) * bell(m.e + 0.3 * one, 0.2 * one) + 0.35 * bell(m.e - 0.5 * two, 0.3 * two) + 0.55 * bell(e.e - 0.42 * end, 0.3 * end) + 0.1 * bell(e.e, 0.005) - 0.12 * bell(m.e, 0.003));
     }
@@ -214,6 +239,11 @@ export const PARTS = 4;
 export const REACH = 0.027;
 /** How far from where a digit starts its skin still keeps its fullness when it bends. The webs lie further out, and fold in. */
 export const LOOSE = 0.013;
+/**
+ * How much of its first bend each digit makes where it starts. The bone of her thumb starts at the wrist, half as long again
+ * as that of the hand her poses were made for. With this share it moves the thumb just as far.
+ */
+export const SHARES = [0.66, 1, 1, 1, 1];
 /**
  * How each part of a digit faces from the one before it when it is straight, from the thumb to the little finger. Her poses in
  * arm.ts are bends from there. They were made for an earlier hand, whose joints these are.
