@@ -428,6 +428,8 @@ export const HOLDERS = ['pelvis', 'spine_01', 'spine_02', 'thigh_l', 'thigh_r'] 
 const heldBy = (body: Body, angle: number, y: number): Hold[] => body.near('bodice', body.onTorso(angle, y, 0, new THREE.Vector3())).holds.map(([bone, share]) => [Math.max(0, HOLDERS.indexOf(bone as (typeof HOLDERS)[number])), share]);
 /** How fine the cloth is cut, across and up. */
 const CELL: Point = [0.06, 0.03];
+/** Her lap, above a height and so far round from the front. */
+const LAP = { above: 0.779, round: 1.201 };
 
 function sew(body: Body, sheet: Sheet): Omit<Sewn, 'facing'> {
   const { columns, rows } = SHEET, point = new THREE.Vector3(), skin = new THREE.Vector3();
@@ -450,10 +452,13 @@ function sew(body: Body, sheet: Sheet): Omit<Sewn, 'facing'> {
     const left = Math.min(...xs), right = Math.max(...xs), bottom = Math.min(...ys), top = Math.max(...ys);
     return { panel, line, runs, box: { left, right, bottom, top, round: span((left + right) / 2, lerp(bottom, top, 0.4)) } };
   });
-  /** Leaves out what always stays under an outer layer, so that it can't come through in a fold. Near the edge of what covers it, it can be seen from aside. */
+  /**
+   * Leaves out what always stays under an outer layer on her lap, where her thighs fold it, so that it can't come through there.
+   * Near the edge of what covers it, it can be seen from aside. Elsewhere the inside of the skirt can be seen.
+   */
   const seen = ({ points, triangles }: ReturnType<typeof cut>, layer: number): ReturnType<typeof cut> => {
     const over = cutOut.filter(({ panel }) => panel.layer > layer).flatMap(({ panel, line, box }) => {
-      const covers = (outline: readonly Point[], left: number, right: number) => points.map(([a, y]) => a > left && a < right && y > box.bottom && y < box.top && within(outline, [a, y], span(a, y)) > 0.014 + 2.5 * (raised(panel.layer, y) - raised(layer, y)));
+      const covers = (outline: readonly Point[], left: number, right: number) => points.map(([a, y]) => y > LAP.above && Math.abs(a) < LAP.round && a > left && a < right && y > box.bottom && y < box.top && within(outline, [a, y], span(a, y)) > 0.014 + 2.5 * (raised(panel.layer, y) - raised(layer, y)));
       return panel.paired ? [covers(line, box.left, box.right), covers(mirror(line), -box.right, -box.left)] : [covers(line, box.left, box.right)];
     });
     const left: number[] = [], number = new Map<number, number>();
