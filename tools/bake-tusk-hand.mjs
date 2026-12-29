@@ -1,7 +1,7 @@
 // Makes Tusk's first-person hand from the shape in sculpt-tusk-hand.mjs and the skin in tusk-hand-skin.mjs: a model with
 // bones, and pictures of its colour, of the way its surface faces and of how rough it is.
 // Run it with `node tools/bake-tusk-hand.mjs <folder>/anny/data/mpfb2` after changing any number there, with the same folder
-// as for bake-body.mjs. It takes about 70 seconds with four processors, and half of that for a rough one with SIZE=1024 QUICK=1.
+// as for bake-body.mjs. It takes about 70 seconds with four processors, and 45 for a rough one with SIZE=1024 QUICK=1.
 // OUT=<folder> saves it somewhere else.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -224,7 +224,7 @@ function slim(bones) {
       const s = seen[d][2](p, l).z < 0 ? 2 : seen[d][1](p, l).z < 0 ? 1 : 0, { p: knuckle } = bones[d][0];
       seen[d][s](p, l);
       // Most of all at their roots, where the skin turns down between them.
-      const less = s ? 0.22 : lerp(0.52, 0.22, smoothstep(-l.z / bones[d][0].long, 0.3, 0.95));
+      const less = s ? 0.29 : lerp(0.58, 0.29, smoothstep(-l.z / bones[d][0].long, 0.3, 0.95));
       const thin = p.clone().addScaledVector(V(l.x, l.y, 0).applyQuaternion(bones[d][s].q), -less).sub(knuckle).applyAxisAngle(UP, FAN[d]).add(knuckle);
       out.addScaledVector(thin.sub(p), much);
     });
