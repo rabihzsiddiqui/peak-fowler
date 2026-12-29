@@ -11,11 +11,11 @@ import { Hand } from './hand';
 import { handIdle, Idle } from './idle';
 import { HandChain } from './jewellery';
 import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
-import { atPeak, BRUTE, flareSprite, glowSprite, LEATHER, magicColour, OVERCHARGED, shaded, SKIN, surface } from './palette';
+import { atPeak, flareSprite, glowSprite, magicColour, OVERCHARGED, shaded, SKIN, surface } from './palette';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
-import { grid } from './shape';
 import { clothOn, makeSleeve } from './sleeve';
 import { surfaceRay } from './surfaceRay';
+import { TuskHand } from './tuskHand';
 
 // The casting arm seen in first person. Each spell has its own hand gesture, and switching spells
 // moves every joint from one gesture to the next.
@@ -107,55 +107,57 @@ const CHARGED: Gesture = {
 };
 
 /**
- * Tusk's Bolt: an easy reach that carries on from his forearm. His fingers are too thick to splay or fold far, so they
- * only fan a little, bent as if around a boulder.
+ * Tusk's Bolt: an easy reach that carries on from his forearm, with the thumb out to the side. His thick fingers are only
+ * a little bent, so that he sees his claws.
  */
 const HEAVY: Gesture = {
-  arm: [0.4, 0.2],
-  wrist: [0.78, 0],
-  roll: 0.15,
+  arm: [0.5, 0.22],
+  wrist: [0.6, 0.05],
+  roll: 0.2,
   offset: [0, -0.03, 0],
-  digits: [finger(0.2, 0.5, 0.75, -0.36, 0.3), finger(0.08, 0.62, 0.42, 0.2), finger(0.08, 0.66, 0.42, 0.04), finger(0.12, 0.7, 0.42, -0.13), finger(0.18, 0.7, 0.42, -0.3)],
-  focus: [-0.03, -0.047, -0.07],
+  digits: [finger(0, 0.3, 0.5, 0, 0.3), finger(-0.02, 0.36, 0.14, 0.22), finger(-0.02, 0.39, 0.14, 0.05), finger(0.01, 0.42, 0.14, -0.12), finger(0.06, 0.45, 0.14, -0.3)],
+  focus: [-0.03, -0.05, -0.07],
   glow: 0.034,
   behind: 0.1,
   cast: { back: 0, lift: 0, flick: 0 },
 };
 
-/** The same at full charge: the hand comes up and opens. */
+/** The same at full charge: the hand comes up and the fingers fan out, hooked at the ends. */
 const HEAVY_CHARGED: Gesture = {
   ...HEAVY,
-  wrist: [0.98, 0],
-  roll: 0.2,
-  digits: [finger(0.1, 0.35, 0.7, -0.26, 0.2), finger(0, 0.2, 0.2, 0.22), finger(-0.03, 0.18, 0.2, 0.04), finger(0.02, 0.22, 0.2, -0.14), finger(0.08, 0.28, 0.25, -0.32)],
+  arm: [0.46, 0.2],
+  wrist: [0.86, 0.02],
+  digits: [finger(0.05, 0.2, 0.4, 0.12, 0.2), finger(-0.12, 0.2, 0.2, 0.28), finger(-0.12, 0.23, 0.2, 0.07), finger(-0.09, 0.26, 0.2, -0.15), finger(-0.04, 0.29, 0.2, -0.38)],
   glow: 0.05,
   behind: 0.12,
   cast: { back: 0.085, lift: 0.24, flick: 0.2 },
 };
 
-/** Tusk's Ember, with the end of his thumb curled in over the flame. */
+/** Tusk's Ember: his palm turned up under the flame, claws all around it. */
 const HEAVY_CUP: Gesture = {
   ...GESTURES.ember,
-  digits: [finger(0.1, 0.4, 0.7, -0.1), ...GESTURES.ember.digits.slice(1)] as Gesture['digits'],
+  arm: [0.3, 0.3],
+  wrist: [0.05, -0.05],
+  roll: -2.8,
+  digits: [finger(-0.05, 0.25, 0.45, 0.15, 0.2), finger(0.35, 0.55, 0.4, 0.18), finger(0.35, 0.58, 0.4, 0.04), finger(0.38, 0.61, 0.4, -0.1), finger(0.43, 0.64, 0.4, -0.24)],
 };
 
 /** Tusk's Ray: a fist with one claw out, and the thick thumb straight beside it, low enough that the pointing finger stands clear. */
 const HEAVY_POINT: Gesture = {
   ...GESTURES.ray,
-  arm: [0.34, 0.26],
-  wrist: [0.3, 0.08],
-  roll: -0.1,
-  digits: [finger(0.42, 0.25, 0.3, -0.28, 0.1), finger(0.22, 0.12, 0.08, 0.06), finger(1.05, 1.3, 0.65, 0.02), finger(1.15, 1.35, 0.65, -0.04), finger(1.2, 1.35, 0.65, -0.1)],
+  arm: [0.36, 0.26],
+  wrist: [0.26, 0.08],
+  roll: -0.05,
+  digits: [finger(0.3, 0.3, 0.35, -0.2, 0.1), finger(0.12, 0.06, 0.02, 0.06), finger(1, 1.35, 0.75, 0.02), finger(1.08, 1.4, 0.75, -0.04), finger(1.12, 1.4, 0.75, -0.1)],
 };
 
 /**
- * The same hand serves both hunters, moved by `place`: right, up and towards the eye. Tusk's is heavier and darker, and
- * always looks bigger than Kestrel's on the screen, but sits further to the side to keep the view clear. `charged` is
- * Bolt at full charge.
+ * How big each hunter's hand is, and where it is held with each spell: right, up and towards the eye. Tusk's always looks
+ * bigger than Kestrel's on the screen, but sits further to the side to keep the view clear. `charged` is Bolt at full charge.
  */
-const HANDS: Record<HunterId, { size: number; tint: number; nail: number; place: Record<SpellId, [number, number, number]>; gestures: Record<SpellId, Gesture>; charged: Gesture }> = {
-  kestrel: { size: 0.9, tint: 0xffffff, nail: 0xf2c4b6, place: { bolt: [0.015, -0.025, -0.035], ember: [0.015, -0.03, -0.035], ray: [0.015, -0.02, -0.035] }, gestures: GESTURES, charged: CHARGED },
-  tusk: { size: 1.3, tint: 0x96705a, nail: 0x54483a, place: { bolt: [0.075, -0.055, -0.115], ember: [0.15, -0.12, -0.155], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
+const HANDS: Record<HunterId, { size: number; place: Record<SpellId, [number, number, number]>; gestures: Record<SpellId, Gesture>; charged: Gesture }> = {
+  kestrel: { size: 0.9, place: { bolt: [0.015, -0.025, -0.035], ember: [0.015, -0.03, -0.035], ray: [0.015, -0.02, -0.035] }, gestures: GESTURES, charged: CHARGED },
+  tusk: { size: 1.2, place: { bolt: [0.075, -0.055, -0.115], ember: [0.15, -0.12, -0.155], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
 /** How a charge draws the hand back, ready to throw: its place, and how far the forearm and the wrist tip up. */
@@ -176,7 +178,7 @@ const STAR: Record<Force, number> = { quick: 0.42, full: 0.7, gold: 0.85 };
 /** How each hunter's hand is held when Ray has burst it open: fingers apart, hooked at the ends with the strain. */
 const BURST: Record<HunterId, Gesture['digits']> = {
   kestrel: [finger(0.02, 0.12, 0.35, 0.2, 0.3), finger(-0.04, 0.3, 0.3, 0.17), finger(0.02, 0.4, 0.36, 0.04), finger(0.1, 0.46, 0.38, -0.1), finger(0.16, 0.5, 0.4, -0.27)],
-  tusk: [finger(0.1, 0.25, 0.5, 0.05, 0.2), finger(0, 0.32, 0.3, 0.2), finger(0.04, 0.4, 0.34, 0.04), finger(0.1, 0.44, 0.36, -0.13), finger(0.16, 0.48, 0.38, -0.3)],
+  tusk: [finger(0, 0.2, 0.45, 0.15, 0.2), finger(-0.06, 0.34, 0.28, 0.26), finger(-0.02, 0.4, 0.32, 0.06), finger(0.04, 0.44, 0.34, -0.14), finger(0.1, 0.48, 0.36, -0.34)],
 };
 /** Seconds of rest before the hand plays with its spell, and between one time and the next. */
 const REST = { first: 3.5, every: 8 };
@@ -190,7 +192,7 @@ const ELBOW = new THREE.Vector3(), FINGERTIP = new THREE.Vector3();
 
 export class CastingArm {
   readonly group = new THREE.Group();
-  private hand: Hand;
+  private hand: Hand | TuskHand;
   private shine: Shine;
   private chain?: HandChain;
   private magic = new THREE.Group();
@@ -244,53 +246,25 @@ export class CastingArm {
 
   /** `cloth` is for a long sleeve. Without it the arm is bare. */
   constructor(private hunter: HunterId, cloth?: Cloth) {
-    const { size, tint, nail } = HANDS[hunter];
+    const { size } = HANDS[hunter];
     this.flick = new Flick(hunter);
-    this.hand = new Hand(tint, nail, hunter === 'tusk');
     this.idle = new Idle(hunter, REST.first, REST.every);
+    if (hunter === 'tusk') this.hand = new TuskHand();
+    else {
+      const hand = (this.hand = new Hand(0xffffff, 0xf2c4b6)), ray = surfaceRay(hand.skin.geometry);
+      if (cloth) hand.root.add(makeSleeve(hand, cloth, ray));
+      else hand.root.add(shaded(new THREE.Mesh(hand.forearm(), surface(SKIN.kestrel, { roughness: 0.52, rim: 0.35 }))));
+      this.chain = new HandChain(hand, ray, cloth && clothOn);
+    }
     this.group.add(this.hand.root, ...this.trail.map(({ sprite }) => sprite));
     this.group.scale.setScalar(size);
     // Each hunter starts with their own spell in hand.
     this.held = HUNTERS[hunter].spell;
     this.place = [...HANDS[hunter].place[this.held]];
 
-    const add = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => {
-      const mesh = shaded(new THREE.Mesh(geometry, material));
-      parent.add(mesh);
-      return mesh;
-    };
-    const ray = surfaceRay(this.hand.skin.geometry);
-    if (cloth) this.hand.root.add(makeSleeve(this.hand, cloth, ray));
-    else add(this.hand.root, this.hand.forearm(), surface(SKIN[hunter], { roughness: 0.52, rim: 0.35 }));
-    if (hunter === 'kestrel') this.chain = new HandChain(this.hand, ray, cloth && clothOn);
-    else this.dressTusk(add);
-
     this.magic.add(this.halo, this.core, this.flare, this.light, this.flame.mesh, ...this.motes);
     this.shine = new Shine(this.group, 0xffffff);
     this.hand.palm.add(this.magic);
-  }
-
-  /** Leather wound around the forearm in overlapping turns, with a gold band. */
-  private dressTusk(add: (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material) => THREE.Mesh): void {
-    const { lerp, smoothstep } = THREE.MathUtils;
-    const from = 0.012, to = 0.4, turns = 15;
-    const radius = (z: number) => 0.0535 + 0.041 * smoothstep(z, 0.02, 0.3);
-    const wraps = grid(48, 120, (u, v, out) => {
-      const angle = -u * Math.PI * 2, z = lerp(from, to, v);
-      const wind = v * turns + 0.32 * Math.sin(angle + 0.8) + 0.08 * Math.sin(angle * 2 + v * 9);
-      const layer = wind - Math.floor(wind);
-      // Each turn starts thin and ends in a raised edge that covers the next. The first one tucks in at the wrist.
-      const reach = radius(z) + 0.0085 * layer ** 1.4 * (layer > 0.93 ? (1 - layer) / 0.07 : 1) - 0.008 * (1 - smoothstep(v, 0, 0.02));
-      out.set(Math.cos(angle) * reach, Math.sin(angle) * reach * 0.92, z);
-    });
-    add(this.hand.root, wraps, surface(LEATHER, { roughness: 0.75, rim: 0.4, doubleSided: true, grain: { strength: 0.22, scale: [300, 300, 300] } }));
-    const gold = surface(BRUTE.gold, { metalness: 0.75, roughness: 0.35 });
-    const z = 0.062, r = radius(z) + 0.0075;
-    const band = grid(48, 10, (u, v, out) => {
-      const angle = -u * Math.PI * 2, a = v * Math.PI * 2, reach = r + Math.cos(a) * 0.0028;
-      out.set(Math.cos(angle) * reach, Math.sin(angle) * reach * 0.92, z + Math.sin(a) * 0.0068 + 0.006 * Math.sin(angle));
-    });
-    add(this.hand.root, band, gold);
   }
 
   /** `force` is how hard a Bolt is thrown. */
@@ -441,6 +415,7 @@ export class CastingArm {
       ], spread + lean + OPENED.fan[i]! * (cast.fan * thrust + idle.loose[i]!), twist);
     });
 
+    if (this.hand instanceof TuskHand) this.hand.settle();
     const tip = new THREE.Vector3();
     this.group.updateMatrixWorld(true);
     this.chain?.update();
