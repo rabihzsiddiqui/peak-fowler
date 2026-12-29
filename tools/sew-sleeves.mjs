@@ -53,8 +53,8 @@ function caster(mesh) {
 
 /** Points around and down each sleeve, where its hem is, how far the hem's point reaches onto the hand, and how far the cloth is from her skin. */
 const AROUND = 28, DOWN = 34, HEM = 2.05, POINT = 0.15, ROOM = 0.0026;
-/** How far down the arm the hem is at a place round it. It comes to a point on the back of her hand, and is a little higher on the inside. */
-export const hemAt = (angle) => HEM + POINT * Math.max(0, 1 - Math.abs(angle) / 1.25) - 0.03 * smoothstep(Math.abs(angle), 1.2, Math.PI);
+/** How far down the arm the hem is at a place round it. It sweeps out to a point on the back of her hand, and is a little higher on the inside. */
+export const hemAt = (angle) => HEM + POINT * Math.max(0, 1 - Math.abs(angle) / 1.9) ** 1.6 - 0.03 * smoothstep(Math.abs(angle), 1.2, Math.PI);
 /** How much wider or slimmer than her arm the sleeve is cut: flat in front of the armpit, close around the elbow, above all from front to back, and opening out at the hem. */
 const cut = (s, angle) => (1 - (0.07 + 0.17 * Math.sin(angle) ** 2) * Math.exp(-(((s - 1.02) / 0.2) ** 2))) * (1 + 0.2 * smoothstep(s, 1.65, 2.05))
   * (1 - 0.2 * Math.exp(-(((s - 0.18) / 0.13) ** 2) - ((angle - 1.8) / 0.75) ** 2));
