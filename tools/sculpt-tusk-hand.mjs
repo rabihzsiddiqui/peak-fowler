@@ -269,18 +269,29 @@ export const FLAT = 0.8;
 /** The line of a claw in the space of the last part of its digit, as [x, y, z, half its width], from inside the flesh to the point. */
 export function clawLine({ side, high }, long, d) {
   const w = side * (d ? 0.6 : 0.62);
-  return [[0.24, 0.3, 0.4], [0.42, 0.5, 0.74], [0.6, 0.6, 0.94], [0.8, 0.6, 1], [1, 0.46, 0.93], [1.18, 0.2, 0.76], [1.36, -0.16, 0.52], [1.52, -0.58, 0.26], [1.63, -0.92, 0.03]].map(([z, y, wide]) => [0, y * high, -z * long, wide * w]);
+  // The thumb is flatter there, so its claw starts deeper, and it is broad from the root to fill the fold of skin.
+  return [...(d ? [[0.24, 0.3, 0.4], [0.42, 0.5, 0.74], [0.6, 0.6, 0.94]] : [[0.17, -0.03, 0.62], [0.38, 0.35, 0.98], [0.56, 0.54, 1.05]]), [0.8, 0.6, d ? 1 : 1.04], [1, 0.46, 0.93], [1.18, 0.2, 0.76], [1.36, -0.16, 0.52], [1.52, -0.58, 0.29], [1.63, -0.92, 0.08]].map(([z, y, wide]) => [0, y * high, -z * long, wide * w]);
 }
-/** A claw as rings of points around its line. `u` runs around it from its underside, and `v` from its root to its point. */
-export function claw(line, { p: from, q }, AROUND = 16, ALONG = 14) {
+/** Where pieces have broken out of the edges of each claw: how far along it, on which side, how deep against its half width, and half how long. */
+const NICKS = [
+  [[0.5, -1, 0.1, 0.02], [0.67, 1, 0.16, 0.022], [0.83, -1, 0.2, 0.024]],
+  [[0.52, 1, 0.1, 0.02], [0.66, -1, 0.17, 0.024], [0.82, 1, 0.2, 0.022]],
+  [[0.58, 1, 0.14, 0.022], [0.78, -1, 0.2, 0.026]],
+  [[0.5, -1, 0.12, 0.02], [0.7, 1, 0.18, 0.022], [0.84, 1, 0.14, 0.02]],
+  [[0.62, -1, 0.17, 0.026], [0.8, 1, 0.2, 0.024]],
+];
+/** A claw as rings of points around its line, worn blunt and chipped. `u` runs around it from its underside, and `v` from its root to its point. */
+export function claw(line, { p: from, q }, d, AROUND = 18, ALONG = 22) {
   const at = new THREE.CatmullRomCurve3(line.map(([x, y, z]) => V(x, y, z))), wide = new THREE.CatmullRomCurve3(line.map(([, , , w], i) => V(w, i, 0)));
   return Array.from({ length: ALONG + 1 }, (_, r) => {
-    const v = 0.12 + 0.88 * (r / ALONG) ** 0.92, middle = at.getPoint(v), way = at.getTangent(v), side = V(1, 0, 0), up = side.clone().cross(way).negate().normalize(), w = Math.max(0.00012, wide.getPoint(v).x);
+    const last = r === ALONG, v = last ? 1 : 0.12 + 0.875 * (r / (ALONG - 1)) ** 0.92, middle = at.getPoint(v), way = at.getTangent(v), side = V(1, 0, 0), up = side.clone().cross(way).negate().normalize(), w = last ? 0.00012 : Math.max(0.00012, wide.getPoint(v).x);
     return Array.from({ length: AROUND + 1 }, (_, c) => {
       const u = c / AROUND, a = u * Math.PI * 2 - Math.PI / 2, x = Math.cos(a), y = Math.sin(a);
       // Rounded above, flatter and a little hollow below.
       const deep = y > 0 ? FLAT : FLAT * (0.8 - 0.14 * (1 - Math.abs(x)) * smoothstep(v, 0.4, 0.8));
-      return { p: middle.clone().addScaledVector(side, x * w).addScaledVector(up, y * w * deep).applyQuaternion(q).add(from), u, v };
+      const gone = NICKS[d].reduce((sum, [where, which, much, half]) => sum + much * Math.exp(-(((v - where) / half) ** 2)) * smoothstep(x * which, 0.25, 0.95), 0);
+      const uneven = 1 + 0.022 * Math.sin(v * 47 + d * 2.3 + x * 2) + 0.02 * Math.sin(v * 23 - d + y * 3);
+      return { p: middle.clone().addScaledVector(side, x * w * uneven * (1 - gone)).addScaledVector(up, y * w * deep * uneven).applyQuaternion(q).add(from), u, v };
     });
   });
 }
@@ -411,5 +422,5 @@ export function grow(source) {
   const fine = { ...plain, P: plain.P.map((p, i) => p.clone().addScaledVector(N[i], rise(p, N[i], plain.S[i]))) }, lines = ends.map((end, d) => clawLine(end, bones[d][2].long, d));
   const lattice = new Int32Array(once.F.length * (PARTS + 1) ** 2);
   fine.F.forEach((f, i) => { const { face, at } = fine.spot[i]; f.forEach((v, k) => { lattice[face * (PARTS + 1) ** 2 + Math.round(at[k][1] * PARTS) * (PARTS + 1) + Math.round(at[k][0] * PARTS)] = v; }); });
-  return { once, fine: { ...fine, N: facing(fine) }, lattice, bones, thick, digits: straighten(bones), lines, claws: lines.map((line, d) => claw(line, bones[d][2])) };
+  return { once, fine: { ...fine, N: facing(fine) }, lattice, bones, thick, digits: straighten(bones), lines, claws: lines.map((line, d) => claw(line, bones[d][2], d)) };
 }

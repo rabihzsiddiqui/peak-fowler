@@ -73,7 +73,7 @@ const FOLDS = [[-0.25, 0.85, 1.15, 1], [0.27, 0.85, 1.15, 1], [-0.52, 0.45, 0.8,
 
 /** Colours as light, from the sheet: brown hide that is redder on the knuckles and paler in the palm. */
 const tone = (n) => new THREE.Color(n).toArray();
-export const TONES = { hide: tone(0x725036), deep: tone(0x362016), warm: tone(0x9e654b), light: tone(0xbd8b6c), palm: tone(0xad7958), palmDeep: tone(0x683d2a), hair: tone(0x231913), horn: tone(0x2b241c), hornLight: tone(0x75644a), hornTip: tone(0x120e0b) };
+export const TONES = { hide: tone(0x725036), deep: tone(0x362016), warm: tone(0x9e654b), light: tone(0xbd8b6c), palm: tone(0xad7958), palmDeep: tone(0x683d2a), hair: tone(0x231913), horn: tone(0x3a3024), hornLight: tone(0x7d6a4c), hornTip: tone(0x1a140f), hornRaw: tone(0x8f7a5a), grime: tone(0x1c130c), mud: tone(0x4f3b29) };
 export const mix = (a, b, t) => { const k = t < 0 ? 0 : t > 1 ? 1 : t; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; };
 
 /** Reads the skin of a hand in the pose it was sculpted in. */
@@ -96,7 +96,7 @@ export function skinOf({ bones, thick, lines }) {
     let d = 0;
     for (let i = 1; i < 5; i++) if (held[i] > held[d]) d = i;
     const on = smoothstep(held[d], 0.25, 0.75), { r, long, parts, joints, ups, clawRoot } = digits[d];
-    let h = 0, crease = 0, red = 0, pale = 0, shine = 0, dark = 0, worn = 0;
+    let h = 0, crease = 0, red = 0, pale = 0, shine = 0, dark = 0, soil = 0;
     const cut = (deep, how) => { h -= deep * how; crease = Math.max(crease, how * Math.min(1, deep * 2.2)); };
 
     // ---- The back of the hand and the palm ----
@@ -180,6 +180,8 @@ export function skinOf({ bones, thick, lines }) {
         h += 0.6 * bell(far - 1.7, 1.1) * on;
         cut(0.35, bell(far - 3.3, 0.42) * smoothstep(-az, tipLong * 0.1, tipLong * 0.35) * on * top);
         dark += bell(far, 1.1) * 0.8 * on;
+        // Dirt has worked its way into the fold round it.
+        soil = Math.max(soil, (1 - smoothstep(far, 0.4, 2.2 + 3.4 * clouds(x * 0.5, y * 0.5, z * 0.5))) * on);
         red += bell(far - 1.4, 1.2) * 0.35 * on;
       }
     }
@@ -199,24 +201,45 @@ export function skinOf({ bones, thick, lines }) {
     colour = mix(colour, TONES.deep, clamp(-blotch * 0.8, 0, 0.45) * (1 - pale * 0.6));
     colour = mix(colour, pale > 0.5 ? TONES.palmDeep : TONES.deep, clamp(crease * lerp(0.8, 0.5, pale) + plate * 0.1 * little, 0, 0.8));
     colour = mix(colour, TONES.deep, clamp(dark, 0, 0.85));
+    colour = mix(colour, TONES.grime, soil * 0.62);
     colour = colour.map((c) => c * (1 + fleck * 0.12));
     const rough = lerp(clamp(0.6 - shine * 0.13 - pale * 0.03 + crease * 0.2 + fleck * 0.08 + blotch * 0.12, 0.35, 0.92), 1, smoothstep(dark, 0.25, 0.6));
     return { h, colour, rough, crease };
   };
 }
 
-/** A claw's surface: `u` runs around it from its underside, `v` from its root to its point. */
+/**
+ * A claw's surface: `u` runs around it from its underside, `v` from its root to its point. It is old horn that has never
+ * been cleaned: ridged along its length, grown in rings, split and chipped towards the point, with dirt in every hollow
+ * and dried mud round the root and underneath.
+ */
 export function horn(d, u, v) {
-  const round = u * Math.PI * 2, x = Math.cos(round) * 2.4, y = Math.sin(round) * 2.4, long = v * 34;
-  // Long streaks and grooves, some of which split.
-  const grain = noise(x * 3.1 + d * 9, y * 3.1, long * 0.05), fine = noise(x * 8.5, y * 8.5 + d * 5, long * 0.09), thin = noise(x * 19, y * 19, long * 0.2 + d);
-  const groove = furrows(u * 17 + noise(long * 0.08, d, 1) * 1.2, long, 101 + d), ring = furrows(long / 4.2 + noise(x, y, d) * 0.7, u * 30, 131 + d);
-  const chip = smoothstep(noise(x * 1.7, y * 1.7, long * 0.32 + d * 3), 0.7, 0.8) * smoothstep(v, 0.35, 0.8);
-  const h = -0.16 * groove * (1 - v * 0.6) + 0.07 * (fine - 0.5) - 0.05 * ring - 0.16 * chip + 0.03 * (thin - 0.5);
-  const upper = smoothstep(Math.cos(round - Math.PI), -0.2, 0.7);
-  let colour = mix(TONES.horn, TONES.hornLight, clamp((grain - 0.42) * 1.6 + (fine - 0.5) * 0.9, 0, 0.75) * (0.45 + 0.55 * upper) * (1 - smoothstep(v, 0.62, 1) * 0.75));
-  colour = mix(colour, TONES.hornTip, smoothstep(v, 0.6, 1) * 0.75 + groove * 0.5);
-  colour = mix(colour, TONES.hornLight, chip * 0.4);
-  colour = mix(colour, TONES.deep, (1 - smoothstep(v, 0.16, 0.34)) * 0.45);
-  return { h, colour, rough: clamp(0.3 + groove * 0.25 + (thin - 0.5) * 0.18 + chip * 0.3 + (1 - smoothstep(v, 0.15, 0.3)) * 0.2, 0.18, 0.9) };
+  const round = u * Math.PI * 2, x = Math.cos(round) * 2.4, y = Math.sin(round) * 2.4, long = v * 34, below = smoothstep(Math.cos(round), 0.1, 0.85);
+  const lump = clouds(x * 1.5, y * 1.5 + d * 5, long * 0.42), thin = noise(x * 9, y * 9, long * 1.6 + d);
+  // Ridges and grooves along it, which wander and run into each other.
+  const wander = (noise(long * 0.09, d * 3.7, x * 0.3) - 0.5) * 2.2, wide = furrows(u * 11 + wander, long * 0.8, 101 + d), narrow = furrows(u * 27 + wander * 1.8, long, 111 + d), hairline = furrows(u * 58 + wander * 3, long * 1.4, 121 + d);
+  const groove = Math.max(wide, 0.6 * narrow), swell = noise(x * 1.5 + d * 9, y * 1.5, long * 0.06);
+  // Each ring of growth lies a little over the next, worn away towards the point.
+  const rings = long / 3.4 + (noise(x * 0.6, y * 0.6, d + 2) - 0.5) * 1.9 + (lump - 0.5) * 0.5, step = rings - Math.floor(rings), young = 1 - smoothstep(v, 0.45, 0.85), ledge = bell(step - 0.88, 0.13) * young * smoothstep(noise(x * 1.1, y * 1.1, Math.floor(rings) * 3.1 + d), 0.3, 0.6);
+  // Splits that run back from the point.
+  let split = 0;
+  for (let k = 0; k < 4; k++) {
+    const at = 0.22 + 0.17 * k + (hash(d, k, 4) - 0.5) * 0.12 + (noise(long * 0.35, k, d) - 0.5) * 0.035, start = 0.42 + 0.4 * hash(k, d, 8);
+    split = Math.max(split, bell((u - at) * 40, 0.24 + 0.4 * smoothstep(v, start, 1)) * smoothstep(v, start, start + 0.12));
+  }
+  // Flakes have broken off and left pale, stringy hollows with sharp rims.
+  const bite = noise(x * 0.95 + d * 3, y * 0.95, long * 0.19 + d * 11) + smoothstep(v, 0.35, 1) * 0.13 + (thin - 0.5) * 0.09 + (lump - 0.5) * 0.3 - groove * 0.05, chip = smoothstep(bite, 0.86, 0.92) * smoothstep(v, 0.4, 0.6), rim = bell(bite - 0.855, 0.025) * smoothstep(v, 0.4, 0.6);
+  const scratch = smoothstep(noise(x * 0.9, y * 0.9, long * 0.2 + d * 6), 0.5, 0.65) * furrows((long + u * 14) / 1.7, u * 60, 141 + d);
+  // The ridges stand up between the grooves. They are dry and scuffed pale, the more so towards the point.
+  const streak = noise(x * 3.4 + d * 11, y * 3.4, long * 0.05), crest = smoothstep(streak * 0.6 + swell * 0.5 - groove * 0.7, 0.42, 0.72), scuffed = crest * smoothstep(v, 0.22, 0.6) * (0.45 + 0.55 * smoothstep(thin * 0.5 + lump * 0.6, 0.4, 0.62));
+  // Dirt fills the grooves and the splits, sits round the root and underneath, and runs along the claw in smears. Mud has dried on top where it is thick.
+  const root = 1 - smoothstep(v + (streak - 0.5) * 0.3 + (thin - 0.5) * 0.1, 0.22, 0.46), smear = smoothstep(noise(x * 1.9 + d * 5, y * 1.9, long * 0.07 + d) * 0.75 + thin * 0.25, 0.52, 0.72);
+  const dirt = clamp(root * (0.3 + 0.45 * smoothstep(0.75 - streak * 0.7 + thin * 0.2, 0.3, 0.6)) + below * 0.4 + smear * 0.5 + groove * 0.85 + ledge * 0.5 + split * 0.9 - chip * 0.2, 0, 1), crust = smoothstep(root * 0.42 + below * 0.25 + wide * 0.35 + thin * 0.4 + lump * 0.5, 0.82, 1.04);
+  const h = 0.3 * (swell - 0.5) + 0.12 * (streak - 0.5) - 0.5 * wide - 0.26 * narrow - 0.06 * hairline + 0.08 * (Math.min(step, (1 - step) * 5) - 0.5) * young - 0.05 * ledge - 0.5 * split - 0.4 * chip * (1 + 0.4 * (narrow - 0.3)) - 0.06 * scratch + crust * (0.14 + 0.2 * (thin - 0.4)) + 0.05 * (thin - 0.5);
+  let colour = mix(TONES.horn, TONES.hornTip, clamp((0.62 - streak) * 1.2 + smoothstep(v, 0.55, 1) * 0.25, 0, 0.8));
+  colour = mix(colour, TONES.hornLight, scuffed * 0.6);
+  colour = mix(colour, TONES.hornRaw, clamp(chip * (0.36 - 0.3 * narrow - 0.25 * hairline) + rim * 0.2 + scratch * 0.3 + smoothstep(v, 0.93, 1) * 0.25, 0, 0.7));
+  colour = mix(colour, TONES.grime, clamp(dirt * 0.9, 0, 0.92));
+  colour = mix(colour, TONES.mud, crust * (0.25 + 0.4 * thin));
+  return { h, colour, rough: clamp(0.64 + dirt * 0.24 + crust * 0.1 + chip * 0.14 + (thin - 0.5) * 0.12, 0.55, 0.92) };
 }

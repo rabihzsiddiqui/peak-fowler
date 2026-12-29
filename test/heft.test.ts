@@ -235,6 +235,26 @@ describe('where his hand is on the screen', () => {
     }
   });
 
+  it('points with Ray along one finger, with the others hooked and the thumb well away from the hand, also while he waits', () => {
+    const arm = new CastingArm('tusk'), { hand } = arm as unknown as { hand: { bones: THREE.Bone[] } };
+    const p = { hunter: 'tusk', spell: 'ray', charge: 0, over: 0, cooldown: 0, shield: 0, health: 100, inForm: false, grounded: true, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 } as unknown as Player;
+    let near = Infinity, straight = Infinity, hooked = 0;
+    for (let i = 0; i < 25 * 60; i++) {
+      arm.update(p, STILL, 16 / 9, 1 / 60);
+      if (i < 60 || i % 6) continue;
+      arm.group.updateMatrixWorld(true);
+      const at = hand.bones.map((bone) => bone.getWorldPosition(new THREE.Vector3())), palm = at[7]!.distanceTo(at[0]!);
+      // How straight a finger is: 1 when its two long bones lie in one line.
+      const along = FINGERS.map((digit) => { const [a, b, c] = [1, 2, 3].map((k) => at[digit * 3 + k]!) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]; return b.clone().sub(a).normalize().dot(c.clone().sub(b).normalize()); });
+      near = Math.min(near, ...at.slice(4).map((bone) => bone.distanceTo(at[3]!) / palm));
+      straight = Math.min(straight, along[0]!);
+      hooked = Math.max(hooked, ...along.slice(1));
+    }
+    expect(near).toBeGreaterThan(0.9);
+    expect(straight).toBeGreaterThan(0.95);
+    expect(hooked).toBeLessThan(0.75);
+  });
+
   const cases: [SpellId, Force, number][] = [['bolt', 'quick', 0], ['bolt', 'full', 1], ['ember', 'quick', 0], ['ember', 'quick', 1], ['ray', 'quick', 0]];
   it.each(cases)('leaves the crosshair clear and stays in view while he casts %s, %s, at a charge of %s', (spell, force, charge) => {
     const aspect = 16 / 9, camera = new THREE.PerspectiveCamera(50, aspect, 0.01, 10); // As the arm's own in view.ts.
