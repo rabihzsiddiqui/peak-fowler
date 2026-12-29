@@ -14,7 +14,7 @@ import { grid } from './shape';
  */
 
 const { clamp, lerp, smootherstep, smoothstep } = THREE.MathUtils;
-const SCALE = { unit: 0.001, middle: 1.7 };
+const SCALE = { unit: 0.001, middle: 1.7, behind: 0 };
 const bump = (x: number, width: number) => Math.exp(-((x / width) ** 2));
 
 /** His left side and his right side. */

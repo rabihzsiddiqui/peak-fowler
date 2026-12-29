@@ -9,13 +9,13 @@ import { kestrelLooks, kestrelMouth } from '../src/render/kestrelLooks';
 import type { Edges } from '../src/render/mouth';
 import { Lids, tuskLooks, tuskMouth } from '../src/render/tuskLooks';
 
-const body = new Body(new THREE.Group(), bodyData), level = body.size.head.eyes;
+const body = new Body(new THREE.Group(), bodyData), { eyes: level, held } = body.size.head;
 
 const LOOK_IDS: LookId[] = ['smirk', 'stare', 'wince', 'cry', 'blink', 'shout'];
 
 function start() {
   const mouth = kestrelMouth(body), face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
-  const expression = new Expression(kestrelLooks({ face, lashes, mouth }, level), mouth);
+  const expression = new Expression(kestrelLooks({ face, lashes, mouth }, { eyes: level, held }), mouth);
   /** Lets time pass, and returns how strongly each look was shown at most. They run about unless told otherwise, so they don't blink. */
   const seconds = (time: number, mood: Partial<Mood> = {}, straining = false, crying = 0, calling = 0) => {
     const most = { smirk: 0, stare: 0, wince: 0, cry: 0, blink: 0, shout: 0 };
@@ -33,7 +33,7 @@ const STILL = { vel: { x: 0, z: 0 } };
 /** Where a point is while a look is shown this strongly: her right, up and forwards. */
 function place(geometry: THREE.BufferGeometry, i: number, look = 0, share = 0): [number, number, number] {
   const at = geometry.getAttribute('position'), by = geometry.morphAttributes.position![look]!;
-  return [(at.getX(i) + share * by.getX(i)) / UNIT, (at.getY(i) + share * by.getY(i) - level) / UNIT, -(at.getZ(i) + share * by.getZ(i)) / UNIT];
+  return [(at.getX(i) + share * by.getX(i)) / UNIT, (at.getY(i) + share * by.getY(i) - level) / UNIT, (held - at.getZ(i) - share * by.getZ(i)) / UNIT];
 }
 
 describe('what her face shows', () => {
@@ -290,7 +290,7 @@ describe('the shapes of the looks', () => {
     let best = Infinity, forward = 0;
     for (let i = 0; i < eyes.count; i++) {
       const d = (eyes.getX(i) / UNIT - x) ** 2 + ((eyes.getY(i) - level) / UNIT - y) ** 2;
-      if (d < best) [best, forward] = [d, -eyes.getZ(i) / UNIT];
+      if (d < best) [best, forward] = [d, (held - eyes.getZ(i)) / UNIT];
     }
     return best < 2 ? forward : -Infinity;
   };

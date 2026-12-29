@@ -242,15 +242,15 @@ export function sculptFace({ source, eyeLevel, cut, clip, loops, normals }) {
     const long = p.length(), share = below((p.y + centre.y - eyeLevel) / MM) * smoothstep(-Math.abs(turn), across(-115), across(-85));
     if (!share) return long;
     // Follow the direction out to the edge of the lower face, or of the neck where that is further.
-    let near = 0, far = 0.13, neck = 0;
+    let near = 0, far = 0.15, neck = 0;
     for (let i = 0; i < 16; i++) {
       const t = (near + far) / 2;
       if (lowerFace((direction.x * t) / MM, (centre.y + direction.y * t - eyeLevel) / MM, -(centre.z + direction.z * t) / MM) < 0) near = t; else far = t;
     }
-    for (let t = 0; t < 0.13; t += 0.001) {
+    for (let t = 0; t < 0.15; t += 0.001) {
       const y = (centre.y + direction.y * t - eyeLevel) / MM, z = -(centre.z + direction.z * t) / MM;
       const up = smoothstep(y, -126, -92);
-      if (y < -60 && (Math.abs(direction.x * t) / MM / 42.5) ** 2.2 + (Math.abs(z - lerp(-3, 25, up)) / lerp(36, 45, up)) ** 2.2 < 1) neck = t;
+      if (y < -60 && (Math.abs(direction.x * t) / MM / 35) ** 2.2 + (Math.abs(z - lerp(-2, 22, up)) / lerp(30.5, 38, up)) ** 2.2 < 1) neck = t;
     }
     return lerp(long, softMax(near, neck, 0.012), share);
   };

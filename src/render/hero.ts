@@ -3,6 +3,7 @@ import bodyData from '../assets/body/body.bin?inline';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import { Body } from './body';
+import { SHOULDERS } from './cape';
 import { carryHunter, type Change, ease, hunterGone, pathOf, Shine, swell } from './change';
 import { Expression } from './expression';
 import { wearFace } from './face';
@@ -12,15 +13,14 @@ import { openHand, type Figure, type Motion } from './figure';
 import type { Force } from './flick';
 import { buildHair } from './hair';
 import { kestrelLooks, kestrelMouth } from './kestrelLooks';
-import { Arm, DOWN, POSE_PARTS, turn, type HandPose } from './limbs';
+import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { dress, type Outfit } from './outfit';
 import { skinOn } from './skin';
 import { HOLDERS } from './skirt';
-import { dyes, glowSprite, HERO, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS, surface } from './palette';
+import { dyes, glowSprite, magicColour, OVERCHARGED, rehue, shaded, SPELL_COLOURS } from './palette';
 import { Plumage } from './plumage';
 import { type Anatomy, blendOf, hunterPart, Morph } from './morph';
 import type { Rod } from './fabric';
-import { grid } from './shape';
 import { handAround, type Windup } from './windup';
 
 const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'wing', HandPose> = {
@@ -101,9 +101,7 @@ const THIGH = { hip: [0.066, 0.086], knee: [0.056, 0.064] } as const;
 /** The bones that her clothes hang from and lie on, each after the one it hangs from. */
 const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].flatMap((s) => ['clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf', 'foot'].map((name) => `${name}_${s}`))];
 const GILDED = new THREE.Color(OVERCHARGED);
-const HEAD = 1.2;
-/** Jewellery is too thin to cast a shadow that shows. */
-const fine = (mesh: THREE.Mesh) => Object.assign(mesh, { receiveShadow: true });
+const HEAD = 1.106;
 
 /** Her parts, matched with the falcon's in bird.ts. Her hair counts as part of her head, and her skirt becomes the tail. */
 const ANATOMY: Anatomy = {
@@ -155,12 +153,13 @@ export class Hero implements Figure {
     const fuller = (name: string, end: 'start' | 'end', by: number) => rest(name)[end].clone().setZ(rest(name)[end].z - by);
     return [
       limb('thigh', [THIGH.hip[0], THIGH.knee[0]], fuller('thigh', 'start', 0.016), fuller('thigh', 'end', 0.006)), limb('calf', [0.058, 0.045]), limb('foot', [0.045, 0.02], rest('foot').start, new THREE.Vector3(...this.body.size.heels[side > 0 ? 1 : 0]!).setY(0.03)),
-      limb('upperarm', [0.052, 0.042]), limb('lowerarm', [0.042, 0.03], rest('lowerarm').start, reach),
+      limb('upperarm', [0.04, 0.032]), limb('lowerarm', [0.032, 0.024], rest('lowerarm').start, reach),
     ];
   });
   private legs = this.under.filter(({ bone }) => !bone.includes('arm')).map(({ rod }) => rod);
   private sleeves = this.under.filter(({ bone }) => bone.includes('arm')).map(({ rod }) => rod);
   private holders = HOLDERS.map((name) => this.moved.get(name)!.matrix);
+  private shoulders = SHOULDERS.map((name) => this.moved.get(name)!.matrix);
   /** Seconds since her clothes last moved. */
   private still = 0;
 
@@ -169,7 +168,7 @@ export class Hero implements Figure {
     this.group.add(this.figure);
     shaded(skinOn(this.body));
     const mouth = kestrelMouth(this.body);
-    this.expression = new Expression(kestrelLooks({ ...wearFace(this.body, cloth), mouth }, this.body.size.head.eyes), mouth);
+    this.expression = new Expression(kestrelLooks({ ...wearFace(this.body, cloth), mouth }, this.body.size.head), mouth);
     this.outfit = dress(this.body, dyes(cloth));
     this.plumage = new Plumage(this.body, dyes(cloth));
     this.figure.add(this.plumage.mesh);
@@ -179,65 +178,15 @@ export class Hero implements Figure {
     hair.position.set(0, head.eyes, (head.front + head.back) / 2);
     this.eyes.position.set(0, head.eyes, head.front);
     this.body.anchor('head').add(hair, this.eyes);
-    // A head a little larger than life, as in an animated film.
+    // A head a little larger than life, as on the sheet.
     this.body.bones.get('head')!.scale.setScalar(HEAD);
 
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic);
-    for (const arm of this.arms) this.addJewellery(arm);
     this.morph = new Morph(this.body, ANATOMY, hunterPart, [{ node: this.outfit.hips, part: 'tail' }]);
     this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
     this.gathering = new Gathering('air', this.shine);
     this.group.add(this.gathering.group);
-  }
-
-  /** What she wears on each hand: a bangle, with chains over the back of the hand to a gem and on to a ring. */
-  private addJewellery(arm: Arm): void {
-    const s = arm.side > 0 ? 'r' : 'l';
-    const rest = (name: string) => this.body.rest.get(`${name}_${s}`)!;
-    const gold = surface(HERO.gold, { metalness: 0.9, roughness: 0.28 });
-    const band = (radius: number, thick: number, tall: number) => fine(new THREE.Mesh(
-      grid(32, 8, (u, v, out) => {
-        const a = u * Math.PI * 2, b = v * Math.PI * 2;
-        const r = radius + Math.cos(b) * thick;
-        out.set(Math.cos(a) * r, Math.sin(b) * tall, Math.sin(a) * r * 0.9);
-      }),
-      gold,
-    ));
-    const { start: elbow, end: wrist } = rest('lowerarm');
-    const bangle = band(0.0275, 0.0012, 0.0032);
-    bangle.position.lerpVectors(elbow, wrist, 0.93);
-    bangle.quaternion.setFromUnitVectors(DOWN, wrist.clone().sub(elbow).normalize());
-    this.body.anchor(`lowerarm_${s}`).add(bangle);
-
-    const finger = rest('ring_01');
-    const ring = band(0.0088, 0.0007, 0.0012);
-    ring.position.lerpVectors(finger.start, finger.end, 0.55);
-    ring.quaternion.setFromUnitVectors(DOWN, finger.end.clone().sub(finger.start).normalize());
-    this.body.anchor(`ring_01_${s}`).add(ring);
-
-    // Points on the back of the hand: so far along it from the wrist, and so far across towards the thumb.
-    const { along, across, back } = arm;
-    const on = (forward: number, aside: number, out: number) => wrist.clone().addScaledVector(along, forward).addScaledVector(across, aside).addScaledVector(back, out);
-    const hand = this.body.anchor(`hand_${s}`);
-    const gem = fine(new THREE.Mesh(new THREE.OctahedronGeometry(1), surface(HERO.gem, { roughness: 0.12, rim: 0.6 })));
-    gem.scale.set(0.006, 0.0095, 0.003);
-    const rim = fine(new THREE.Mesh(new THREE.TorusGeometry(1, 0.13, 6, 4), gold));
-    rim.scale.set(0.0068, 0.0106, 0.004);
-    const setting = new THREE.Group();
-    setting.add(gem, rim);
-    setting.position.copy(on(0.042, 0, 0.0165));
-    setting.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(along, back), along, back));
-    hand.add(setting);
-    const knuckle = finger.start.clone().sub(wrist);
-    const reach = knuckle.dot(along), side = knuckle.dot(across);
-    for (const w of [-1, 1]) {
-      const chains = [
-        [on(-0.012, w * 0.019, 0.013), on(0.012, w * 0.011, 0.018), on(0.034, w * 0.001, 0.0175)],
-        [on(0.05, w * 0.001, 0.0172), on(lerp(0.05, reach, 0.5), side / 2 + w * 0.004, 0.0165), on(reach + 0.012, side + w * 0.006, 0.0085)],
-      ];
-      for (const path of chains) hand.add(fine(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 12, 0.0008, 5), gold)));
-    }
   }
 
   cast(spell: SpellId, charge: number, force?: Force): void {
@@ -320,9 +269,9 @@ export class Hero implements Figure {
     if (billow) this.sway(drift, gale * (1 + 0.35 * Math.sin(time * 9) * Math.sin(time * 5.3)));
   }
 
-  /** Moves her skirt, cape and drape on over the pose she is in now. */
+  /** Moves her skirt and cape on over the pose she is in now. */
   private sway(drift: THREE.Vector3, gale: number): void {
-    const { skirt, cape, drape } = this.outfit, { under } = this;
+    const { skirt, cape } = this.outfit, { under } = this;
     const moved = this.moved;
     for (const name of CARRIED) {
       const { parent, start } = moved.get(name)!, bone = this.body.bones.get(name)!, now = moved.get(name)!.matrix;
@@ -344,8 +293,7 @@ export class Hero implements Figure {
     HIPS.copy(hips).invert();
     this.holders.forEach((matrix, i) => skirt.threads.set(skirt.spare + i, HELD.multiplyMatrices(HIPS, matrix)));
     skirt.move({ ...flow, anchor: hips, limbs: this.legs, parts: this.holders });
-    drape.follow(this.arms.map((arm) => arm.swing));
-    cape.move({ ...flow, drift: rush, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves }, skirt);
+    cape.move({ ...flow, drift: rush, anchor: moved.get('spine_03')!.matrix, limbs: this.sleeves, parts: this.shoulders }, skirt);
     this.still = 0;
   }
 

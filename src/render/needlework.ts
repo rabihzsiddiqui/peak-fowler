@@ -14,6 +14,23 @@ export type Span = (x: number, y: number) => number;
 
 const { clamp, lerp } = THREE.MathUtils;
 
+/** The value at `x` on a smooth line through the values at each of `places`, which goes on straight past both ends. */
+export function through(places: ArrayLike<number>, values: ArrayLike<number>, x: number): number {
+  const last = places.length - 1, steep = (i: number) => (values[i + 1]! - values[i]!) / (places[i + 1]! - places[i]!), up = places[last]! > places[0]!;
+  let i = 0;
+  while (i < last - 1 && x > places[i + 1]! === up) i++;
+  // At each place it is as steep as the lines on both sides of it, and most like the shorter one.
+  const slope = (k: number) => {
+    if (k === 0 || k === last) return steep(k ? k - 1 : 0);
+    const before = places[k]! - places[k - 1]!, after = places[k + 1]! - places[k]!;
+    return (steep(k - 1) * after + steep(k) * before) / (before + after);
+  };
+  const long = places[i + 1]! - places[i]!, t = (x - places[i]!) / long;
+  if (t < 0) return values[0]! + slope(0) * (x - places[0]!);
+  if (t > 1) return values[last]! + slope(last) * (x - places[last]!);
+  return lerp(values[i]!, values[i + 1]!, t * t * (3 - 2 * t)) + long * t * (1 - t) * ((1 - t) * slope(i) - t * slope(i + 1));
+}
+
 /** A smooth line through points, with short even steps. `span` measures its length. */
 export function curve(points: readonly Point[], step: number, span: Span = () => 1): Point[] {
   if (points.length < 3) return divide(points, step, span);
@@ -211,6 +228,20 @@ export class Needlework {
     this.stroke(colour, path, 'rgb(255 255 255 / 0.16)', width * 0.45);
     this.stroke(height, path, 'rgb(96 96 96)', width + 3);
     [150, 176, 192, 200].forEach((level, i) => this.stroke(height, path, `rgb(${level} ${level} ${level})`, width * (1 - i * 0.2)));
+  }
+
+  /** The same along the inside of a shape's edge, so that its outline stays sharp at every corner. */
+  hem(shape: Path2D, edge: Path2D, color: string, width: number): void {
+    const { colour, height } = this, wide = width * 2;
+    for (const c of [colour, height]) c.save(), c.clip(shape);
+    this.stroke(colour, edge, 'rgb(14 14 46 / 0.3)', wide * 1.35);
+    this.stroke(colour, edge, 'rgb(20 20 52 / 0.65)', wide + 2);
+    this.stroke(colour, edge, color, wide);
+    this.stroke(colour, edge, 'rgb(255 255 255 / 0.16)', wide * 0.72);
+    this.stroke(colour, edge, color, wide * 0.28);
+    this.stroke(height, edge, 'rgb(96 96 96)', wide + 3);
+    for (const [level, share] of [[150, 1], [176, 0.9], [192, 0.8], [200, 0.7], [192, 0.3], [176, 0.2], [150, 0.1]] as const) this.stroke(height, edge, `rgb(${level} ${level} ${level})`, wide * share);
+    for (const c of [colour, height]) c.restore();
   }
 
   /** A sewn seam: a thin sunken line. With `ends` it comes up out of the cloth at the first and sinks into it again at the second. */

@@ -34,7 +34,7 @@ export const skinOf = (p: Player): Skin => SKINS[p.hunter][p.alternate ? 1 : 0];
 
 /** The main character's colours. Her bird form shares them. */
 export const HERO = {
-  skin: 0xecd0c4,
+  skin: 0xeec4b3,
   hair: 0x2c5fd6,
   hairLight: 0x5b93f5,
   blue: 0x2032b4,
@@ -43,7 +43,7 @@ export const HERO = {
   /** The pale cloth of her dress, warmer than her white. */
   ivory: 0xe4dbd2,
   silver: 0x98a4d2,
-  violet: 0x55249f,
+  violet: 0x4d289a,
   gold: 0xc79a55,
   gem: 0x2f6bff,
 };
@@ -57,7 +57,7 @@ export interface Dyes {
 
 /** The dyes in Kestrel's clothes: her own blues, or the same range of shades around her alternate colour. */
 export function dyes(cloth?: number): Dyes {
-  if (cloth === undefined) return { blue: HERO.blue, navy: HERO.navy, violet: HERO.violet, bright: 0x7a3bd0 };
+  if (cloth === undefined) return { blue: HERO.blue, navy: HERO.navy, violet: HERO.violet, bright: 0x6d3fca };
   const shade = (hue: number, saturation: number, lightness: number) => new THREE.Color(cloth).offsetHSL(hue, saturation, lightness).getHex();
   return { blue: shade(0, 0.12, 0), navy: shade(0, 0.05, -0.17), violet: shade(-0.03, 0.1, -0.08), bright: shade(0.02, 0.1, 0.06) };
 }

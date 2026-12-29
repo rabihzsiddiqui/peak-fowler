@@ -4,8 +4,10 @@
 // then run: node tools/bake-body.mjs <folder>/anny/data/mpfb2
 // Lengths are in metres. She faces -z, with her feet at y = 0.
 import * as THREE from 'three';
-import { band, both, clip, join, loops, normals, pick, readHuman, writeModel } from './mesh.mjs';
+import { makeShoes } from './make-shoes.mjs';
+import { both, clip, join, loops, normals, pick, readHuman, writeModel } from './mesh.mjs';
 import { sculptFace } from './sculpt-face.mjs';
+import { downArm, hemAt, measureArm, sewSleeve } from './sew-sleeves.mjs';
 
 const SOURCE = process.argv[2];
 if (!SOURCE) throw new Error('Pass the folder that holds the MakeHuman data');
@@ -104,6 +106,48 @@ const flatPoints = [];
   });
 }
 
+// ---- The figure of the newest sheet: a higher bust and waist, a slimmer chest, neck and shoulders, and her head held back ----
+/** Reads a value off a smooth line through points, given in order of the first number. */
+const through = (list) => (x) => {
+  const i = clamp(list.findIndex(([at]) => at >= x), 1, list.length - 1), last = x > list.at(-1)[0], [a, from] = list[last ? i : i - 1], [b, to] = list[last ? list.length - 1 : i];
+  return last ? to : lerp(from, to, smoothstep(x, a, b));
+};
+/** How far back her neck and head are held, by height, and how much higher her head is. */
+const heldBack = through([[1.36, 0], [1.44, 0.017], [1.505, 0.03]]), RAISED = 0.015;
+{
+  const arm = points.map((_, i) => share(i, ['upperarm', 'lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky'])), torso = points.map((_, i) => share(i, ['spine', 'pelvis', 'clavicle', 'neck', 'thigh']));
+  const skin = [...new Set(groups.body.flat())], shoulder = joint('upperarm_r'), top = points.map((_, i) => share(i, ['head']));
+  // The joints are marked by small cubes, which are held by the bone before them.
+  for (const i of ['joint-l-shoulder', 'joint-r-shoulder'].flatMap((name) => groups[name].flat())) arm[i] = 1, torso[i] = 0;
+  for (const i of groups['joint-head'].flat()) top[i] = 1, torso[i] = 0;
+  const rise = through([[0.62, 0], [0.96, 0.01], [1.12, 0.03], [1.3, 0.029], [1.39, 0.007], [1.45, 0]]), risen = rise(shoulder.y);
+  // Her arms keep their shape, and go along with the shoulder.
+  points.forEach((p, i) => { p.y += lerp(rise(p.y), risen, arm[i]) + RAISED * top[i]; });
+  /** Half her width at each height, measured off the sheet. */
+  const width = through([[0.98, 0.127], [1.02, 0.126], [1.05, 0.1235], [1.09, 0.1165], [1.11, 0.11], [1.122, 0.104], [1.139, 0.0935], [1.16, 0.0845], [1.184, 0.082], [1.221, 0.0875], [1.264, 0.1005], [1.307, 0.109], [1.33, 0.112]]);
+  const half = (y) => Math.max(...skin.filter((i) => torso[i] > 0.75 && Math.abs(points[i].y - y) < 0.014).map((i) => Math.abs(points[i].x)));
+  const slim = through([[0.94, 1], ...Array.from({ length: 18 }, (_, k) => 0.98 + k * 0.02).map((y) => [y, width(y) / half(y)]), [1.36, 0.855], [1.42, 0.85], [1.47, 0.82]]);
+  const inwards = shoulder.x * (1 - slim(shoulder.y));
+  points.forEach((p, i) => {
+    const body = Math.min(1, torso[i] + top[i] * (1 - smoothstep(p.y, 1.515, 1.56)));
+    p.x -= p.x * (1 - slim(p.y)) * body + Math.sign(p.x) * inwards * arm[i];
+    // Slimmer from front to back as well, from her shoulders up.
+    const middle = lerp(-0.012, -0.004, smoothstep(p.y, 1.36, 1.46));
+    p.z = lerp(p.z, middle + (p.z - middle) * 0.84, body * smoothstep(p.y, 1.36, 1.47));
+    p.z += heldBack(p.y) * (1 - arm[i]) - 0.014 * bump(p.y, 1.18, 0.07) * torso[i] + 0.035 * arm[i];
+  });
+  // Longer arms, which reach halfway down her thighs.
+  for (const side of ['l', 'r']) {
+    const [start, elbow, wrist] = ['upperarm', 'lowerarm', 'hand'].map((name) => joint(`${name}_${side}`)), upper = elbow.clone().sub(start), lower = wrist.clone().sub(elbow);
+    const far = (p, from, way) => clamp(p.clone().sub(from).dot(way) / way.lengthSq(), 0, 1);
+    points.forEach((p, i) => {
+      if (!arm[i] || Math.sign(p.x) !== Math.sign(start.x)) return;
+      const a = far(p, start, upper), b = far(p, elbow, lower);
+      p.addScaledVector(upper, 0.06 * a * arm[i]).addScaledVector(lower, 0.165 * b * arm[i]);
+    });
+  }
+}
+
 // ---- Meshes ----
 /** One round of Catmull-Clark smoothing, which also doubles the detail. Vertices carry their weights along. */
 function smooth({ verts, faces }) {
@@ -155,15 +199,18 @@ function take(name) {
   return { verts, faces };
 }
 
-const shoulder = joint('upperarm_r'), hip = joint('thigh_r');
-/** Above zero inside the bodice. It leaves the arms and the top of the neck bare. */
+const shoulder = joint('upperarm_r'), hip = joint('thigh_r'), arm = measureArm(joint);
+/** The plane through her shoulder where the sleeve is sewn on, which leans in towards the armpit. */
+const ARMHOLE = new THREE.Plane().setFromNormalAndCoplanarPoint(V(1, -0.19, 0).normalize(), shoulder);
+/** Half the width of the collar's opening at a height. It closes at the base of her throat. */
+const opening = (y) => (y < 1.4866 ? ((y - 1.4414) / 0.0452) * 0.0078 : 0.0078 + (y - 1.4866) * 0.75);
+/** Above zero inside the bodice. */
 const inBodice = (p) => {
   const x = Math.abs(p.x);
   if (x > 0.24) return -1;
-  // The armhole runs from the top of the shoulder down to the armpit.
-  const arm = shoulder.x * 0.8 + 0.12 * Math.max(0, shoulder.y - 0.02 - p.y) - x;
-  const leg = p.y - (hip.y - 0.1);
-  return Math.min(p.y > hip.y + 0.12 ? arm : 1, leg);
+  // Below her armpits her sides are part of it.
+  const side = Math.max(-ARMHOLE.distanceToPoint(V(x, p.y, p.z)), Math.min(1.312 - p.y, 0.12 - x));
+  return Math.min(side, p.y - (hip.y - 0.1), p.z < 0 && p.y > 1.43 ? x - opening(p.y) : 1);
 };
 /** Evens out a mesh, so the fabric spans the body like tailored cloth. */
 function relax(m, rounds, amount) {
@@ -184,38 +231,47 @@ const swell = (m, by) => { normals(m); for (const v of m.verts) v.p.addScaledVec
 
 const bust = joint('spine_03').y + 0.1;
 const fabric = relax(take('helper-tights'), 5, (p) => (Math.abs(p.x) > 0.2 || p.y < hip.y - 0.14 ? 0 : 0.35 * bump(p.y, bust, 0.12) + 0.6 * bump(p.y, hip.y - 0.03, 0.09)));
-const bodice = clip(smooth(fabric), inBodice);
-swell(bodice, 0.0015);
+/** All of the cloth that lies on her: her bodice is cut from it here, and her sleeves further down. */
+const garment = swell(smooth(fabric), 0.0015);
+// The tops of her sleeves are a little fuller than her shoulders, above all behind, and cloth lies thicker over her shoulders.
+const CAPS = [[V(0.158, 1.408, 0.008), 0.012, 0.0038], [V(0.156, 1.374, 0.062), 0.02, 0.003]];
+swell(garment, (v) => {
+  const at = V(Math.abs(v.p.x), v.p.y, v.p.z);
+  return CAPS.reduce((sum, [middle, by, wide]) => sum + by * Math.exp(-(at.distanceTo(middle) ** 2) / wide), 0.006 * smoothstep(v.n.y, 0.3, 0.8) * smoothstep(at.x, 0.042, 0.062) * smoothstep(at.y, 1.38, 1.42));
+});
+normals(garment);
+const bodice = clip(garment, inBodice);
 const NECK = joint('neck_01').y;
 
 const whole = take('body');
 normals(whole);
-/** How far along the foot a point is, from the heel to the toes, with the foot flat. */
-const soles = [...new Set(groups.body.flat())].map((i) => flatPoints[i]).filter((q) => q.y < 0.06);
-const HEELZ = Math.max(...soles.map((q) => q.z)), TOEZ = Math.min(...soles.map((q) => q.z));
-const along = (q) => (HEELZ - q.z) / (HEELZ - TOEZ);
-/** Above zero inside the shoe: a closed toe, low sides, and a cup around the heel. */
-const inShoe = (q) => (q.y > 0.12 || Math.abs(q.x) > 0.25 ? -1 : Math.max((along(q) - 0.69) * 0.24, 0.016 + 0.045 * (1 - smoothstep(along(q), 0.08, 0.3)) - q.y));
 // Her hair covers her ears, so they are pressed flat to keep them from poking through it.
 for (const v of whole.verts) {
   const limit = 0.069;
   if (v.p.y > NECK + 0.05 && v.p.y < joint('head').y + 0.05 && Math.abs(v.p.x) > limit) v.p.x = Math.sign(v.p.x) * limit;
 }
-const isHead = (f, verts) => f.every((i) => verts[i].p.y > NECK + 0.01 && Math.abs(verts[i].p.x) < 0.11);
+const isHead = (f, verts) => f.every((i) => verts[i].p.y > NECK - 0.012 && Math.abs(verts[i].p.x) < 0.11);
 const baseHead = pick(whole, whole.faces.filter((f) => isHead(f, whole.verts)));
-const skin = clip(pick(whole, whole.faces.filter((f) => !isHead(f, whole.verts))), (p, q) => Math.min(0.77 - (q.y < 0.1 && Math.abs(q.x) < 0.25 ? along(q) : 0), p.y > NECK - 0.03 && Math.abs(p.x) < 0.09 ? 1 : 0.003 - inBodice(p)));
-const socks = relax(smooth(take('helper-tights')), 6, (p, q) => (q.y < 0.1 && along(q) > 0.62 ? 0.5 : 0));
-const shoes = clip(swell(socks, 0.0028), (p, q) => inShoe(q));
-normals(shoes);
+// Below her neck only her legs and hands are bare. Her skin runs on for a bit under the edge of her clothes, and ends inside her shoes.
+const skin = clip(pick(whole, whole.faces.filter((f) => !isHead(f, whole.verts))), (p) => {
+  if (Math.abs(p.x) > 0.2 || (p.y > 1.2 && Math.abs(p.x) > 0.1 && inBodice(p) < 0)) return (downArm(arm, p) - 1.88) * 0.2;
+  if (p.y > NECK - 0.03) return 1;
+  return Math.min(0.003 - inBodice(p), Math.max(p.y - 0.04, p.z + 0.036));
+});
 
-const { head, eyes, lashes, irises, mouth } = sculptFace({ source: baseHead, eyeLevel: cube('joint-l-eye').y, cut: NECK + 0.008, clip, loops, normals });
+// Under the collar her neck is a little slimmer, so that it can't show through, but for the front, where the collar is open.
+for (const v of [...skin.verts, ...baseHead.verts]) if (v.p.y > NECK - 0.05 && Math.abs(v.p.x) < 0.11) {
+  const open = v.p.z < 0 ? Math.exp(-((v.p.x / 0.011) ** 2)) * smoothstep(v.p.y, 1.448, 1.462) : 0;
+  v.p.addScaledVector(v.n, -0.006 * (1 - smoothstep(v.p.y, NECK, NECK + 0.03)) * (1 - open));
+}
+for (const v of baseHead.verts) v.p.z -= heldBack(v.p.y);
+const { head, eyes, lashes, irises, mouth } = sculptFace({ source: baseHead, eyeLevel: cube('joint-l-eye').y, cut: NECK - 0.014, clip, loops, normals });
+for (const p of new Set([...head.verts, ...eyes.verts, ...lashes.verts].map((v) => v.p).concat(irises))) p.z += heldBack(p.y);
 
-// Piping around the collar and armholes.
-const piping = join(...loops(bodice).filter((l) => l.every((v) => v.p.y > hip.y)).map((l) => band(l, 0.0032, 0.0028, true)));
-
-// Straps that cross over the instep and close around the ankle.
-const corner = V(), edge1 = V(), plane = new THREE.Triangle();
-function stick(point) {
+// ---- Shoes ----
+const corner = V(), part = V(), plane = new THREE.Triangle();
+/** Puts a point onto her skin, raised by so much. */
+function stick(point, lift) {
   let best = Infinity, result;
   for (const f of whole.faces) {
     const [a, b, c, d] = f.map((i) => whole.verts[i]);
@@ -226,30 +282,23 @@ function stick(point) {
       const distance = corner.distanceTo(point);
       if (distance < best) {
         best = distance;
-        plane.getBarycoord(corner, edge1);
-        result = { p: corner.clone(), n: V().addScaledVector(t[0].n, edge1.x).addScaledVector(t[1].n, edge1.y).addScaledVector(t[2].n, edge1.z).normalize(), w: t[0].w };
+        plane.getBarycoord(corner, part);
+        result = { p: corner.clone(), n: V().addScaledVector(t[0].n, part.x).addScaledVector(t[1].n, part.y).addScaledVector(t[2].n, part.z).normalize(), w: t[0].w };
       }
     }
   }
-  result.p.addScaledVector(result.n, 0.0026);
+  result.p.addScaledVector(result.n, lift);
   return result;
 }
-const straps = [], heels = [];
-for (const side of ['l', 'r']) {
-  const ankle = joint(`foot_${side}`), ball = joint(`ball_${side}`);
-  const spot = (x, y, z) => V(ankle.x + x, ankle.y + y, ankle.z + z);
-  const front = ball.clone().sub(ankle);
-  for (const s of [-1, 1]) {
-    // From the edge of the shoe on one side of the toes, over the instep, to the other side of the ankle and round the back.
-    const curve = new THREE.CatmullRomCurve3([
-      spot(s * 0.05, front.y * 1.16, front.z * 0.84), spot(s * 0.046, front.y * 0.72, front.z * 0.8), spot(s * 0.035, front.y * 0.3, front.z * 0.76), spot(0, front.y * 0.02 + 0.012, front.z * 0.62 - 0.012),
-      spot(-s * 0.032, 0.02, -0.055), spot(-s * 0.05, 0.034, 0.004), spot(-s * 0.012, 0.036, 0.06), spot(0, 0.036, 0.06),
-    ]);
-    straps.push(band(Array.from({ length: 41 }, (_, i) => stick(curve.getPoint(i / 40))), 0.0046, 0.0015, false));
-  }
-  const cup = shoes.verts.filter((v) => Math.sign(v.p.x) === Math.sign(ankle.x) && along(v.q) < 0.16 && v.q.y < 0.012);
-  heels.push(cup.reduce((sum, v) => sum.add(v.p), V()).divideScalar(cup.length));
-}
+/** The same mesh on her other side. */
+const mirrored = ({ verts, faces }) => ({
+  verts: verts.map((v) => ({ ...v, p: V(-v.p.x, v.p.y, v.p.z), n: v.n && V(-v.n.x, v.n.y, v.n.z), w: new Map([...v.w].map(([b, w]) => [NAMES.indexOf(NAMES[b].replace(/_r$/, '_l')), w])) })),
+  faces: faces.map((f) => [...f].reverse()),
+});
+const { shoes, gilt } = makeShoes({ joint, stick, bones: NAMES, mirrored });
+for (const m of [shoes, gilt]) if (m.verts.some((v) => !v.n)) normals(m);
+/** The underside of each heel. */
+const heels = [-1, 1].map((side) => V(side * 0.0655, 0.0917, 0.0301));
 
 // ---- The outline of the torso, so that clothes can be fitted around it ----
 const ROWS = 72, COLUMNS = 72;
@@ -258,7 +307,7 @@ const depthAt = (y) => { const near = bodice.verts.filter((v) => Math.abs(v.p.y 
 const torso = relaxTable();
 function relaxTable() {
   const g = new THREE.BufferGeometry();
-  const solid = clip(swell(smooth(fabric), 0.0015), (p) => 0.2 - Math.abs(p.x));
+  const solid = clip(garment, (p) => 0.14 - Math.abs(p.x));
   g.setAttribute('position', new THREE.Float32BufferAttribute(solid.verts.flatMap((v) => v.p.toArray()), 3));
   g.setIndex(solid.faces.flat());
   const body = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
@@ -278,24 +327,47 @@ function relaxTable() {
     radii.push(ring);
   }
   // Where the arms join there is no torso to measure, and at the collar's sloping top there is a gap.
-  for (let row = 1; row < ROWS; row++) radii[row] = radii[row].map((r, c) => (r ? Math.min(r, 0.155) : radii[row - 1][c]));
+  for (let row = 1; row < ROWS; row++) radii[row] = radii[row].map((r, c) => (r ? Math.min(r, shoulder.x * 1.05) : radii[row - 1][c]));
   return { bottom, top: top - 0.004, rows: ROWS, columns: COLUMNS, middles, radii };
 }
-{
-  // The bodice is unrolled for its picture, with the seam down the back.
-  const halves = [1, -1].map((s) => {
-    const half = clip(bodice, (p) => s * p.x + 1e-7);
-    return { faces: half.faces, verts: half.verts.map((v) => {
-      const row = clamp((v.p.y - torso.bottom) / (torso.top - torso.bottom), 0, 1) * (ROWS - 1);
-      const z = lerp(torso.middles[Math.floor(row)], torso.middles[Math.min(ROWS - 1, Math.floor(row) + 1)], row % 1);
-      let a = Math.atan2(v.p.x, -(v.p.z - z));
-      if (s > 0 && a < -0.5) a = Math.PI;
-      if (s < 0 && a > 0.5) a = -Math.PI;
-      return { ...v, uv: [a / (Math.PI * 2) + 0.5, (v.p.y - torso.bottom) / (torso.top - torso.bottom)] };
-    }) };
-  });
-  Object.assign(bodice, join(...halves));
+
+// ---- The picture of her clothes: the bodice on the left, unrolled with its front in the middle, and a sleeve on the right ----
+/** The heights the bodice's picture reaches from and to, how much of the width it has, and what the sleeve's picture spans down her arm. */
+const PICTURE = { low: 0.985, high: 1.53, bodice: 0.75, sleeve: { from: -0.2, to: 2.25, margin: 0.015 } };
+/** Whatever is one plain dark blue takes its colour from the bottom of the picture. */
+const PLAIN = [PICTURE.bodice / 2, 0];
+/** The way round her at a point of the bodice, for one half of it: the seam runs down her back. */
+function wayRound(p, side) {
+  const row = clamp((p.y - torso.bottom) / (torso.top - torso.bottom), 0, 1) * (ROWS - 1);
+  const z = lerp(torso.middles[Math.floor(row)], torso.middles[Math.min(ROWS - 1, Math.floor(row) + 1)], row % 1), a = Math.atan2(p.x, -(p.z - z));
+  return a * side < -0.5 ? side * Math.PI : a;
 }
+const rims = loops(bodice).filter((l) => l.every((v) => v.p.y > 1.43));
+/** The collar's top edge on her right, from her back round to the base of her throat, as angles and heights. */
+const collar = rims.flat().filter((v) => v.p.x > 1e-4).map((v) => [wayRound(v.p, 1), v.p.y]).sort((a, b) => b[0] - a[0]);
+const garb = (() => {
+  const halves = [1, -1].map((side) => {
+    const half = clip(bodice, (p) => side * p.x + 1e-7);
+    return { faces: half.faces, verts: half.verts.map((v) => ({ ...v, uv: [(wayRound(v.p, side) / (Math.PI * 2) + 0.5) * PICTURE.bodice, clamp((v.p.y - PICTURE.low) / (PICTURE.high - PICTURE.low), 0, 1)] })) };
+  });
+  const { from, to, margin } = PICTURE.sleeve, sleeve = sewSleeve({ arm, hole: ARMHOLE, cloth: garment, skin: whole });
+  for (const v of sleeve.verts) v.uv = [PICTURE.bodice + (1 - PICTURE.bodice) * lerp(margin, 1 - margin, v.angle / (Math.PI * 2) + 0.5), 1 - (v.s - from) / (to - from)];
+  // The collar's top edge is folded over, so that it has some thickness.
+  const folds = rims.map((l) => {
+    const rows = [[0, 0], [0.0024, 0.0004], [0.0032, -0.01]].map(([inwards, up]) => l.map((v) => ({ p: v.p.clone().addScaledVector(v.n, -inwards).add(V(0, up, 0)), w: v.w, uv: PLAIN })));
+    return { verts: rows.flat(), faces: [0, 1].flatMap((r) => l.map((_, i) => [r * l.length + i, (r + 1) * l.length + i, (r + 1) * l.length + ((i + 1) % l.length), r * l.length + ((i + 1) % l.length)])) };
+  });
+  for (const m of [sleeve, ...folds]) normals(m);
+  // Her hand and wrist are a little slimmer where the cloth covers them, so that they can't show through it.
+  for (const v of skin.verts) if (Math.abs(v.p.x) > 0.3) {
+    const at = V(Math.abs(v.p.x), v.p.y, v.p.z), near = sleeve.verts.reduce((a, b) => (b.p.distanceToSquared(at) < a.p.distanceToSquared(at) ? b : a));
+    v.p.addScaledVector(v.n, -0.0045 * smoothstep(hemAt(near.angle) - near.s, 0.004, 0.05));
+  }
+  // The first and last columns of the sleeve are the same line of cloth, and around the shoulder it is lit like the bodice.
+  for (let i = 0; i < sleeve.verts.length; i += sleeve.wide) { const a = sleeve.verts[i].n, b = sleeve.verts[i + sleeve.wide - 1].n; a.add(b).normalize(); b.copy(a); }
+  for (const v of sleeve.verts) if (v.lit) v.n.lerp(v.lit, 1 - smoothstep(v.s, 0, 0.25)).normalize();
+  return join(...halves, sleeve, mirrored(sleeve), ...folds);
+})();
 
 // ---- Write everything ----
 function headSize() {
@@ -308,8 +380,10 @@ const header = {
   bones: skeleton(),
   torso: { ...torso, middles: torso.middles.map((x) => +x.toFixed(4)), radii: torso.radii.map((ring) => ring.map((x) => +x.toFixed(4))) },
   heels: heels.map((h) => h.toArray().map((x) => +x.toFixed(4))),
-  head: { ...headSize(), mouth: +mouth.toFixed(4) },
+  head: { ...headSize(), mouth: +mouth.toFixed(4), held: heldBack(2) },
+  picture: PICTURE,
+  collar: collar.filter((_, i) => i % Math.ceil(collar.length / 40) === 0 || i === collar.length - 1).map((at) => at.map((x) => +x.toFixed(4))),
 };
-writeModel(new URL('body.bin', OUT), header, { skin, head, eyes, lashes, bodice, piping, shoes, straps: join(...straps) });
+writeModel(new URL('body.bin', OUT), header, { skin, head, eyes, lashes, bodice: garb, shoes, gilt });
 console.log(header.head, header.heels, 'bust', bust.toFixed(3));
 for (const n of ['head', 'neck_01', 'upperarm_r', 'lowerarm_r', 'hand_r', 'spine_01', 'pelvis', 'thigh_r', 'calf_r', 'foot_r']) console.log(n.padEnd(12), joint(n).toArray().map((x) => x.toFixed(3)).join(' '));

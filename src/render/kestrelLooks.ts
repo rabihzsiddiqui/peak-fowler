@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Body } from './body';
 import { bend, type LookId } from './expression';
 import { LOWER, UNIT, UPPER } from './face';
-import { type Along, type Inside, isLow, type Lips, openMouth, part } from './mouth';
+import { type Along, type Inside, isLow, type Lips, openMouth, part, type Scale } from './mouth';
 
 /*
  * How Kestrel's face moves for each of her looks: a smirk as she fires, a hard stare while a charge builds, a shout as she
@@ -155,14 +155,17 @@ function openJaw(look: Look, x: number, y: number, z: number, low: boolean, with
 }
 
 /** Opens her mouth, and returns what is inside. */
-export const kestrelMouth = (body: Body): THREE.Mesh => openMouth(body, 'head', { unit: UNIT, middle: body.size.head.eyes }, LIPS, MOUTH);
+type Head = Pick<Body['size']['head'], 'eyes' | 'held'>;
+const scaleOf = ({ eyes, held }: Head): Scale => ({ unit: UNIT, middle: eyes, behind: held });
 
-/** Gives her face its looks, and returns the parts that show them. `eyes` is the height of her eyes. */
-export function kestrelLooks({ face, lashes, mouth }: { face: THREE.Mesh; lashes: THREE.Mesh; mouth: THREE.Mesh }, eyes: number): THREE.Mesh[] {
+export const kestrelMouth = (body: Body): THREE.Mesh => openMouth(body, 'head', scaleOf(body.size.head), LIPS, MOUTH);
+
+/** Gives her face its looks, and returns the parts that show them. */
+export function kestrelLooks({ face, lashes, mouth }: { face: THREE.Mesh; lashes: THREE.Mesh; mouth: THREE.Mesh }, head: Head): THREE.Mesh[] {
   const parts = [face, lashes, mouth];
   for (const part of parts) {
     const { geometry } = part, along = geometry.userData.along as Along[] | undefined;
-    bend(part, Object.keys(LOOKS) as LookId[], { unit: UNIT, middle: eyes }, (id, x, y, z, out, point) => {
+    bend(part, Object.keys(LOOKS) as LookId[], scaleOf(head), (id, x, y, z, out, point) => {
       const look = LOOKS[id], of = along?.[point];
       out.set(0, 0, 0);
       // Bone doesn't bend.

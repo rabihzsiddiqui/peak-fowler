@@ -121,17 +121,17 @@ export function loops({ verts, faces }) {
   }
   return all;
 }
-/** A flat or round band that follows a line of points and bends with them. */
-export function band(line, width, thick, closed) {
-  const n = line.length, sides = 8, verts = [], faces = [];
+/** A flat or round band that follows a line of points and bends with them. `even` is how far along the line it is evened out. */
+export function band(line, width, thick, closed, sides = 8, even = 4) {
+  const n = line.length, verts = [], faces = [];
   const smoothLine = line.map((v, i) => {
     const mean = V();
     let total = 0;
-    for (let k = -4; k <= 4; k++) {
+    for (let k = -even; k <= even; k++) {
       const j = closed ? (i + k + n * 4) % n : i + k;
       if (j < 0 || j >= n) continue;
-      mean.addScaledVector(line[j].p, 5 - Math.abs(k));
-      total += 5 - Math.abs(k);
+      mean.addScaledVector(line[j].p, even + 1 - Math.abs(k));
+      total += even + 1 - Math.abs(k);
     }
     return mean.divideScalar(total);
   });
