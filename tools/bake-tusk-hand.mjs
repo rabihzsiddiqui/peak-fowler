@@ -1,7 +1,7 @@
 // Makes Tusk's first-person hand from the shape in sculpt-tusk-hand.mjs and the skin in tusk-hand-skin.mjs: a model with
 // bones, and pictures of its colour, of the way its surface faces and of how rough it is.
-// Run it with `node tools/bake-tusk-hand.mjs` after changing any number there. It takes a minute and a half with four
-// processors, or half a minute for a rough one with SIZE=1024 QUICK=1. OUT=<folder> saves it somewhere else.
+// Run it with `node tools/bake-tusk-hand.mjs` after changing any number there. It takes about a minute with four processors,
+// and half of that for a rough one with SIZE=1024 QUICK=1. OUT=<folder> saves it somewhere else.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
@@ -16,7 +16,8 @@ import { pack, pieces, unfold } from './unfold.mjs';
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const OUT = process.env.OUT ? new URL(`file://${process.env.OUT}/`) : new URL('../src/assets/tusk-hand/', import.meta.url);
-const SIZE = Number(process.env.SIZE ?? 2048), THREADS = 4;
+/** The dots along each side of the skin's picture and of the leather's. */
+const SIZE = Number(process.env.SIZE ?? 1536), LEATHER = Math.min(1024, SIZE), THREADS = 4;
 const shape = sculpt();
 const number = (d, s) => 1 + d * 3 + s;
 /** The bones: the palm, three for each digit, one half way round each joint that keeps it full, one more at the wrist, and the forearm. */
@@ -218,7 +219,7 @@ async function bake() {
   log(`${hairs.points.length} points, ${hairs.faces.length} triangles of hair`);
 
   // ---- The pictures ----
-  const next = new SharedArrayBuffer(16), skin = { mesh: shared(points, faces), plan: layout(points, faces, SIZE) }, straps = { mesh: shared(on, over), plan: layout(on, over, SIZE / 2, true) };
+  const next = new SharedArrayBuffer(16), skin = { mesh: shared(points, faces), plan: layout(points, faces, SIZE) }, straps = { mesh: shared(on, over), plan: layout(on, over, LEATHER, true) };
   await Promise.all(Array.from({ length: THREADS }, () => new Promise((done, fail) => new Worker(fileURLToPath(import.meta.url), { workerData: { ...skin, straps, next } }).on('error', fail).on('exit', done))));
   log('painted');
   mkdirSync(fileURLToPath(OUT), { recursive: true });
@@ -316,14 +317,14 @@ async function pictures({ size, tri, colour, facing, coarse }, name) {
 /** Saves the shapes with their bones. */
 function model(parts) {
   const scale = 0.4 / 32767, round = (list, digits = 6) => list.map((x) => +x.toFixed(digits));
-  const header = { scale, digits: BUILD.map(({ at, long, rest }, d) => ({ at, long, rest, straight: STRAIGHT[d].map((q) => round(q.toArray())) })), parts: parts.map(([name, { points, faces }]) => ({ name, vertices: points.length, indices: faces.length * 3 })) };
+  const header = { scale, digits: BUILD.map(({ at, long, rest }, d) => ({ at, long, rest, straight: STRAIGHT[d].map((q) => round(q.toArray())) })), parts: parts.map(([name, { points, faces }]) => ({ name, vertices: points.length, indices: faces.length * 3, pictured: !!points[0].uv })) };
   const text = Buffer.from(JSON.stringify(header)), head = Buffer.alloc(4 + Math.ceil(text.length / 4) * 4, 32);
   head.writeUInt32LE(head.length - 4); text.copy(head, 4);
   const pad = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength); return Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]); };
   const all = Buffer.concat([head, ...parts.flatMap(([, { points, faces }]) => {
-    const n = points.length, position = new Int16Array(n * 4), normal = new Int16Array(n * 4), uv = new Uint16Array(n * 2), bones = new Uint8Array(n * 4), share = new Uint8Array(n * 4);
+    const n = points.length, position = new Int16Array(n * 4), normal = new Int8Array(n * 4), uv = new Uint16Array(points[0].uv ? n * 2 : 0), bones = new Uint8Array(n * 4), share = new Uint8Array(n * 4);
     points.forEach((v, i) => {
-      position.set(v.p.toArray().map((x) => Math.round(x / scale)), i * 4); normal.set(v.n.toArray().map((x) => Math.round(x * 32767)), i * 4); uv.set(v.uv.map((x) => Math.round(clamp(x, 0, 1) * 65535)), i * 2);
+      position.set(v.p.toArray().map((x) => Math.round(x / scale)), i * 4); normal.set(v.n.toArray().map((x) => Math.round(x * 127)), i * 4); if (v.uv) uv.set(v.uv.map((x) => Math.round(clamp(x, 0, 1) * 65535)), i * 2);
       const top = [...v.w].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((t, [, w]) => t + w, 0);
       top.forEach(([b, w], k) => { bones[i * 4 + k] = b; share[i * 4 + k] = Math.round((w / sum) * 255); });
       share[i * 4] += 255 - share.slice(i * 4, i * 4 + 4).reduce((a, b) => a + b, 0);

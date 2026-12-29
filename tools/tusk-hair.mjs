@@ -59,8 +59,8 @@ export function hair(mesh, many, far, slope, ahead) {
       const side = way.clone().cross(up).normalize(), thin = wide * (1 - 0.8 * t * t), high = p.clone();
       // The light on a hair depends on how it lies.
       const facing = up.clone().addScaledVector(way, 0.5 - t).addScaledVector(side, (random() - 0.5) * 0.4).normalize();
-      if (s < PARTS) for (const k of [-1, 1]) points.push({ p: high.clone().addScaledVector(side, k * thin), n: facing, uv: [0, 0], w });
-      else points.push({ p: high, n: facing, uv: [0, 0], w });
+      if (s < PARTS) for (const k of [-1, 1]) points.push({ p: high.clone().addScaledVector(side, k * thin), n: facing, w });
+      else points.push({ p: high, n: facing, w });
       if (s === PARTS) break;
       // It rises off the skin and falls back towards it.
       p.addScaledVector(way, long / PARTS).addScaledVector(up, (long / PARTS) * rise * (1 - 1.7 * t));

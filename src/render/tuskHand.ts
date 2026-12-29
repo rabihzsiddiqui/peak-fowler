@@ -20,7 +20,7 @@ interface Header {
   scale: number;
   /** Where each digit starts, how long its three parts are, how they face when it is straight, and how it was bent when it was made. */
   digits: { at: [number, number, number]; long: [number, number, number]; straight: [Turn, Turn, Turn]; rest: [number, number, number, number, number] }[];
-  parts: { name: string; vertices: number; indices: number }[];
+  parts: { name: string; vertices: number; indices: number; pictured: boolean }[];
 }
 
 interface Pictures {
@@ -44,11 +44,11 @@ export async function loadTuskHand(): Promise<void> {
     return array;
   };
   const parts = new Map<string, THREE.BufferGeometry>();
-  for (const { name, vertices: n, indices } of header.parts) {
+  for (const { name, vertices: n, indices, pictured } of header.parts) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(threes(next(Int16Array, n * 4), (x) => x * header.scale), 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(next(Int16Array, n * 4), 4, true));
-    geometry.setAttribute('uv', new THREE.BufferAttribute(next(Uint16Array, n * 2), 2, true));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(next(Int8Array, n * 4), 4, true));
+    if (pictured) geometry.setAttribute('uv', new THREE.BufferAttribute(next(Uint16Array, n * 2), 2, true));
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(next(Uint8Array, n * 4), 4));
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(next(Uint8Array, n * 4), 4, true));
     geometry.setIndex(new THREE.BufferAttribute(next(Uint16Array, indices), 1));
@@ -88,14 +88,14 @@ function detailed({ colour, across, upward, rough }: Pictures, rim: number, meta
     Object.assign(shader.uniforms, { upward: { value: upward }, coarse: { value: rough } });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D upward, coarse;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = texture2D(coarse, vNormalMapUv).r;')
+      .replace('#include <roughnessmap_fragment>', 'float coarseness = texture2D(coarse, vNormalMapUv).r, roughnessFactor = coarseness;')
       .replace('#include <normal_fragment_maps>', `vec2 lean = vec2(texture2D(normalMap, vNormalMapUv).r, texture2D(upward, vNormalMapUv).r) * 2.0 - 1.0;
       normal = normalize(tbn * vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean)))));
       // Where the surface turns a lot from dot to dot, its shine would break up into sparks.
       vec3 turn = fwidth(normal);
       roughnessFactor = min(1.0, sqrt(roughnessFactor * roughnessFactor + min(0.35, dot(turn, turn) * 0.35)));`)
       // The roughest places are deep inside the cuff, where the light of the sky doesn't reach.
-      .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, texture2D(coarse, vNormalMapUv).r)) *')
+      .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, coarseness)) *')
       // Light from behind a finger doesn't reach the folds on its front, however steep they are.
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight', `directLight.color *= smoothstep(-0.15, 0.2, dot(nonPerturbedNormal, directLight.direction));
         RE_Direct( directLight`));

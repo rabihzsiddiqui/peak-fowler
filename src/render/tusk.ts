@@ -136,7 +136,7 @@ const BROWNER: Record<string, THREE.Color> = { flesh: new THREE.Color(0.58, 0.38
 const browned = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
 
 /** A part of him with its hands coloured like that. Every Tusk shares it. */
-function brownHands(body: Body, shape: THREE.BufferGeometry, tint: THREE.Color): THREE.BufferGeometry {
+export function brownHands(body: Body, shape: THREE.BufferGeometry, tint: THREE.Color): THREE.BufferGeometry {
   let copy = browned.get(shape);
   if (copy) return copy;
   browned.set(shape, (copy = shape.clone()));

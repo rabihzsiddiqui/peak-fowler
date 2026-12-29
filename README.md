@@ -63,7 +63,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `ownView.ts` is your own body as you look down at it: without the head and the casting arm, which would be in the way, and in the same light as the arm in front of you.
     - `tusk.ts` moves Tusk and `boar.ts` the boar he turns into. `tuskGear.ts` paints the gold, leather and wraps they wear, and `tuskSkirt.ts` swings the strips around his belt. `boarMoves.ts` is how that boar gallops, turns, jumps, charges and stands about. Ivory, his alternate look, has a pale hide and green straps.
     - `change.ts` has the move between hunter and animal, and `tuskChange.ts` how Tusk jumps into his boar and out of it. They go the way the player is moving, and `flurry.ts` the feathers and earth that fly off. The rules switch at once, so controls never wait for it.
-    - `arm.ts` has the first-person arm and its gestures, `hand.ts` the hand's bones and skin, `sleeve.ts` Kestrel's sleeve up to the edge of the view, and `jewellery.ts` the gold chains her hand wears, fitted to the skin with `surfaceRay.ts`.
+    - `arm.ts` has the first-person arm and its gestures, `hand.ts` the bones and skin of Kestrel's hand, `sleeve.ts` her sleeve up to the edge of the view, and `jewellery.ts` the gold chains her hand wears, fitted to the skin with `surfaceRay.ts`. `tuskHand.ts` is Tusk's hand and forearm, a model of its own.
     - `carry.ts` is how the body carries that arm along: the swing of the steps, and its weight as you turn, stop, jump and land. `spring.ts` is what makes loose things trail and swing.
     - `recoil.ts` is what Ray's shot does to the hand that casts it, in first person and from outside.
     - `idle.ts` has what hands and bodies do at rest: breathing, shifting weight, and playing with the spell in hand after a few quiet seconds.
@@ -86,7 +86,8 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `fixtures.ts` puts everything that is fixed in place into one shape. `sight.ts` leaves out hunters nobody can see, and the shadows of hunters and ornaments that stand in the shade already. `world.ts` keeps what is hidden out of the work.
     - `scenery.ts` has the arenas' surfaces and sky, `mews.ts` the ornaments of the Mews and `fires.ts` the braziers. `skyline.ts` builds the ruined castle beyond the walls in code, as four meshes with two small pictures, so it adds almost nothing to the download. `sky.ts` sets the time of day in each arena, night for the castle and sunset for the Mews: a photographed sky, which also lights the reflections, and the light that goes with it. `mist.ts` has the haze and the fog on the ground.
     - `mistGrid.ts` is the fog as something that moves, for the Interactive setting: a flat grid over the arena with how thick it is and how the air flows. `MIST` at the top has its area, cell size, damping, swirl and how strongly it is stirred. `stirring.ts` turns what hunters, animals and spells do into pushes on that grid.
-- `tools/bake-hand.mjs` builds the detailed hand: run `node tools/bake-hand.mjs` after changing it.
+- `tools/bake-hand.mjs` builds Kestrel's first-person hand: run `node tools/bake-hand.mjs` after changing it.
+- `tools/bake-tusk-hand.mjs` builds Tusk's, after the close-ups on his sheet, and needs no source files. `sculpt-tusk-hand.mjs` is its shape in clay, with the claws, and `fit-tusk-hand.mjs` lays a net of triangles over it. `tusk-hand-skin.mjs` draws the folds, wrinkles, veins and colours, `tusk-bracer.mjs` winds the leather and the gold band around his arm, and `tusk-hair.mjs` grows the hair. `unfold.mjs` lays it all out flat for its pictures.
 - `tools/bake-sounds.mjs` builds the spell, hit and movement sounds from filtered noise, rough tones, struck stone and echo, each to a set loudness. Name some, as in `node tools/bake-sounds.mjs bolt`, to build only those.
 - `tools/cut-voice.mjs` cuts Kestrel's voice out of longer recordings, which are not in the repository, and evens out how loud the takes are. It also turns them into Tusk's voice, which needs an ffmpeg with `rubberband`.
 - `tools/bake-body.mjs` builds her body, with the stylised face shaped by `tools/sculpt-face.mjs`, the sleeves of `sew-sleeves.mjs` and the shoes of `make-shoes.mjs`. The top of the file says where to get its source files.
@@ -99,7 +100,7 @@ The music is by Rabih, and so are the sounds of a charged Ember, Kestrel's secon
 
 Kestrel's voice was made by Rabih with [ElevenLabs](https://elevenlabs.io) text to speech, and Tusk's is made out of the same recordings. The `voice-` files are part of this game. ElevenLabs' terms apply to them, which among other things rule out training AI on them.
 
-The hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own.
+Kestrel's hand starts from the generic hand in [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), under the MIT licence in `public/hand-license.txt`. Its proportions, surface detail, skin and nails are our own. Tusk's is sculpted from nothing, and only the way its triangles are laid out comes from that hand.
 
 The bodies of the main character and Tusk start from the [MakeHuman](http://www.makehumancommunity.org/) base body, which is public domain (CC0). Their proportions, clothes and hair, her face, and his head, feet and boar are our own.
 

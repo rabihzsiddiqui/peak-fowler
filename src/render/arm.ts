@@ -116,8 +116,8 @@ const HEAVY: Gesture = {
   roll: 0.2,
   offset: [0, -0.03, 0],
   digits: [finger(0, 0.3, 0.5, 0, 0.3), finger(-0.02, 0.36, 0.14, 0.22), finger(-0.02, 0.39, 0.14, 0.05), finger(0.01, 0.42, 0.14, -0.12), finger(0.06, 0.45, 0.14, -0.3)],
-  focus: [-0.03, -0.05, -0.07],
-  glow: 0.034,
+  focus: [-0.056, -0.047, -0.077],
+  glow: 0.038,
   behind: 0.1,
   cast: { back: 0, lift: 0, flick: 0 },
 };
@@ -140,6 +140,7 @@ const HEAVY_CUP: Gesture = {
   wrist: [0.05, -0.05],
   roll: -2.8,
   digits: [finger(-0.05, 0.25, 0.45, 0.15, 0.2), finger(0.35, 0.55, 0.4, 0.18), finger(0.35, 0.58, 0.4, 0.04), finger(0.38, 0.61, 0.4, -0.1), finger(0.43, 0.64, 0.4, -0.24)],
+  focus: [0.008, -0.068, -0.05],
 };
 
 /** Tusk's Ray: a fist with one claw out, and the thick thumb straight beside it, low enough that the pointing finger stands clear. */
