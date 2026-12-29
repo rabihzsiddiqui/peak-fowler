@@ -125,6 +125,8 @@ export class TuskHand {
   readonly palm = new THREE.Bone();
   /** The point of the claw on his index finger. */
   readonly tip = new THREE.Object3D();
+  /** The point of every claw, as seen from the last bone of its digit. */
+  readonly claws: readonly THREE.Vector3[];
   /** The palm, and then three to each digit, from the thumb to the little finger. */
   readonly bones: THREE.Bone[] = [this.palm];
   /** One more at each joint, that only turns half as far. The skin round a joint follows it, so that thick fingers stay thick when they bend. */
@@ -163,7 +165,8 @@ export class TuskHand {
       mesh.bind(skeleton, new THREE.Matrix4());
       this.root.add(mesh);
     }
-    this.tip.position.fromArray(header.digits[1]!.claw);
+    this.claws = header.digits.map(({ claw }) => new THREE.Vector3(...claw));
+    this.tip.position.copy(this.claws[1]!);
     this.bones[6]!.add(this.tip);
   }
 

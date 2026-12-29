@@ -7,6 +7,8 @@ import { Spring } from './spring';
  * whole arm behind a cast: it sinks back, drives out as it turns, and the force of the shot throws it back. The wrist gives
  * way and snaps after it. His claws come last, one after another and each from its knuckle to its point, and they stay
  * hooked: he never holds out a flat hand. Then all of it sinks a little too far, and comes to rest.
+ *
+ * Nothing about it is neat. No two of his casts are the same, and the magic he holds bucks in his hand, see unruly.ts.
  */
 
 /** What he casts: a tapped Bolt, one more while his hand is still out there, a charged Bolt, Ember, a charged Ember, or Ray. */
@@ -251,6 +253,8 @@ export class Heft {
   private side = 1;
   private share = 1;
   private force = 1;
+  /** What is different about this cast, from -1 to 1: how far the hand goes up, tips and turns, how far the wrist bends, and how far each digit opens and closes. */
+  private whims: number[] = new Array(4 + LATE.length).fill(0);
   private now: number[] = new Array(COUNT).fill(0);
   private left: number[] = new Array(COUNT).fill(0);
   private fading = 1;
@@ -262,8 +266,8 @@ export class Heft {
     this.side = linked ? -this.side : 1;
     this.share = share;
     this.fading = 1;
-    // No two are quite the same.
-    this.force = 0.92 + Math.random() * 0.16;
+    this.force = 0.9 + Math.random() * 0.2;
+    this.whims = this.whims.map(() => Math.random() * 2 - 1);
     this.time = 0;
     const from = this.at(0);
     this.left = this.now.map((value, i) => value - from[i]!);
@@ -298,12 +302,12 @@ export class Heft {
   }
 
   private at(t: number): number[] {
-    const { arm, wrist, claws, turns } = ACTS[this.act], { side, force } = this;
+    const { arm, wrist, claws, turns } = ACTS[this.act], { side, force, whims } = this, own = (part: number, much: number) => 1 + whims[part]! * much;
     const [ahead, up, across, tip, swing, roll] = follow(arm, t) as [number, number, number, number, number, number], [bend, lean] = follow(wrist, t) as [number, number];
     // Taps in a row go to either side. Only what goes across is turned round.
     const round = side * force, closing = smooth(t, ...turns);
-    const digits = LATE.flatMap((late, i) => ALONG.flatMap((along) => follow(claws, t - (late + along) * (1 - closing) + EARLY[i]! * closing)));
-    return [ahead * force, up, across * round * (this.act === 'next' ? 1.5 : 1), tip, swing * round, roll * (side < 0 ? -0.15 : 1) * force, bend, lean * round, ...digits].map((value) => value * this.share);
+    const digits = LATE.flatMap((late, i) => ALONG.flatMap((along) => follow(claws, t - (late + along) * (1 - closing) + EARLY[i]! * closing).map((value) => value * own(4 + i, 0.12))));
+    return [ahead * force, up * own(0, 0.4), across * round * (this.act === 'next' ? 1.5 : 1), tip * own(1, 0.3), swing * round, roll * (side < 0 ? -0.15 : 1) * own(2, 0.3), bend * own(3, 0.25), lean * round, ...digits].map((value) => value * this.share);
   }
 
   get swung(): Swung {
