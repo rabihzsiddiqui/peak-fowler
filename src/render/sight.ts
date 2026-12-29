@@ -47,8 +47,11 @@ export function joined(solids: Solid[]): Solid[] {
   return [...boxes, ...solids.filter((s) => s.rise)];
 }
 
-/** Points on a body, from the head down to the feet, and how large the shadow around each of them is, in metres. */
-const BODY: [number, number, number][] = [[0, 1.68, 0], [-0.3, 1.35, 0], [0.3, 1.35, 0], [0, 0.95, 0.3], [0, 0.95, -0.3], [-0.2, 0.4, 0.15], [0.2, 0.4, -0.15]];
+/** Points on a body, from the head down to the feet and out to where a cape can blow, and how large the shadow around each of them is, in metres. */
+const BODY: [number, number, number][] = [
+  [0, 1.68, 0], [-0.3, 1.35, 0], [0.3, 1.35, 0], [0, 0.95, 0.3], [0, 0.95, -0.3], [-0.2, 0.4, 0.15], [0.2, 0.4, -0.15],
+  [-0.85, 0.8, 0], [0.85, 0.8, 0], [0, 0.8, 0.85], [0, 0.8, -0.85],
+];
 const AROUND = 0.4;
 /** How far away the light is, for finding what stands in its way. */
 const TO_LIGHT = 80;

@@ -829,7 +829,7 @@ export class View {
     // wall close behind can stop the camera from ever getting that far.
     const own = p.id === 0 && !this.outside, clear = !own || this.camera.position.distanceTo(pos) > 1.2;
     // From inside it, you see the rest of your body as you look down, and your shadow wherever it falls into view.
-    const reach = this.camera.fov / 2 - THREE.MathUtils.radToDeg(pitch), inside = own && alive && this.inside, within = inside && looksDown(reach);
+    const reach = this.camera.fov / 2 - THREE.MathUtils.radToDeg(pitch), inside = own && alive && this.inside, within = inside && looksDown(reach, p.hunter);
     const shade = inside && !within && this.graphics.shadows !== 'off' && this.sight.shaded(pos);
     hunter.group.visible = shown && (!own || (alive ? !this.inside || within || shade : clear && this.away > 1.1)) && hunterShows(change);
     hunter.own?.look(within ? reach : undefined);
