@@ -97,8 +97,7 @@ function detailed({ colour, across, upward, rough }: Pictures, rim: number, meta
       // The roughest places are deep inside the cuff, where the light of the sky doesn't reach.
       .replace('+= rimColor *', '+= rimColor * (1.0 - smoothstep(0.93, 1.0, coarseness)) *')
       // Light from behind a finger doesn't reach the folds on its front, however steep they are.
-      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight', `directLight.color *= smoothstep(-0.15, 0.2, dot(nonPerturbedNormal, directLight.direction));
-        RE_Direct( directLight`));
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/RE_Direct\( ?directLight/g, 'directLight.color *= smoothstep(-0.15, 0.2, dot(nonPerturbedNormal, directLight.direction));\n$&'));
   };
   material.customProgramCacheKey = () => `${key}detailed`;
   return material;

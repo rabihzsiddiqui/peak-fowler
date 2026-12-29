@@ -1,8 +1,5 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import tuskData from '../src/assets/tusk/tusk.bin?inline';
-import { Body } from '../src/render/body';
-import { brownHands } from '../src/render/tusk';
 import { loadTuskHand, TuskHand } from '../src/render/tuskHand';
 
 // Pictures can't be opened here, and only their places on the model matter.
@@ -66,23 +63,5 @@ describe("Tusk's own hand", () => {
       const tip = hand.tip.getWorldPosition(new THREE.Vector3());
       expect(Math.min(...points(skin).map((point) => point.distanceTo(tip)))).toBeLessThan(0.004);
     }
-  });
-});
-
-describe("the hands of Tusk's body", () => {
-  it('are browner than the rest of him, and nothing else changes', () => {
-    const body = new Body(new THREE.Group(), tuskData), shape = body.geometry('flesh'), before = shape.getAttribute('color'), after = brownHands(body, shape, new THREE.Color(0.5, 0.4, 0.3)).getAttribute('color');
-    const position = shape.getAttribute('position');
-    let hands = 0;
-    for (let i = 0; i < before.count; i++) {
-      const same = before.getX(i) === after.getX(i), x = Math.abs(position.getX(i)), y = position.getY(i);
-      if (!same) { hands++; expect(after.getX(i)).toBeLessThan(before.getX(i)); }
-      // His arms are held out at his sides. The hands are at their ends.
-      if (x < 0.55 || y > 1.2) expect(same).toBe(true);
-      if (x > 0.72) expect(same).toBe(false);
-    }
-    expect(hands).toBeGreaterThan(500);
-    // The boar has no hands, and every Tusk shares one shape.
-    expect(brownHands(body, shape, new THREE.Color(0.5, 0.4, 0.3)).getAttribute('color')).toBe(after);
   });
 });

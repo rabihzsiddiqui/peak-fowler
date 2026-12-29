@@ -23,14 +23,18 @@ export const looksDown = (reach: number) => reach > LOOK.from;
 export const OWN_VERTEX_PARS = /* glsl */ `
 #ifdef USE_SKINNING
 uniform float uOwn;
-uniform uvec2 uFolded;
+uniform uvec2 uFolded, uHands;
 uniform vec4 uNeck, uShoulder;
 uniform int uHead;
+uniform vec3 uHandTint;
+bool among(uvec2 bones, float bone) {
+  int i = int(bone);
+  return (((i < 32 ? bones.x : bones.y) >> uint(i & 31)) & 1u) == 1u;
+}
 /** Draws the bones of the head and the casting arm in to where they begin. */
 mat4 folded(float bone, mat4 place) {
-  int i = int(bone);
-  if ((((i < 32 ? uFolded.x : uFolded.y) >> uint(i & 31)) & 1u) == 0u) return place;
-  vec4 joint = i == uHead ? uNeck : uShoulder;
+  if (!among(uFolded, bone)) return place;
+  vec4 joint = int(bone) == uHead ? uNeck : uShoulder;
   vec3 at = (getBoneMatrix(joint.w) * vec4(joint.xyz, 1.0)).xyz;
   // A trace of its size is left, so that every point still faces some way.
   return mat4(place[0] * 0.001, place[1] * 0.001, place[2] * 0.001, vec4(at, 1.0));
@@ -44,6 +48,9 @@ export const OWN_VERTEX = /* glsl */ `
     boneMatY = folded(skinIndex.y, boneMatY);
     boneMatZ = folded(skinIndex.z, boneMatZ);
     boneMatW = folded(skinIndex.w, boneMatW);
+    #ifdef USE_COLOR
+      vColor.rgb *= mix(vec3(1.0), uHandTint, dot(skinWeight, vec4(among(uHands, skinIndex.x), among(uHands, skinIndex.y), among(uHands, skinIndex.z), among(uHands, skinIndex.w))));
+    #endif
   }
 #endif`;
 
@@ -64,6 +71,11 @@ if (uOwn > 0.0) totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFact
 
 /** For cloth, of which nothing is folded away. */
 const NONE = { value: new THREE.Vector2() };
+/** One bit for each of these bones. */
+const bits = (bones: Iterable<number>, out: THREE.Vector2) => {
+  out.set(0, 0);
+  for (const i of bones) out.setComponent(i >> 5, out.getComponent(i >> 5) + 2 ** (i & 31));
+};
 
 export class OwnView {
   readonly uniforms = {
@@ -75,21 +87,26 @@ export class OwnView {
     uNeck: { value: new THREE.Vector4() },
     uShoulder: { value: new THREE.Vector4() },
     uHead: { value: 0 },
+    /** The bones of both hands, and what the colour of their skin and nails is multiplied by. */
+    uHands: { value: new THREE.Vector2() },
+    uHandTint: { value: new THREE.Color(1, 1, 1) },
   };
+  private tints = new Map<unknown, OwnView['uniforms']['uHandTint']>();
   /** What is left out as a whole. */
   private hidden = new Set<THREE.Object3D>();
 
   /** `figure` holds the body with everything on it. */
   constructor(private body: Body, figure: THREE.Object3D) {
-    const { uFolded, uNeck, uShoulder, uHead } = this.uniforms, folded = new Set<number>(), numberOver = (name: string) => body.number(body.bones.get(name)!.parent!.name);
+    const { uFolded, uNeck, uShoulder, uHead, uHands } = this.uniforms, folded = new Set<number>(), hands = new Set<number>(), numberOver = (name: string) => body.number(body.bones.get(name)!.parent!.name);
     for (const name of ['head', 'upperarm_r']) {
       body.bones.get(name)!.traverse((part) => {
         if (part instanceof THREE.Bone) folded.add(body.number(part.name));
         else this.hidden.add(part);
       });
     }
-    const bits = (from: number) => [...folded].filter((i) => i >= from && i < from + 32).reduce((sum, i) => sum + 2 ** (i - from), 0);
-    uFolded.value.set(bits(0), bits(32));
+    for (const name of ['hand_l', 'hand_r']) body.bones.get(name)!.traverse((part) => part instanceof THREE.Bone && hands.add(body.number(part.name)));
+    bits(folded, uFolded.value);
+    bits(hands, uHands.value);
     uHead.value = body.number('head');
     for (const [joint, name] of [[uNeck, 'head'], [uShoulder, 'upperarm_r']] as const) {
       const { x, y, z } = body.rest.get(name)!.start;
@@ -105,7 +122,14 @@ export class OwnView {
   /** What a part of the body is drawn with. Cloth stays whole: it hangs from threads, whose numbers are not those of the bones. */
   drawing(part: THREE.Object3D): OwnView['uniforms'] {
     const cloth = part instanceof THREE.SkinnedMesh && !this.body.moves(part);
-    return cloth ? { ...this.uniforms, uFolded: NONE } : this.uniforms;
+    if (cloth) return { ...this.uniforms, uFolded: NONE };
+    const tint = this.tints.get((part as THREE.Mesh).material);
+    return tint ? { ...this.uniforms, uHandTint: tint } : this.uniforms;
+  }
+
+  /** Gives the hands the colour of the one in front of your eyes, where a part of the body covers them. Only you see it. Call it before `drawing`. */
+  tintHands(part: THREE.Mesh, tint: THREE.ColorRepresentation): void {
+    this.tints.set(part.material, { value: new THREE.Color(tint) });
   }
 
   /** Something else that would be in the way. */

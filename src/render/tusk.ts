@@ -131,25 +131,6 @@ function bleach(color: THREE.Color, fur: boolean): void {
 }
 const shade = { h: 0, s: 0, l: 0 };
 
-/** His hands are browner than the rest of him and their claws darker, like the hand that he holds in front of his own eyes. */
-const BROWNER: Record<string, THREE.Color> = { flesh: new THREE.Color(0.58, 0.38, 0.27), horn: new THREE.Color(0.42, 0.4, 0.4) };
-const browned = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
-
-/** A part of him with its hands coloured like that. Every Tusk shares it. */
-export function brownHands(body: Body, shape: THREE.BufferGeometry, tint: THREE.Color): THREE.BufferGeometry {
-  let copy = browned.get(shape);
-  if (copy) return copy;
-  browned.set(shape, (copy = shape.clone()));
-  const hands = new Set<number>(), color = copy.getAttribute('color'), index = copy.getAttribute('skinIndex'), weight = copy.getAttribute('skinWeight');
-  for (const name of ['hand_l', 'hand_r']) body.bones.get(name)?.traverse((bone) => bone instanceof THREE.Bone && hands.add(body.number(bone.name)));
-  for (let i = 0; i < color.count; i++) {
-    let share = 0;
-    for (let k = 0; k < 4; k++) if (hands.has(index.getComponent(i, k))) share += weight.getComponent(i, k);
-    if (share) color.setXYZ(i, color.getX(i) * lerp(1, tint.r, share), color.getY(i) * lerp(1, tint.g, share), color.getZ(i) * lerp(1, tint.b, share));
-  }
-  return copy;
-}
-
 /**
  * Puts on every part of a model made by tools/bake-tusk.mjs, and returns them by name. `coat` is the grain of the hide.
  */
@@ -169,7 +150,6 @@ export function wearHide(body: Body, { dye, pale }: Skin, coat: Look['grain'] = 
     let geometry = body.geometry(name);
     if (!geometry) continue;
     if (pale && (name === 'flesh' || name === 'fur')) geometry = recoloured(geometry, (color) => bleach(color, name === 'fur'));
-    else if (BROWNER[name]) geometry = brownHands(body, geometry, BROWNER[name]);
     // Fur has many small tips that would cost a lot in shadows and hardly change them.
     const mesh = shaded(body.wear(geometry, material));
     mesh.castShadow = name !== 'fur';
@@ -224,6 +204,9 @@ export class Ember {
   }
 }
 
+/** Through his own eyes his hands are browner and their claws darker than from outside, like the one that he holds up in tuskHand.ts. */
+const HIS_VIEW = [['flesh', new THREE.Color(0.58, 0.38, 0.27)], ['horn', new THREE.Color(0.42, 0.4, 0.4)]] as const;
+
 /** Tusk: a boar-headed brute with stone on his shoulders and an ember on his chest. */
 export class Tusk implements Figure {
   readonly group = new THREE.Group();
@@ -267,6 +250,7 @@ export class Tusk implements Figure {
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic, this.flame.mesh);
     this.own = new OwnView(this.body, this.figure);
+    if (!skin.pale) for (const [name, tint] of HIS_VIEW) this.own.tintHands(worn.get(name)!, tint);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember, this.own);
     this.gathering = new Gathering('ground', this.shine);
     this.own.leaveOut(this.gathering.group);
