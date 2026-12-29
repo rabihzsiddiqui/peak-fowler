@@ -51,7 +51,7 @@ describe('a whole body charging a Bolt', () => {
   const moves = { idle: stance(0.8, 0), ready: stance(1.2, 0), charge: CHARGE, strike: stance(1.6, 0.4), recover: 10 };
   const STYLE: Style = {
     feet: { wide: 0.2, lead: 0.2, out: 0.3 }, gaits: { run: gait, strafe: gait, back: gait }, run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
-    restless: { pace: 2, sway: 0.02, bob: 0.01 }, sprint: stance(0, 0), beat: { up: [0, 0, 0, 0], down: [0, 0, 0, 0] }, casts: { bolt: moves, ember: moves, ray: moves },
+    restless: { pace: 2, sway: 0.02, bob: 0.01 }, sprint: stance(0, 0), hanging: [0, 0, 0, 0], beat: { up: [0, 0, 0, 0], down: [0, 0, 0, 0] }, casts: { bolt: moves, ember: moves, ray: moves },
   };
   const start = () => {
     const places: Record<string, [number, number, number]> = { pelvis: [0, 0.95, 0], spine_01: [0, 1.05, 0], spine_02: [0, 1.15, 0], spine_03: [0, 1.25, 0], neck_01: [0, 1.45, 0], head: [0, 1.55, 0] };

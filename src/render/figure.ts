@@ -7,6 +7,7 @@ import type { Heard } from './expression';
 import type { Force } from './flick';
 import type { Cloth } from './garb';
 import type { Morph } from './morph';
+import type { OwnView } from './ownView';
 import type { Climb } from './treads';
 
 /** What a moving figure needs to know to pose itself for a frame. */
@@ -28,6 +29,8 @@ export interface Motion {
   heard?: Heard;
   /** The stairs below them, if any, for their feet to land on. */
   climb?: Climb;
+  /** How far they are seen through their own eyes, from 0 to 1. */
+  within?: number;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */
@@ -37,6 +40,8 @@ export interface Figure {
   focus?: THREE.Object3D;
   /** Between a hunter's eyes, for your view to leave from and return to. */
   eyes?: THREE.Object3D;
+  /** A hunter as they see themselves. */
+  own?: OwnView;
   /** What a long sleeve is made of, for the arm that is seen in first person. */
   sleeve?(): Cloth;
   /** Called when the player casts, so the arm can strike. `force` is how hard a Bolt is thrown. */

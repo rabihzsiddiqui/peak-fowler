@@ -9,6 +9,7 @@ import { Fighter, type Style } from './fighter';
 import { Flame } from './flame';
 import { Gathering } from './gathering';
 import { openHand, type Figure, type Motion } from './figure';
+import { OwnView } from './ownView';
 import type { Force } from './flick';
 import { Arm, POSE_PARTS, turn, type HandPose } from './limbs';
 import { atPeak, BRUTE, glowSprite, keep, type Look, magicColour, painted, recoloured, shaded, type Skin, SPELL_COLOURS, surface } from './palette';
@@ -21,7 +22,7 @@ import { handAround, type Windup } from './windup';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'claw' | 'paw', HandPose> = {
+const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'hang' | 'fist' | 'claw' | 'paw', HandPose> = {
   bolt: { roll: 1.4, wrist: 0.9, thumb: 0.1, index: 0.1, middle: 0.24, ring: 0.32, pinky: 0.4, palm: 1 },
   charged: { roll: 1.5, wrist: 1.05, thumb: -0.1, index: 0, middle: 0, ring: 0.03, pinky: 0.05, palm: 1 },
   ember: { roll: -1.5, wrist: 0, thumb: 0.1, index: 0.34, middle: 0.36, ring: 0.4, pinky: 0.46, palm: 1 },
@@ -30,6 +31,8 @@ const HAND_POSES: Record<SpellId | 'charged' | 'guard' | 'run' | 'fist' | 'claw'
   guard: { roll: 0.15, wrist: 0, thumb: 0.4, index: 0.6, middle: 0.66, ring: 0.7, pinky: 0.74, palm: 1 },
   // Running: palms to his sides, claws half closed.
   run: { roll: 0, wrist: 0, thumb: 0.45, index: 0.7, middle: 0.78, ring: 0.82, pinky: 0.86, palm: 1 },
+  // As he sees it himself when he looks down, hanging by his side with its back to the front.
+  hang: { roll: 1.15, wrist: 0.2, thumb: -0.05, index: 0.04, middle: 0.09, ring: 0.15, pinky: 0.22, palm: 1 },
   fist: { roll: 0.4, wrist: 0, thumb: 0.6, index: 1.15, middle: 1.2, ring: 1.2, pinky: 1.2, palm: 0.5 },
   // Torn open, with the claws spread.
   claw: { roll: 0.8, wrist: 0.55, thumb: -0.15, index: 0.3, middle: 0.26, ring: 0.3, pinky: 0.36, palm: 0.8 },
@@ -70,6 +73,7 @@ const STYLE: Style = {
   run: { narrow: 0.12, lean: 0.36, bounce: 0.045, roll: 0.09, pump: 0.9 },
   restless: { pace: 1.7, sway: 0.03, bob: 0.01 },
   sprint: { right: [0.05, 0.38, 0.02, 1.4], left: [0.05, 0.38, 0.02, 1.4], body: [0, 0, 0.2, 0.06] },
+  hanging: [0.14, 0.42, 0.2, 0.62],
   // Both arms are thrown up in front, and hammer down.
   beat: { up: [1.9, 0.55, 0.1, 0.9], down: [-0.55, 0.5, 0, 0.35] },
   casts: {
@@ -224,6 +228,7 @@ export class Tusk implements Figure {
   private expression: Expression;
   private gathering: Gathering;
   private lids: Lids;
+  readonly own: OwnView;
   readonly shine: Shine;
   readonly morph = new Morph(this.body, ANATOMY, hunterPart);
 
@@ -241,8 +246,10 @@ export class Tusk implements Figure {
     this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic, this.flame.mesh);
-    this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember);
+    this.own = new OwnView(this.body, this.figure);
+    this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember, this.own);
     this.gathering = new Gathering('ground', this.shine);
+    this.own.leaveOut(this.gathering.group);
     this.group.add(this.gathering.group);
   }
 
@@ -344,9 +351,9 @@ export class Tusk implements Figure {
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
-      const { sprinting, hug, wind, turned } = this.fighter;
+      const { sprinting, within, hug, wind, turned } = this.fighter;
       const casting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open), handAround(CHARGE.hands.right, part, wind, turned), hug);
-      this.free[part] = lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.run[part], sprinting);
+      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.run[part], sprinting), HAND_POSES.hang[part], within);
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, smoothstep(this.fighter.raised, 0, 1)) - this.pose[part]) * (1 - Math.exp(-dt * 18));

@@ -31,6 +31,7 @@ const STYLE: Style = {
   run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
   restless: { pace: 2, sway: 0.02, bob: 0.01 },
   sprint: stance(0, 0),
+  hanging: [0, 0, 0, 0],
   beat: { up: [0.1, 1.9, 0, 0], down: [-0.3, 0.4, 0, 0] },
   casts: { bolt: moves(0.8), ember: moves(0.3), ray: moves(1.1) },
 };

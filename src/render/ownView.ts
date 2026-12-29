@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import type { Body } from './body';
+
+/*
+ * Your own hunter as you see them when you look down. The arm in front of you is drawn separately, so the casting arm of the body
+ * is folded away into its shoulder, and so is the head, which the view is inside of. Shadows are drawn by other shaders and stay whole.
+ */
+
+/** All angles are in degrees below the horizon. The body comes into a view that reaches further down than `from`. */
+const LOOK = {
+  from: 50,
+  /** For every degree further down, so many more degrees of the body show from the bottom up. */
+  faster: 2.4,
+  /** The edge up to where it shows is this soft. */
+  soft: 7,
+};
+/** What is closer to the eye than this fades out, in metres. */
+const CLOSE = { gone: 0.1, whole: 0.2 };
+
+/** Whether any of your body can be in a view that reaches so many degrees down. */
+export const looksDown = (reach: number) => reach > LOOK.from;
+
+export const OWN_VERTEX_PARS = /* glsl */ `
+#ifdef USE_SKINNING
+uniform float uOwn;
+uniform uvec2 uFolded;
+uniform vec4 uNeck, uShoulder;
+uniform int uHead;
+/** Draws the bones of the head and the casting arm in to where they begin. */
+mat4 folded(float bone, mat4 place) {
+  int i = int(bone);
+  if ((((i < 32 ? uFolded.x : uFolded.y) >> uint(i & 31)) & 1u) == 0u) return place;
+  vec4 joint = i == uHead ? uNeck : uShoulder;
+  vec3 at = (getBoneMatrix(joint.w) * vec4(joint.xyz, 1.0)).xyz;
+  // A trace of its size is left, so that every point still faces some way.
+  return mat4(place[0] * 0.001, place[1] * 0.001, place[2] * 0.001, vec4(at, 1.0));
+}
+#endif`;
+
+export const OWN_VERTEX = /* glsl */ `
+#ifdef USE_SKINNING
+  if (uOwn > 0.0) {
+    boneMatX = folded(skinIndex.x, boneMatX);
+    boneMatY = folded(skinIndex.y, boneMatY);
+    boneMatZ = folded(skinIndex.z, boneMatZ);
+    boneMatW = folded(skinIndex.w, boneMatW);
+  }
+#endif`;
+
+export const OWN_FRAGMENT_PARS = /* glsl */ `
+uniform float uOwn, uOwnEdge;`;
+
+/** Goes at the start, before anything is worked out for what is not drawn. `vMeltSeen` is the place as seen from the eye. */
+export const OWN_FRAGMENT = /* glsl */ `
+if (uOwn > 0.0) {
+  float far = length(vMeltSeen), down = -asin(clamp(dot(vMeltSeen / far, viewMatrix[1].xyz), -1.0, 1.0));
+  float shows = min((down - uOwnEdge) * ${(180 / Math.PI / LOOK.soft).toFixed(3)}, (far - ${CLOSE.gone.toFixed(3)}) * ${(1 / (CLOSE.whole - CLOSE.gone)).toFixed(3)});
+  if (shows < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+}`;
+
+/** Goes where it is worked out what a surface gives off by itself. */
+export const OWN_LIGHT = /* glsl */ `
+if (uOwn > 0.0) totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * vec3(0.477, 0.331, 0.263) * max(0.0, dot(normal, vec3(-0.359, 0.598, 0.717)));`;
+
+export class OwnView {
+  readonly uniforms = {
+    uOwn: { value: 0 },
+    uOwnEdge: { value: 0 },
+    /** One bit for every bone that is folded away. */
+    uFolded: { value: new THREE.Vector2() },
+    /** Where the head and the casting arm begin, at rest, and the number of the bone that each hangs from. */
+    uNeck: { value: new THREE.Vector4() },
+    uShoulder: { value: new THREE.Vector4() },
+    uHead: { value: 0 },
+  };
+  /** What is left out as a whole. */
+  private hidden = new Set<THREE.Object3D>();
+
+  /** `figure` holds the body with everything on it. */
+  constructor(body: Body, figure: THREE.Object3D) {
+    const { uFolded, uNeck, uShoulder, uHead } = this.uniforms, folded = new Set<number>(), numberOver = (name: string) => body.number(body.bones.get(name)!.parent!.name);
+    for (const name of ['head', 'upperarm_r']) {
+      body.bones.get(name)!.traverse((part) => {
+        if (part instanceof THREE.Bone) folded.add(body.number(part.name));
+        else this.hidden.add(part);
+      });
+    }
+    const bits = (from: number) => [...folded].filter((i) => i >= from && i < from + 32).reduce((sum, i) => sum + 2 ** (i - from), 0);
+    uFolded.value.set(bits(0), bits(32));
+    uHead.value = body.number('head');
+    for (const [joint, name] of [[uNeck, 'head'], [uShoulder, 'upperarm_r']] as const) {
+      const { x, y, z } = body.rest.get(name)!.start;
+      joint.value.set(x, y, z, numberOver(name));
+    }
+    // What is left of a head without its face is the neck, right below the view, where it can't be seen.
+    const above = new Set([...folded, numberOver('head')]);
+    figure.traverse((part) => {
+      if (part instanceof THREE.SkinnedMesh && heldBy(part.geometry, above)) this.hidden.add(part);
+    });
+  }
+
+  /** Something else that would be in the way. */
+  leaveOut(group: THREE.Object3D): void {
+    group.traverse((part) => this.hidden.add(part));
+  }
+
+  /** Whether something is there only for the shadow that it throws. */
+  hides(part: THREE.Object3D): boolean {
+    return this.hidden.has(part);
+  }
+
+  /** `reach` is how many degrees down the view reaches, or nothing while the body is seen from outside. */
+  look(reach?: number): void {
+    this.uniforms.uOwn.value = reach === undefined ? 0 : 1;
+    if (reach !== undefined) this.uniforms.uOwnEdge.value = THREE.MathUtils.degToRad(LOOK.from - (reach - LOOK.from) * LOOK.faster);
+  }
+}
+
+/** Whether these bones hold some of every point of a shape. */
+function heldBy(shape: THREE.BufferGeometry, bones: Set<number>): boolean {
+  const index = shape.getAttribute('skinIndex'), weight = shape.getAttribute('skinWeight');
+  for (let i = 0; i < index.count; i++) {
+    let share = 0;
+    for (let k = 0; k < 4; k++) if (bones.has(index.getComponent(i, k))) share += weight.getComponent(i, k);
+    if (share < 0.02) return false;
+  }
+  return true;
+}

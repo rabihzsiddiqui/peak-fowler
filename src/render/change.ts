@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { HunterId } from '../sim/arsenal';
 import type { Space } from '../sim/collision';
 import { AIRBORNE, pathOfTusk } from './tuskChange';
+import { OWN_FRAGMENT, OWN_FRAGMENT_PARS, OWN_LIGHT, OWN_VERTEX, OWN_VERTEX_PARS, type OwnView } from './ownView';
 import { WARD, WARD_PARS, wardOf, wardUniforms } from './ward';
 
 // The move between a hunter and their animal. The rules switch at once, so the controls answer straight away.
@@ -213,7 +214,8 @@ export class Shine {
   /** A light that shines on it from close by. The last number of its place is how bright it is. */
   private near = { uLamp: { value: new THREE.Vector4() }, uLampColor: { value: new THREE.Color() } };
 
-  constructor(private group: THREE.Object3D, color: number) {
+  /** `own` is for a hunter, who can also be seen through their own eyes. */
+  constructor(private group: THREE.Object3D, color: number, private own?: OwnView) {
     this.color = new THREE.Color(color);
     const seen = new Set<THREE.Material>();
     group.traverse((object) => {
@@ -262,8 +264,17 @@ export class Shine {
         }
         ${WARD}`,
       );
+      if (!this.own) return;
+      Object.assign(shader.uniforms, this.own.uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <skinning_pars_vertex>', `#include <skinning_pars_vertex>\n${OWN_VERTEX_PARS}`)
+        .replace('#include <skinbase_vertex>', `#include <skinbase_vertex>\n${OWN_VERTEX}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${OWN_FRAGMENT_PARS}`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${OWN_FRAGMENT}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${OWN_LIGHT}`);
     };
-    material.customProgramCacheKey = () => `${key} melt`;
+    material.customProgramCacheKey = () => `${key} melt${this.own ? ' own' : ''}`;
   }
 
   private dropShadow(drop: boolean): void {

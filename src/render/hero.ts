@@ -10,6 +10,7 @@ import { wearFace } from './face';
 import { Fighter, type Style } from './fighter';
 import { Gathering } from './gathering';
 import { openHand, type Figure, type Motion } from './figure';
+import { OwnView } from './ownView';
 import type { Force } from './flick';
 import { buildHair } from './hair';
 import { kestrelLooks, kestrelMouth } from './kestrelLooks';
@@ -63,6 +64,7 @@ const STYLE: Style = {
   run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
   restless: { pace: 2.3, sway: 0.022, bob: 0.008 },
   sprint: { right: [0.02, 0.16, -0.1, 1.4], left: [0.02, 0.16, -0.1, 1.4], body: [0, 0, 0.1, 0.05] },
+  hanging: [0.14, 0.34, 0.1, 0.5],
   // Mostly her legs: her arms are drawn in over her knees and swing down past her hips, close to her body.
   beat: { up: [0.95, 0.16, 0.15, 1.25], down: [-0.4, 0.2, 0, 0.4] },
   casts: {
@@ -135,6 +137,7 @@ export class Hero implements Figure {
   private fighter = new Fighter(this.body, STYLE, 'kestrel');
   private expression: Expression;
   private gathering: Gathering;
+  readonly own: OwnView;
   readonly shine: Shine;
   readonly morph: Morph;
   /** How far her wings have opened, and how hard they beat. */
@@ -184,8 +187,10 @@ export class Hero implements Figure {
     this.body.bones.get('hand_r')!.add(this.focus);
     this.focus.add(this.magic);
     this.morph = new Morph(this.body, ANATOMY, hunterPart, [{ node: this.outfit.hips, part: 'tail' }]);
-    this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex());
+    this.own = new OwnView(this.body, this.figure);
+    this.shine = new Shine(this.figure, rehue(new THREE.Color(0x3f6dff), cloth).getHex(), this.own);
     this.gathering = new Gathering('air', this.shine);
+    this.own.leaveOut(this.gathering.group);
     this.group.add(this.gathering.group);
   }
 
@@ -309,9 +314,9 @@ export class Hero implements Figure {
     this.opened = Math.max(openHand(p.charge), this.opened * Math.exp(-dt * (this.fighter.pushing > 0.5 ? 0 : this.fighter.throwing ? 2.5 : 6)));
     const open = p.spell === 'bolt' ? this.opened : 0;
     for (const part of POSE_PARTS) {
-      const { sprinting, pushing, hug, wind, turned } = this.fighter;
+      const { sprinting, within, pushing, hug, wind, turned } = this.fighter;
       const casting = lerp(lerp(HAND_POSES[p.spell][part], HAND_POSES.charged[part], open), handAround(CHARGE.hands.right, part, wind, turned), hug);
-      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.charged[part], pushing), HAND_POSES.run[part], sprinting);
+      this.free[part] = lerp(lerp(lerp(HAND_POSES.guard[part], handAround(CHARGE.hands.left, part, wind, turned), hug), HAND_POSES.charged[part], pushing), HAND_POSES.run[part], Math.max(sprinting, within));
       // Standing, the hand keeps the gesture of the spell it holds.
       const resting = lerp(HAND_POSES[p.spell][part], HAND_POSES.run[part], sprinting);
       this.pose[part] += (lerp(resting, casting, this.fighter.raised) - this.pose[part]) * (1 - Math.exp(-dt * 20));

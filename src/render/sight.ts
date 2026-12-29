@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { segmentVsSolid } from '../sim/collision';
+import { firstSolidHit, segmentVsSolid } from '../sim/collision';
 import type { Room, Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
+import type { OwnView } from './ownView';
 
 // Hunters are by far the most detailed things in the game, so they are only drawn when some part of them can be seen.
 // What is seen of someone can also be just their shadow, on the ground in front of you while they are behind you.
@@ -36,14 +37,23 @@ export function joined(solids: Solid[]): Solid[] {
   return [...boxes, ...solids.filter((s) => s.rise)];
 }
 
+/** Points on a body, from the head down to the feet, and how large the shadow around each of them is, in metres. */
+const BODY: [number, number, number][] = [[0, 1.68, 0], [-0.3, 1.35, 0], [0.3, 1.35, 0], [0, 0.95, 0.3], [0, 0.95, -0.3], [-0.2, 0.4, 0.15], [0.2, 0.4, -0.15]];
+const AROUND = 0.4;
+/** How far away the light is, for finding what stands in its way. */
+const TO_LIGHT = 80;
+
 export class Sight {
   private readonly walls: Solid[];
   private readonly frustum = new THREE.Frustum();
   private readonly eye = new THREE.Vector3();
   private readonly corners = Array.from({ length: 16 }, () => new THREE.Vector3());
+  private readonly solids: Solid[];
+  private readonly spot = new THREE.Sphere(new THREE.Vector3(), AROUND);
 
   /** `light` is where the light that casts shadows comes from. */
   constructor({ solids }: Room, private readonly light: THREE.Vector3) {
+    this.solids = solids;
     this.walls = joined(solids);
   }
 
@@ -65,6 +75,18 @@ export class Sight {
     return this.inView(16) ? 'shade' : 'none';
   }
 
+  /** Whether someone who stands here throws a shadow that is in view. For your own, which is around the view itself all the time. */
+  shaded({ x, y, z }: Vec3): boolean {
+    const { light, solids, spot } = this;
+    return BODY.some(([aside, up, ahead]) => {
+      const from = { x: x + aside, y: y + up, z: z + ahead }, at = (far: number) => ({ x: from.x + light.x * far, y: from.y + light.y * far, z: from.z + light.z * far });
+      const lands = firstSolidHit(from, at(-TO_LIGHT), solids, 'steps');
+      if (lands === null) return false;
+      spot.center.copy(at(-TO_LIGHT * lands));
+      return this.frustum.intersectsSphere(spot) && firstSolidHit(from, at(TO_LIGHT), solids, 'steps') === null;
+    });
+  }
+
   private inView(count: number): boolean {
     return this.frustum.planes.every((plane) => {
       for (let i = 0; i < count; i++) if (plane.distanceToPoint(this.corners[i]!) > 0) return true;
@@ -83,12 +105,14 @@ export class Sight {
 
 const VIEW = new THREE.Matrix4();
 
-/** Puts everything in a group on the right layer. */
-export function reveal(group: THREE.Object3D, shown: Shown): void {
-  if (group.userData.shown === shown) return;
-  group.userData.shown = shown;
+/** Puts everything in a group on the right layer. `own` is for your own body seen through your own eyes, without the parts that would be in the way. */
+export function reveal(group: THREE.Object3D, shown: Shown, own?: OwnView): void {
+  const state = own ? 'own' : shown;
+  if (group.userData.shown === state) return;
+  group.userData.shown = state;
   group.traverse((object) => {
     // Turning a light on or off would call for different shaders.
-    if (!(object instanceof THREE.Light)) object.layers.set(LAYERS[shown]);
+    if (object instanceof THREE.Light) return;
+    object.layers.set(LAYERS[own?.hides(object) ? (object.castShadow ? 'shade' : 'none') : shown]);
   });
 }
