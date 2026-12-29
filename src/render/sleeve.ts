@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { type Cloth, cuffAt } from './garb';
 import type { Hand } from './hand';
+import { wristShares } from './jointedHand';
 import { shaded } from './palette';
 import { grid } from './shape';
 import type { Ray } from './surfaceRay';
@@ -21,9 +22,9 @@ const COLUMNS = 44, EDGE = [0.012, 0.0007, 0, 0.0007], NEAR = { rows: 30, to: 0.
 const ROWS = EDGE.length - 1 + NEAR.rows + FAR.rows, WIDE = COLUMNS + 1;
 
 /** The stretch of cloth that shares out the bend of her wrist, in metres along her arm. Her skin does it within a shorter one. */
-const BEND = { from: 0.016, to: -0.046 }, CREASE = { from: 0.003, to: -0.033 }, STEPS = 16;
+const BEND = { from: 0.02, to: -0.05 }, STEPS = 16;
 /** How far the back of her wrist is from the middle of her arm. */
-const BACK = 0.0175;
+const BACK = 0.019;
 
 /** Where the hem is along her arm, by the way round from the back of her hand towards the thumb. */
 const hemAt = (angle: number) => (WRIST - cuffAt(angle)) * LONG;
@@ -59,13 +60,13 @@ export class Sleeve {
   private folded = 0;
 
   constructor(private hand: Hand, { material, place }: Cloth, ray: Ray) {
-    const { edge, radius } = hand.behind(ray), uvs: number[] = [], push: number[] = [], from = new THREE.Vector3(), way = new THREE.Vector3();
+    const uvs: number[] = [], push: number[] = [], from = new THREE.Vector3(), way = new THREE.Vector3();
     const shape = grid(COLUMNS, ROWS, (u, v, out) => {
       const angle = Math.PI * (1 - 2 * u), hem = hemAt(angle), row = Math.round(v * ROWS), near = (row - EDGE.length + 1) / NEAR.rows;
       const z = hem + (EDGE[row] ?? 0) + (row < EDGE.length ? 0 : near < 1 ? near * (NEAR.to - hem) : NEAR.to - hem + (FAR.to - NEAR.to) * (((near - 1) * NEAR.rows) / FAR.rows) ** 1.5);
       from.set(0, hand.middle, z);
       way.set(-Math.sin(angle), Math.cos(angle), 0);
-      const skin = (z < edge && ray(from, way)?.distance) || radius(angle + Math.PI / 2, z);
+      const skin = ray(from, way)?.distance ?? 0.03;
       const lift = row === 0 ? 0.0005 : thick(angle, z - hem) - (row === 1 ? 0.0015 : row === 2 ? 0.0006 : 0);
       out.copy(from).addScaledVector(way, skin + lift + (row > 3 ? creases(angle, z) * smoothstep(z - hem, 0, 0.03) : 0));
       const high = folds(angle, z);
@@ -80,7 +81,7 @@ export class Sleeve {
     this.moving = (Math.floor(last / WIDE) + 1) * WIDE;
     shape.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     // All of it goes with her forearm, which is the last of the hand's bones.
-    shape.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(new Uint8Array(count * 4).fill(hand.bones.length), 4));
+    shape.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(new Uint8Array(count * 4).fill(hand.skin.skeleton.bones.length - 1), 4));
     shape.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(Uint8Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 255)), 4, true));
     this.mesh = shaded(new THREE.SkinnedMesh(shape, material));
     this.mesh.frustumCulled = false;
@@ -116,7 +117,7 @@ export class Sleeve {
   /** Works out the curve that the middle of the sleeve takes round her wrist. */
   private span(): void {
     const { frames, turn, hand: { middle, palm } } = this, step = (BEND.to - BEND.from) / STEPS;
-    const q = new THREE.Quaternion(), at = new THREE.Vector3(0, middle, BEND.from), way = new THREE.Vector3(), across = new THREE.Vector3(), up = new THREE.Vector3(), skin = new THREE.Vector3(), bent = new THREE.Vector3();
+    const q = new THREE.Quaternion(), at = new THREE.Vector3(0, middle, BEND.from), way = new THREE.Vector3(), across = new THREE.Vector3(), up = new THREE.Vector3(), skin = new THREE.Vector3(), bent = new THREE.Vector3(), half = new THREE.Quaternion().slerp(turn, 0.5);
     for (let k = 0; k <= STEPS; k++) {
       if (k) at.addScaledVector(way.set(0, 0, 1).applyQuaternion(q.identity().slerp(turn, smoothstep(k - 0.5, 0, STEPS))), step);
       q.identity().slerp(turn, smoothstep(k, 0, STEPS));
@@ -124,9 +125,9 @@ export class Sleeve {
       up.set(0, 1, 0).applyQuaternion(q);
       // The long way round a bend is shorter for the cloth than for her skin, so there it is stretched over that.
       const z = BEND.from + step * k;
-      skin.set(0, middle + BACK, z);
-      bent.copy(skin).sub(palm.position).applyQuaternion(turn).add(palm.position);
-      skin.lerp(bent, 1 - smoothstep(z, CREASE.to, CREASE.from));
+      const { palm: whole, arm, heel } = wristShares(z);
+      skin.set(0, middle + BACK, z).multiplyScalar(arm);
+      for (const [q, much] of [[turn, whole], [half, heel]] as const) skin.addScaledVector(bent.set(0, middle + BACK, z).sub(palm.position).applyQuaternion(q).add(palm.position), much);
       const short = skin.sub(at).dot(up) - BACK, lift = (short + Math.hypot(short, 0.0008)) / 2;
       at.toArray(frames, k * 9);
       for (let i = 0; i < 3; i++) frames[k * 9 + i]! += up.getComponent(i) * lift;

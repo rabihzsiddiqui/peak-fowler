@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
-/** Where a ray meets a surface. `vertex` is one corner of the triangle it hit, whose bones move that spot. */
+/** Where a ray meets a surface: on which triangle, given by its corners, and how near that spot is to each, as shares of one. */
 export interface Touch {
   point: THREE.Vector3;
   normal: THREE.Vector3;
-  vertex: number;
+  corners: [number, number, number];
+  shares: [number, number, number];
   distance: number;
 }
 
@@ -34,7 +35,7 @@ export function surfaceRay(geometry: THREE.BufferGeometry): Ray {
   return (origin, direction) => {
     const { x: ox, y: oy, z: oz } = origin, { x: dx, y: dy, z: dz } = direction;
     const from = sliceOf(Math.min(oz, oz + dz * REACH)), to = sliceOf(Math.max(oz, oz + dz * REACH));
-    let nearest = REACH, found = -1;
+    let nearest = REACH, found = -1, second = 0, third = 0;
     for (let k = from; k <= to; k++) for (const i of slices.get(k) ?? []) {
       const a = index[i * 3]! * 3, b = index[i * 3 + 1]! * 3, c = index[i * 3 + 2]! * 3;
       const ax = at[a]!, ay = at[a + 1]!, az = at[a + 2]!;
@@ -53,10 +54,11 @@ export function surfaceRay(geometry: THREE.BufferGeometry): Ray {
       if (distance < 0 || distance >= nearest) continue;
       nearest = distance;
       found = i;
+      second = u;
+      third = v;
     }
     if (found < 0) return undefined;
-    const corner = (k: number) => new THREE.Vector3().fromArray(at, index[found * 3 + k]! * 3);
-    const normal = new THREE.Triangle(corner(0), corner(1), corner(2)).getNormal(new THREE.Vector3());
-    return { point: origin.clone().addScaledVector(direction, nearest), normal, vertex: index[found * 3]!, distance: nearest };
+    const corners: Touch['corners'] = [index[found * 3]!, index[found * 3 + 1]!, index[found * 3 + 2]!], [a, b, c] = corners.map((i) => new THREE.Vector3().fromArray(at, i * 3)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    return { point: origin.clone().addScaledVector(direction, nearest), normal: new THREE.Triangle(a, b, c).getNormal(new THREE.Vector3()), corners, shares: [1 - second - third, second, third], distance: nearest };
   };
 }
