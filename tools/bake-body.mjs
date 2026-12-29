@@ -384,6 +384,10 @@ const header = {
   picture: PICTURE,
   collar: collar.filter((_, i) => i % Math.ceil(collar.length / 40) === 0 || i === collar.length - 1).map((at) => at.map((x) => +x.toFixed(4))),
 };
-writeModel(new URL('body.bin', OUT), header, { skin, head, eyes, lashes, bodice: garb, shoes, gilt });
+// Her hair covers the back and the top of her head, so that part is left out: how far back it is kept, at each height from her eyes.
+const COVERED = [[-0.04, 0.08], [-0.03, 0.04], [-0.01, 0.031], [0, 0.02], [0.011, -0.028], [0.021, -0.053], [0.082, -0.06], [0.092, -0.11]];
+const kept = (y) => { const i = y > COVERED.at(-1)[0] ? COVERED.length - 1 : COVERED.findIndex(([h]) => h >= y), [[a, from], [b, to]] = [COVERED[i - 1], COVERED[i]]; return lerp(from, to, clamp((y - a) / (b - a), 0, 1)); };
+const shown = clip(head, (p) => (p.y - header.head.eyes < -0.04 ? 1 : kept(p.y - header.head.eyes) - p.z));
+writeModel(new URL('body.bin', OUT), header, { skin, head: shown, eyes, lashes, bodice: garb, shoes, gilt });
 console.log(header.head, header.heels, 'bust', bust.toFixed(3));
 for (const n of ['head', 'neck_01', 'upperarm_r', 'lowerarm_r', 'hand_r', 'spine_01', 'pelvis', 'thigh_r', 'calf_r', 'foot_r']) console.log(n.padEnd(12), joint(n).toArray().map((x) => x.toFixed(3)).join(' '));

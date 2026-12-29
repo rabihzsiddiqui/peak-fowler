@@ -34,7 +34,7 @@ export const skinOf = (p: Player): Skin => SKINS[p.hunter][p.alternate ? 1 : 0];
 
 /** The main character's colours. Her bird form shares them. */
 export const HERO = {
-  skin: 0xeec4b3,
+  skin: 0xeebfac,
   hair: 0x2c5fd6,
   hairLight: 0x5b93f5,
   hairEnds: 0x3fb2ee,
