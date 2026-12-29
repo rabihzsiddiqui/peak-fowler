@@ -73,12 +73,15 @@ export const lobDrawn = (t: number) => 1 - THREE.MathUtils.smoothstep(t, 0, LOB.
 /** Seconds since a new flame began, for a time since the cast. Below zero while the hand is still empty. */
 export const lobKindled = (t: number) => t - LOB.through;
 
+/** How high Tusk's flame is as it catches: it shoots up, all but goes out, and shoots up again before it burns. */
+const SPUTTERS: Keys = [[GATHER, 0], [0.255, 1.35], [0.325, 0.3], [0.41, 1.3], [0.49, 0.75], [0.58, 1]];
+
 /**
  * How a flame comes to be, `t` seconds after it begins. Sparks are drawn in (`gather` runs from 0 to 1), they catch with a
- * `flare`, and the `flame` grows out of them from 0 to 1, leaping a little too high before it settles.
+ * `flare`, and the `flame` grows out of them from 0 to 1, leaping a little too high before it settles. A `wild` one sputters.
  */
-export function kindle(t: number): { gather: number; flare: number; flame: number } {
+export function kindle(t: number, wild = false): { gather: number; flare: number; flame: number } {
   const { clamp } = THREE.MathUtils;
   const grown = clamp((t - GATHER) / GROW, 0, 1), left = 1 - grown;
-  return { gather: clamp(t / GATHER, 0, 1), flare: Math.exp(-(((t - GATHER) / 0.045) ** 2)), flame: 1 - left * left * (1 - 2.2 * grown) };
+  return { gather: clamp(t / GATHER, 0, 1), flare: Math.exp(-(((t - GATHER) / 0.045) ** 2)), flame: wild ? follow(SPUTTERS, t)[0]! : 1 - left * left * (1 - 2.2 * grown) };
 }

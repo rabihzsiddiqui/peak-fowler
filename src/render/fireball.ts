@@ -8,36 +8,51 @@ import type { Shimmer } from './shimmer';
  *
  * The graphics card works out all of it from where each one is and how fast it goes. However many are in the air, they are
  * one thing to draw, and with none in the air there is nothing to draw.
+ *
+ * Tusk's are wild. They tumble along around their true path, burn unevenly, and lose scraps of fire and falling embers on the
+ * way. That is only how they look: they fly, hit and hurt like any other.
  */
 
 /** The most at once. Four hunters who throw as fast as they can stay well below it. */
 const MOST = 24;
 /** Points along the tail, and embers for each ball. */
 const NODES = 14, EMBERS = 14;
+/** Those that only a wild one has besides. */
+const SPAT = 12;
 /** Seconds that an ember glows, and that the tail takes to burn out after the ball has burst. */
 const GLOWS = 0.6, BURNS_OUT = 0.16;
 /** Seconds that the air it came through stays hot. */
 const HOT_AIR = 0.13;
+/** How far a wild one strays from its true path, against its own size, and how fast it goes round it each way. */
+const STRAY = 1.1, STRAYS = [21, 29, 25] as const;
 
 const VERTEX = /* glsl */ `
 attribute vec4 part;                       // what it belongs to, and three things about it
 attribute vec4 here, speed, start, aside;  // see Fireballs.show
-attribute vec2 own;
+attribute vec3 own;                        // a number of its own, its heat, and 1 if it is wild
 uniform float clock, fall, joins;
 varying vec2 at, back;
 flat varying float kind;
+flat varying float wild;
 varying float fade, heat, beat;
 /** Where it was so many seconds ago. It leaves the hand and drifts onto its true path. */
 vec3 path(float ago) {
   vec3 place = here.xyz - speed.xyz * ago - vec3(0.0, 0.5 * fall * ago * ago, 0.0);
-  return place + aside.xyz * (1.0 - min(1.0, distance(place, start.xyz) / joins));
+  place += aside.xyz * (1.0 - min(1.0, distance(place, start.xyz) / joins));
+  if (own.z > 0.5) {
+    // Just as in 'path' below.
+    float flown = max(0.0, here.w - ago);
+    place += sin(flown * vec3(STRAYS) + own.x * vec3(6.0, 11.0, 17.0)) * speed.w * STRAY * min(1.0, flown * 5.0);
+  }
+  return place;
 }
 void main() {
+  wild = own.z;
   kind = part.x;
   at = position.xy;
   heat = own.y;
   fade = 1.0;
-  beat = clock * 3.0 + own.x * 50.0;
+  beat = clock * (3.0 + 1.8 * wild) + own.x * 50.0;
   float age = here.w, gone = max(0.0, start.w), wide = speed.w, fast = max(0.01, length(speed.xyz));
   vec4 seen = viewMatrix * vec4(path(0.0), 1.0);
   vec3 behind = mat3(viewMatrix) * speed.xyz / -fast, gaze = normalize(seen.xyz);
@@ -49,7 +64,7 @@ void main() {
     nearer = wide * 2.0;
   } else if (kind < 1.5) {
     // The tail. It can't be longer than the way that the ball has come.
-    float trail = min(wide * (13.0 + heat * 3.0), fast * age * 0.9 + wide) + wide, shown = gone / ${BURNS_OUT.toFixed(2)};
+    float trail = min(wide * (13.0 + heat * 3.0 + 5.0 * wild), fast * age * 0.9 + wide) + wide, shown = gone / ${BURNS_OUT.toFixed(2)};
     at.y = mix(min(1.0, shown), 1.0, part.y);
     vec3 spot = path((at.y * trail - wide * 1.1) / fast), next = path((at.y * trail - wide * 1.1) / fast + 0.004);
     float lift = at.y * at.y * trail;
@@ -58,7 +73,7 @@ void main() {
     seen = viewMatrix * vec4(spot, 1.0);
     vec3 along = mat3(viewMatrix) * (next - spot);
     vec3 across = cross(normalize(seen.xyz), normalize(along));
-    seen.xyz += normalize(across + vec3(1e-5, 0.0, 0.0)) * position.x * wide * 2.1;
+    seen.xyz += normalize(across + vec3(1e-5, 0.0, 0.0)) * position.x * wide * (2.1 + 0.7 * wild);
     // Seen from behind or ahead, a flat tail would look like wings. The flames around the ball take over there.
     fade = smoothstep(0.18, 0.5, length(across)) * smoothstep(0.4, 1.8, -seen.z);
     nearer = wide;
@@ -68,14 +83,17 @@ void main() {
     float life = ${GLOWS.toFixed(1)} * mix(0.2, 1.0, part.z * part.z), turns = clock / life + part.y + own.x, cycle = floor(turns), old = fract(turns) * life, ago = old - gone;
     vec3 luck = fract(sin(vec3(1.0, 2.0, 3.0) * (cycle * 7.13 + part.y * 91.7 + own.x * 17.0)) * 4375.85) * 2.0 - 1.0;
     seen = viewMatrix * vec4(path(max(0.0, ago)) + luck * (wide * 0.7 + old * 0.9) + vec3(0.0, (0.5 - old) * old * 1.2, 0.0), 1.0);
-    fade = (1.0 - old / life) * step(0.0, ago) * step(ago, age);
-    float size = (0.007 + 0.012 * luck.x * luck.x + wide * 0.025) * sqrt(fade);
+    // Those of a wild one are flung out to all sides, and fall.
+    seen.xyz += mat3(viewMatrix) * (luck * vec3(1.6, 0.8, 1.6) * old * (1.0 - old) - vec3(0.0, 3.0 * old * old, 0.0)) * wild;
+    fade = (1.0 - old / life) * step(0.0, ago) * step(ago, age) * max(wild, 1.0 - part.w);
+    float size = (0.007 + 0.012 * luck.x * luck.x + wide * 0.025) * sqrt(fade) * (1.0 + 0.15 * wild);
     // Far away an ember stays about a pixel wide, and gets fainter instead.
     float least = -seen.z * 0.0012;
     fade *= min(1.0, size / least);
     seen.xy += position.xy * max(size, least) * step(0.001, fade);
   } else {
-    seen.xy += position.xy * wide * 3.0 * step(gone, 0.0);
+    at *= 1.0 + 0.4 * wild;
+    seen.xy += at * wide * 3.0 * step(gone, 0.0);
     nearer = wide;
   }
   // Up close it thins out, so that it never fills the view.
@@ -84,11 +102,12 @@ void main() {
   // Drawn a little nearer, so that walls and floors don't cut it off.
   vec4 closer = projectionMatrix * (seen + vec4(0.0, 0.0, min(nearer, -seen.z * 0.4), 0.0));
   gl_Position.z = closer.z / closer.w * gl_Position.w;
-}`;
+}`.replace('STRAYS', STRAYS.map((quick) => quick.toFixed(1)).join(', ')).replace('STRAY', STRAY.toFixed(2));
 
 const FRAGMENT = /* glsl */ `
 varying vec2 at, back;
 flat varying float kind;
+flat varying float wild;
 varying float fade, heat, beat;
 ${HOT}
 ${TONGUES}
@@ -122,6 +141,13 @@ void main() {
     // Where it should fade the tongues shrink, as see-through ones would look like cloth.
     back2 -= 1.0 - fade;
     front -= 1.0 - fade;
+    if (wild > 0.5) {
+      // It comes apart into scraps, which stay behind and burn out.
+      vec3 rip = texture2D(stir, vec2(at.x * 0.4 + at.y * 0.25, at.y * 0.8 - beat * 0.2)).rgb;
+      float torn = smoothstep(0.08, 0.6, at.y) * (smoothstep(0.66, 0.36, rip.r) * 1.3 + rip.b * 0.5);
+      back2 -= torn;
+      front -= torn * 1.2;
+    }
     float behind = smoothstep(0.0, 0.09, back2), before = smoothstep(0.0, 0.1, front);
     color = mix(hot(back2 * 0.75 + 0.14 + heat * 0.08 - at.y * at.y * 0.28), hot(front * 0.62 + 0.5 + heat * 0.16 - at.y * 0.7), before);
     cover = max(behind, before) * (0.96 - 0.16 * at.y) / max(fade, 0.01);
@@ -132,17 +158,21 @@ void main() {
     vec2 q = p - (back * 0.65 + vec2(0.0, 0.24)) * max(0.0, r - 0.15);
     float far = length(q), turn = atan(q.y, q.x) * 0.15915494 + 0.5, along = 1.0 - 0.45 * length(back);
     vec3 rough = texture2D(stir, q * 0.24 - back * beat * 0.2 + vec2(0.0, beat * 0.05)).rgb;
-    float around = turn + (rough.r - 0.5) * 0.36, bent = (rough.g - 0.5) * 2.6;
-    float red = join(crown(far, around, bent, 7.0, 0.7 * along, beat), 1.0 - far * 2.3) - rough.b * 0.18;
-    float gold = join(crown(far, around + 0.05, bent, 6.0, 0.42 * along, beat * 1.2 + 3.0), 1.0 - far * 2.1) - rough.b * 0.12;
+    float around = turn + (rough.r - 0.5) * (0.36 + 0.3 * wild), bent = (rough.g - 0.5) * (2.6 + 2.0 * wild), tall = along;
+    // A wild one tumbles, and flares up on one side and then on another.
+    float tumble = beat * 0.9 + sin(beat * 1.7) * 0.8, side = 0.5 + 0.5 * sin(turn * 6.2832 * 2.0 + tumble * 3.0) * sin(turn * 6.2832 - tumble * 1.9);
+    around += wild * tumble * 0.12;
+    tall *= 1.0 + wild * (1.5 * side * side * side - 0.2);
+    float red = join(crown(far, around, bent, 7.0, 0.7 * tall, beat), 1.0 - far * 2.3) - rough.b * 0.18;
+    float gold = join(crown(far, around + 0.05, bent, 6.0, 0.42 * tall, beat * 1.2 + 3.0), 1.0 - far * 2.1) - rough.b * 0.12;
     // The ball: its skin is a sphere that flows back over itself, white hot in the middle.
-    float ball = r * 3.05, deep = sqrt(max(0.0, 1.0 - ball * ball));
+    float ball = r * (3.05 + wild * 0.5 * sin(turn * 12.5664 + tumble * 4.0) * (0.6 + 0.4 * sin(beat * 6.1))), deep = sqrt(max(0.0, 1.0 - ball * ball));
     vec3 melt = texture2D(stir, p * 1.1 / (1.0 + deep) - back * beat * 0.24 + vec2(0.3, beat * 0.05)).rgb;
     float dim = smoothstep(0.3, 0.75, melt.r * 0.65 + melt.g * 0.35) * smoothstep(0.1, 0.8, ball), inside = smoothstep(1.0, 0.8, ball);
     float behind = smoothstep(0.0, 0.09, red), before = smoothstep(0.0, 0.1, gold);
     color = mix(hot(red * 0.6 + 0.16 + heat * 0.08), hot(gold * 0.36 + 0.52 + heat * 0.1), before);
     color = mix(color, hot(1.1 - dim * 0.32 - ball * ball * 0.28 + heat * 0.15), inside);
-    cover = max(max(behind, before), inside) * 0.97 * smoothstep(1.0, 0.85, r);
+    cover = max(max(behind, before), inside) * 0.97 * smoothstep(1.0 + 0.4 * wild, 0.85 + 0.4 * wild, r);
   }
   gl_FragColor = vec4(color, 1.0);
   #include <colorspace_fragment>
@@ -153,9 +183,9 @@ void main() {
 /** One ball with everything around it, from back to front. */
 function ballShape(): THREE.InstancedBufferGeometry {
   const position: number[] = [], part: number[] = [], index: number[] = [];
-  const square = (kind: number, a = 0, b = 0) => {
+  const square = (kind: number, a = 0, b = 0, c = 0) => {
     const from = position.length / 3;
-    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) position.push(x!, y!, 0), part.push(kind, a, b, 0);
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) position.push(x!, y!, 0), part.push(kind, a, b, c);
     index.push(from, from + 1, from + 2, from, from + 2, from + 3);
   };
   square(0);
@@ -165,7 +195,7 @@ function ballShape(): THREE.InstancedBufferGeometry {
     const at = first + i * 2;
     if (i) index.push(at - 2, at - 1, at + 1, at - 2, at + 1, at);
   }
-  for (let i = 0; i < EMBERS; i++) square(2, (i * 0.618) % 1, (i * 0.383 + 0.2) % 1);
+  for (let i = 0; i < EMBERS + SPAT; i++) square(2, (i * 0.618) % 1, (i * 0.383 + 0.2) % 1, i < EMBERS ? 0 : 1);
   square(3);
   const shape = new THREE.InstancedBufferGeometry();
   shape.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
@@ -188,9 +218,13 @@ export interface Ball {
   radius: number;
   /** From 0 for a quick one to 1 for a full charge. */
   heat: number;
+  /** Whether it is one of Tusk's. */
+  wild?: boolean;
 }
 
-const FROM = new THREE.Vector3(), TO = new THREE.Vector3();
+const FROM = new THREE.Vector3(), NOW = new THREE.Vector3(), TO = new THREE.Vector3();
+/** The number that makes each one differ from the others, from 0 to 1. */
+const ownOf = (id: number) => (id * 0.618) % 1;
 
 /** Draws every Ember in the air. */
 export class Fireballs {
@@ -207,7 +241,7 @@ export class Fireballs {
       shape.setAttribute(name, attribute);
       return attribute;
     };
-    this.rows = { here: row('here', 4), speed: row('speed', 4), start: row('start', 4), aside: row('aside', 4), own: row('own', 2) };
+    this.rows = { here: row('here', 4), speed: row('speed', 4), start: row('start', 4), aside: row('aside', 4), own: row('own', 3) };
     this.mesh = new THREE.Mesh(shape, new THREE.ShaderMaterial({
       uniforms: { stir: { value: noise() }, clock: { value: 0 }, fall: { value: fall }, joins: { value: joins } },
       vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
@@ -222,21 +256,25 @@ export class Fireballs {
   /** Call for each one in every frame that it is in the air. Gives back where it is drawn. */
   show(id: number, ball: Ball): THREE.Vector3 {
     this.balls.set(id, { ...ball, gone: 0, seen: true });
-    return this.path(ball, 0, new THREE.Vector3());
+    return this.path(id, ball, 0, new THREE.Vector3());
   }
 
   /** Where one was drawn so many seconds ago, just as the graphics card works it out. */
-  private path({ place, speed, start, aside }: Ball, ago: number, out: THREE.Vector3): THREE.Vector3 {
+  private path(id: number, { place, speed, start, aside, age, radius, wild }: Ball, ago: number, out: THREE.Vector3): THREE.Vector3 {
     out.copy(place).addScaledVector(speed, -ago);
     out.y -= 0.5 * this.fall * ago * ago;
-    return out.addScaledVector(aside, 1 - Math.min(1, out.distanceTo(start) / this.joins));
+    out.addScaledVector(aside, 1 - Math.min(1, out.distanceTo(start) / this.joins));
+    if (!wild) return out;
+    const flown = Math.max(0, age - ago), far = radius * STRAY * Math.min(1, flown * 5), own = ownOf(id);
+    const [x, y, z] = STRAYS.map((quick, i) => Math.sin(flown * quick + own * [6, 11, 17][i]!) * far) as [number, number, number];
+    return out.add(FROM.set(x, y, z));
   }
 
   /** Has the hot air around them, and in their wake, bend what is behind it. */
   waver(shimmer: Shimmer, camera: THREE.PerspectiveCamera): void {
     for (const [id, ball] of this.balls) {
       const left = 1 - ball.gone / HOT_AIR, wide = ball.radius * 3;
-      if (left > 0) shimmer.add(camera, this.path(ball, 0, FROM), this.path(ball, Math.min(ball.age, HOT_AIR), TO), wide, wide * 0.12 * left, { own: (id * 0.37) % 1 });
+      if (left > 0) shimmer.add(camera, this.path(id, ball, 0, NOW), this.path(id, ball, Math.min(ball.age, HOT_AIR), TO), wide, wide * 0.12 * left, { own: (id * 0.37) % 1 });
     }
   }
 
@@ -254,7 +292,7 @@ export class Fireballs {
         speed.setXYZW(count, ball.speed.x, ball.speed.y, ball.speed.z, ball.radius);
         start.setXYZW(count, ball.start.x, ball.start.y, ball.start.z, ball.gone);
         aside.setXYZW(count, ball.aside.x, ball.aside.y, ball.aside.z, 0);
-        own.setXY(count++, (id * 0.618) % 1, ball.heat);
+        own.setXYZ(count++, ownOf(id), ball.heat, ball.wild ? 1 : 0);
       }
     }
     const { geometry, material } = this.mesh;

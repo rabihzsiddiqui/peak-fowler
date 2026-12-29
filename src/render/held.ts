@@ -7,6 +7,7 @@ import { noise } from './fire';
 import { Flame } from './flame';
 import type { Gathering } from './gathering';
 import { magicColour, OVERCHARGED } from './palette';
+import { Fits } from './unruly';
 
 /*
  * The spell that a hunter holds, as everyone else sees it. Whoever faces them has to know from across the arena what is about
@@ -149,7 +150,9 @@ export interface Hold {
 export class Held {
   /** Belongs where spells leave the hand. */
   readonly group = new THREE.Group();
-  readonly flame = new Flame();
+  readonly flame: Flame;
+  /** When Tusk's fire lashes out. */
+  private fits?: Fits;
   private light: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private color = { value: new THREE.Color() };
   private spell?: SpellId;
@@ -159,8 +162,10 @@ export class Held {
   /** The flame while it is being fed. Only then is it hot enough to bend the light behind it. */
   hot?: Flame;
 
-  /** `size` is how large it is up close, to fit the hand. */
-  constructor(private shine: Shine, private size: number) {
+  /** `size` is how large it is up close, to fit the hand. `wild` is for Tusk's fire. */
+  constructor(private shine: Shine, private size: number, wild = false) {
+    this.flame = new Flame(false, wild);
+    if (wild) this.fits = new Fits();
     this.light = new THREE.Mesh(lightShape(), new THREE.ShaderMaterial({
       uniforms: { stir: { value: noise() }, color: this.color, clock: { value: 0 }, size: { value: 0 }, lit: { value: 0 }, ball: { value: 0 }, sun: { value: 0 }, veil: { value: 0 }, deep: { value: 0 }, pale: { value: 1 } },
       vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
@@ -181,6 +186,12 @@ export class Held {
     const larger = visible(tall, LEAST.tall, span) / tall;
     // From afar there is more colour and less white in it, or every small light would look the same.
     const away = smoothstep(span, 5, 14);
+    if (this.fits) {
+      this.fits.update(Math.max(fed, blaze), dt);
+      this.flame.flare = this.fits.flare;
+      // It may lash out any way but at him.
+      this.group.getWorldPosition(this.flame.wild!.away).sub(p.pos).setY(0).normalize();
+    }
     this.flame.update(dt, ember ? wide * larger * much : 0, ember ? tall * larger * much : 0, Math.max(fed * 0.6, blaze) - 1.4 * away * (1 - fed));
     // Fingers stand out before the fire up close. From afar they would only darken the brightest part of it.
     this.flame.mesh.material.uniforms.nearer!.value = 0.2 * away;

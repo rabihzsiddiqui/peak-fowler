@@ -240,7 +240,7 @@ export class CastingArm {
   /** Bolt's light in the palm and Ray's on the fingertip. Each stays where it belongs, and goes out when its spell is put away. */
   private bolt = new Conjured(false);
   private ray = new Conjured(true);
-  readonly flame = new Flame(true);
+  readonly flame: Flame;
   private firelight: Firelight;
   private cup: ReturnType<typeof cup>;
   private idle: Idle;
@@ -275,6 +275,8 @@ export class CastingArm {
   private from = 0;
   /** Seconds since the flame in the hand began, below zero while there is none, and the spell last held. */
   private born = Infinity;
+  /** Where the sparks of Tusk's next flame come from. */
+  private sown = 0;
   private held: SpellId;
   private drawn = 0;
   private color = new THREE.Color();
@@ -310,6 +312,7 @@ export class CastingArm {
     this.palmed = [...HANDS[hunter].gestures.bolt.focus!];
     if (this.held !== 'ember') this[this.held].rise();
 
+    this.flame = new Flame(true, hunter === 'tusk');
     this.magic.add(this.halo, this.core, this.flame.mesh, ...this.motes);
     this.shine = new Shine(this.group, 0xffffff);
     this.firelight = new Firelight(this.group);
@@ -397,7 +400,7 @@ export class CastingArm {
     this.born = throwing && this.thrown > LOB.release ? lobKindled(this.thrown) : p.spell === 'ember' && this.held !== 'ember' ? 0 : this.born + dt;
     if (p.spell !== this.held) this.heavy?.taken.drop();
     this.held = p.spell;
-    const making = kindle(p.spell !== 'ember' || this.thrown < LOB.release ? Infinity : this.born);
+    const making = kindle(p.spell !== 'ember' || this.thrown < LOB.release ? Infinity : this.born, !!this.heavy);
     const over = p.over >= 1;
     const peak = atPeak(p), full = p.charge >= 1;
     if (peak && this.swell === 0) this.pop = 1;
@@ -476,19 +479,23 @@ export class CastingArm {
     // Flames burn upwards even as you look up or down, but not so far that you would look along them.
     const tilt = Math.max(-0.6, Math.min(0.6, carried.pitch * 0.6));
     const wide = 0.05 + this.cup.across * 0.8 + fed * 0.07 + this.swell * 0.04 + this.pop * 0.07, high = 0.07 + this.cup.across * 0.8 + fed * 0.14 + this.swell * 0.04 + this.pop * 0.13;
+    // His fire lashes out as it bucks in his hand, and as it catches.
+    const flare = (this.flame.flare = this.heavy ? Math.max(this.heavy.unruly.flare, making.flare > 0.5 ? 0.8 : 0) : 0);
     this.flame.update(dt, burning ** 1.5 * wide, burning * high, Math.max(fed * 0.6, this.swell, 1 - burning), MOVES.fromArray(carried.moves), RISE.set(0, Math.cos(tilt), -Math.sin(tilt)), SWINGS);
     // A fire lights up the hand by itself, and already does as its sparks gather. Its light sways with the tongues.
     if (ember) {
       const fire = Math.max(burning, making.flare * 0.5, making.gather * 0.12);
       this.flame.middle(HEART).x += wide * (0.12 * Math.sin(this.time * 6.4) + 0.05 * Math.sin(this.time * 2.3));
-      this.firelight.update(dt, 'ember', fire, HEART, high * Math.max(burning, 0.5), flicker ** 2 * (1 + fed * 0.5 + this.pop));
+      this.firelight.update(dt, 'ember', fire, HEART, high * Math.max(burning, 0.5), flicker ** 2 * (1 + fed * 0.5 + this.pop) * (1 + flare * 0.7));
     }
-    // Sparks spiral in from all round the hand, one after another, and meet where the new flame will be.
+    if (this.heavy && making.gather === 1) this.sown = Math.random();
+    // Sparks spiral in from all round the hand, one after another, and meet where the new flame will be. Tusk's come from anywhere, on crooked ways.
     this.motes.forEach((mote, i) => {
       const { gather } = making;
       mote.visible = gather > 0 && gather < 1;
       const inwards = THREE.MathUtils.smoothstep(gather, (i % 4) * 0.08, 0.76 + (i % 4) * 0.08);
-      const turn = (i / MOTES) * Math.PI * 2 + inwards * 4, far = 0.1 * (1 - inwards);
+      const wild = this.heavy ? 1 : 0, own = (i * 0.618 + this.sown) % 1;
+      const turn = (i / MOTES) * Math.PI * 2 + inwards * 4 * (1 - wild * own * 1.6) + wild * Math.sin(gather * 17 + own * 40) * 0.7, far = (0.1 + wild * (own - 0.35) * 0.11) * (1 - inwards);
       mote.material.color.copy(color);
       mote.position.set(Math.cos(turn) * far, (0.35 - (i % 3) * 0.45) * far, Math.sin(turn) * far);
       mote.scale.setScalar(0.016 * Math.min(1, gather * 5) * (1 - inwards * 0.4));

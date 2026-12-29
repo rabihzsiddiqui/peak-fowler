@@ -37,4 +37,14 @@ describe("Ember's throw", () => {
     expect(kindle(lobKindled(SPELLS.ember.interval)).flame).toBeGreaterThan(0.97);
     expect(kindle(Infinity)).toEqual({ gather: 1, flare: 0, flame: 1 });
   });
+
+  it('has the flame of Tusk sputter: it shoots up, all but goes out, and catches again', () => {
+    const at = (t: number) => kindle(t, true).flame, all = Array.from({ length: 80 }, (_, i) => at(i / 100));
+    expect(at(0.1)).toBe(0);
+    expect(at(0.255)).toBeGreaterThan(1.2);
+    expect(at(0.325)).toBeLessThan(0.4);
+    expect(at(lobKindled(SPELLS.ember.interval))).toBeGreaterThan(0.97);
+    expect(Math.min(...all)).toBeGreaterThanOrEqual(0);
+    expect(at(Infinity)).toBe(1);
+  });
 });

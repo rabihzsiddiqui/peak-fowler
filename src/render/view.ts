@@ -966,7 +966,7 @@ export class View {
         // It keeps its own curve all the way, so it leaves along the swing of the arm. The rules move it in steps, and this is its speed in between.
         const speed = velocity.setY(velocity.y + EMBER.gravity * TICK * (0.5 - alpha)), aside = launch.hand.clone().sub(launch.start);
         const radius = 0.06 * (0.8 + (1.4 * shot.size) / EMBER.size) * (0.45 + 0.55 * joined);
-        this.spellLights.shine(this.fireballs.show(shot.id, { place, speed, start: launch.start, aside, age: -launch.held, radius, heat: shot.burn ? shot.charge : 0 }), SPELL_COLOURS.ember, lit);
+        this.spellLights.shine(this.fireballs.show(shot.id, { place, speed, start: launch.start, aside, age: -launch.held, radius, heat: shot.burn ? shot.charge : 0, wild: game.players[shot.owner]?.hunter === 'tusk' }), SPELL_COLOURS.ember, lit);
         continue;
       }
       const flown = velocity.clone().multiplyScalar(-TICK * joined);

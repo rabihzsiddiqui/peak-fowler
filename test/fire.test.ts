@@ -87,6 +87,56 @@ describe('the fire in the hand', () => {
   });
 });
 
+describe('the wild fire in the hand of Tusk', () => {
+  const wild = (close = false) => new Flame(close, true);
+  const out = (flame: Flame) => flame.wild!.lashes.filter(({ z }) => z < 1);
+
+  it('never stands still, not even in still air', () => {
+    const flame = wild(), tips = Array.from({ length: 60 }, () => blow(flame, 1 / 20, still).tip);
+    for (const axis of ['x', 'y', 'z'] as const) expect(Math.max(...tips.map((tip) => tip[axis])) - Math.min(...tips.map((tip) => tip[axis]))).toBeGreaterThan(0.25);
+    // But it burns upwards, and out of the same place in the hand.
+    for (const tip of tips) expect(tip.y).toBeGreaterThan(0.4);
+    expect((flame.mesh.material.uniforms.spine!.value as THREE.Vector3[])[0]!.toArray()).toEqual([0, -0.16 * HIGH, 0].map((v) => expect.closeTo(v)));
+  });
+
+  it('lashes out as his magic bucks, and the whips burn out soon', () => {
+    const flame = wild();
+    // Only its small licks until then.
+    blow(flame, 1, still);
+    flame.flare = 1;
+    blow(flame, 1 / 60, still);
+    const strong = out(flame).filter(({ y }) => y > 0.8);
+    expect(strong.length).toBeGreaterThanOrEqual(2);
+    // Another one doesn't begin while the same fit dies away.
+    flame.flare = 0.8;
+    blow(flame, 0.1, still);
+    expect(out(flame).filter(({ y }) => y > 0.8).length).toBe(strong.length);
+    flame.flare = 0;
+    blow(flame, 0.45, still);
+    expect(out(flame).every(({ y }) => y < 0.8)).toBe(true);
+  });
+
+  it('never lashes out at the one who holds it', () => {
+    const flame = wild();
+    flame.wild!.away.set(0.6, 0, 0.8);
+    for (let i = 0; i < 300; i++) {
+      flame.flare = i % 20 ? 0 : 1;
+      blow(flame, 1 / 60, still);
+      for (const { x } of out(flame)) expect(Math.cos(x) * 0.6 + Math.sin(x) * 0.8).toBeGreaterThanOrEqual(0);
+      expect(flame.wild!.gust.dot(flame.wild!.away)).toBeGreaterThan(-0.02);
+    }
+  });
+
+  it('leaves the fire of Kestrel as it was', () => {
+    const even = new Flame(true);
+    expect(even.wild).toBeUndefined();
+    expect(even.mesh.material.defines).toEqual({});
+    expect(even.mesh.geometry).not.toBe(wild(true).mesh.geometry);
+    even.flare = 1;
+    expect(blow(even, 1, still).tip.y).toBeCloseTo(1);
+  });
+});
+
 describe('Ember in the air', () => {
   const ball = { place: at(0, 1, -6), speed: at(0, 2, -24), start: at(0, 1.5, 0), aside: at(0.3, -0.2, -0.5), age: 0.25, radius: 0.13, heat: 0 };
   const count = (balls: Fireballs) => (balls.mesh.visible ? balls.mesh.geometry.instanceCount : 0);
@@ -110,6 +160,18 @@ describe('Ember in the air', () => {
     expect(balls.show(1, { ...ball, place: ball.start.clone() }).distanceTo(ball.start.clone().add(ball.aside))).toBeCloseTo(0);
     const far = at(0, 1, -20);
     expect(balls.show(1, { ...ball, place: far }).distanceTo(far)).toBeCloseTo(0);
+  });
+
+  it('strays around its true path if it is one of the wild ones of Tusk, but never far', () => {
+    const balls = new Fireballs(16, 9), start = at(), aside = at(), seen: number[] = [];
+    for (let age = 0; age < 1; age += 1 / 60) {
+      const place = at(0, 0, -20 - age * 24), shown = { ...ball, place, start, aside, age };
+      expect(balls.show(7, shown).distanceTo(place)).toBe(0);
+      seen.push(balls.show(7, { ...shown, wild: true }).distanceTo(place));
+    }
+    expect(seen[0]).toBe(0);
+    expect(Math.max(...seen)).toBeGreaterThan(ball.radius * 0.8);
+    expect(Math.max(...seen)).toBeLessThan(ball.radius * 2);
   });
 
   it('leaves its embers behind for a moment after it bursts', () => {

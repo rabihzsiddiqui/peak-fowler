@@ -16,25 +16,43 @@ const { exp, max } = Math;
 /** Away from the magic, and any way at all. */
 const away = () => 0.3 + 0.7 * Math.random(), aside = () => Math.random() * 2 - 1;
 
-export class Unruly {
-  /** How hard it lashes out right now, from 0 to 1. It leaps up with every jerk, and dies away. */
+/** When his magic bucks, and how hard. */
+export class Fits {
+  /** How hard it lashes out right now, from 0 to 1. It leaps up with every fit, and dies away. */
   flare = 0;
   private wait = 1;
+
+  /** `power` is how much magic he holds, from 0 to 1. Gives back how hard a fit is that begins now, and otherwise 0. */
+  update(power: number, dt: number): number {
+    this.flare *= exp(-dt * 9);
+    this.wait -= dt * (0.4 + 2.8 * power);
+    if (this.wait > 0) return 0;
+    // Some come right after one another, and then it seems calm for a while.
+    this.wait = 0.2 + 1.9 * Math.random() ** 2;
+    const hard = (0.12 + 0.88 * power) * (0.4 + 0.6 * Math.random());
+    this.flare = max(this.flare, hard);
+    return hard;
+  }
+}
+
+/** What those fits do to his hand. */
+export class Unruly {
+  private fits = new Fits();
   private springs = PARTS.map(([quick, settle]) => new Spring(quick, settle));
 
   /** `power` is how much magic he holds, from 0 to 1. */
   update(power: number, dt: number): void {
-    this.flare *= exp(-dt * 9);
-    this.wait -= dt * (0.4 + 2.8 * power);
-    if (this.wait <= 0) {
-      // Some come right after one another, and then it seems calm for a while.
-      this.wait = 0.2 + 1.9 * Math.random() ** 2;
-      const hard = (0.12 + 0.88 * power) * (0.4 + 0.6 * Math.random());
-      this.flare = max(this.flare, hard);
+    const hard = this.fits.update(power, dt);
+    if (hard) {
       const ways = [aside(), away(), away(), aside(), away(), aside() * 0.6, ...PARTS.slice(CLAWS).map(() => -0.5 - 0.5 * Math.random())];
       this.springs.forEach((spring, i) => spring.push(ways[i]! * PARTS[i]![2] * hard));
     }
     for (const spring of this.springs) spring.follow(0, dt);
+  }
+
+  /** How hard it lashes out right now, from 0 to 1, as in Fits. */
+  get flare(): number {
+    return this.fits.flare;
   }
 
   /** Where it has thrown his hand, as changes to its gesture. */
