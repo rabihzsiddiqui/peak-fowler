@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HERO, painted, rehue, shaded, surface } from './palette';
+import { scatter } from './scatter';
 import { grid } from './shape';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -49,7 +50,7 @@ function onHead(angle: number, y: number, lift: number, out: THREE.Vector3): THR
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const behind = smoothstep(-cos, -0.1, 0.55);
   // Seen from above, a head is an egg with its wide end at the back.
-  const round = cos > 0 ? sin : Math.sign(sin) * Math.abs(sin) ** 0.8;
+  const round = cos > 0 ? sin : Math.sign(sin) * Math.abs(sin) ** 0.66;
   const wide = 128 * Math.sqrt(1 - high ** 2.9) * lerp(SIDES(y), NECK(y), behind);
   // The hair in front of the forehead comes to a soft ridge.
   const ridge = 38 * Math.max(0, 1 - Math.abs(angle) / 0.75) ** 1.3;
@@ -92,10 +93,11 @@ interface Section {
   /** The angles of its two edges at a height. */
   from: (y: number) => number;
   to: (y: number) => number;
-  /** Height of its lower edge, for u from one side to the other. */
-  hem: (u: number) => number;
+  /** Its lower edge: one height, or the points of the locks and the gaps between them, as how far across and how high. */
+  hem: number | readonly (readonly [number, number])[];
   /** How far it lies above the layer below, at each height. */
   lift: (y: number) => number;
+  /** With a ragged edge, these are for each stretch between a gap and a point. */
   columns: number;
   rows: number;
   strands: number;
@@ -105,26 +107,35 @@ interface Section {
   shade?: (u: number, v: number) => number;
   /** How far its ends have turned to a lighter blue. */
   ends?: number;
+  /** Whether its edges sink away gently into the hair under it, instead of turning under. */
+  blends?: boolean;
 }
 
 /** A wide layer of hair from the crown to its hem, with edges that turn under. */
-function section({ from, to, hem, lift, columns, rows, strands, splits = [], shade = () => 1, ends = 0 }: Section): THREE.BufferGeometry {
-  const phase = seed * 1.7;
-  const border = (u: number) => Math.abs(u * 2 - 1) ** (columns / 4);
+function section({ from, to, hem, lift, columns: each, rows, strands, splits = [], shade = () => 1, ends = 0, blends = false }: Section): THREE.BufferGeometry {
+  const phase = seed * 1.7, points = typeof hem === 'number' ? undefined : hem, columns = each * (points ? points.length - 1 : 1);
+  const border = (u: number) => Math.abs(u * 2 - 1) ** (blends ? 5 : columns / 4), dim = blends ? 0.12 : 0.35;
   const split = (u: number) => splits.reduce((sum, at) => sum + Math.exp(-(((u - at) * columns / 1.3) ** 2)), 0);
   // Its front has to face outwards on both sides of the head, or it would lie in its own shadow.
-  const turned = from(0) > to(0), way = (u: number) => (turned ? 1 - u : u);
+  const turned = from(0) > to(0);
+  /** How far across a column is, and the height of the edge there. The points are drawn out and the gaps are round. */
+  const across = Array.from({ length: columns + 1 }, (_, c): readonly [number, number] => {
+    if (!points) return [c / columns, hem as number];
+    const k = Math.min(points.length - 2, Math.floor(c / each)), t = c / each - k, [u, a] = points[k]!, [v, b] = points[k + 1]!;
+    return [lerp(u, v, t), a < b ? lerp(a, b, t ** 0.75) : lerp(b, a, (1 - t) ** 0.75)];
+  });
+  const at = (c: number) => across[Math.round((turned ? 1 - c : c) * columns)]!;
   const shape = grid(columns, rows, (c, v, out) => {
-    const u = way(c), y = lerp(TOP, hem(u), v ** 1.6);
+    const [u, low] = at(c), y = lerp(TOP, low, v ** 1.6);
     const angle = lerp(from(y), to(y), u);
     const furrows = Math.sin(angle * 23 + phase * 2) * 0.6 * smoothstep(v, 0.25, 0.8) - 0.6 * split(u) * smoothstep(v, 0.35, 0.8);
     const raised = lift(y) * risen(y) + furrows - 5 * border(u) * smoothstep(v, 0.1, 0.4) - 3 * smoothstep(v, 0.93, 1);
     onHead(angle, y, raised, out);
   });
   return dye(shape, (c, v, out) => {
-    const u = way(c);
+    const [u] = at(c);
     out.copy(MAIN).lerp(BRIGHT, 0.3 * smoothstep(v, 0.6, 1)).lerp(ENDS, ends * smoothstep(v, 0.8, 1));
-    out.multiplyScalar(shade(u, v) * (1 - 0.35 * border(u) * smoothstep(v, 0.2, 0.5)) * (1 - 0.5 * split(u) * smoothstep(v, 0.3, 0.8)));
+    out.multiplyScalar(shade(u, v) * (1 - dim * border(u) * smoothstep(v, 0.2, 0.5)) * (1 - 0.5 * split(u) * smoothstep(v, 0.3, 0.8)));
   }, strands);
 }
 
@@ -141,84 +152,67 @@ function facet(side: number, shade: number): THREE.BufferGeometry {
   }, 0.5);
 }
 
-/** The outline of a hem with a point for each lock between two splits: 0 at a tip and 1 in the gap between two. */
-function ragged(u: number, splits: number[]): number {
-  const next = splits.findIndex((at) => at > u), from = splits.at(next < 0 ? -1 : next - 1)! * (next ? 1 : 0), to = splits[next] ?? 1;
-  return Math.abs(((u - from) / (to - from)) * 2 - 1) ** 1.3;
-}
+/** The edges of the layer that covers the back of her head, as angles: below the spikes they run together, and then apart a little again. */
+const MANTLE = along([[209, 1.7], [150, 2.05], [100, 2.25], [68, 2.3], [34, 2.32], [7, 2.46], [-20, 2.7], [-45, 2.93], [-65, 2.98], [-105, 2.9]]);
+/** The front and back edges of the layer under it, on one side. It sweeps in towards the middle. */
+const UNDER = [along([[209, 1.75], [60, 1.86], [0, 1.92], [-40, 2.03], [-96, 2.18]]), along([[209, 2.3], [60, 2.42], [20, 2.56], [-20, 2.8], [-50, 3], [-96, 3.06]])] as const;
+/** The points and gaps along the lower edges of the dark layer next to her head, of the one that covers its back, and of both sides of the one between. */
+const DEEP = [[0, 12], [0.09, 2], [0.155, -70], [0.19, -56], [0.25, -80], [0.3, -62], [0.5, -72], [0.7, -62], [0.76, -78], [0.81, -55], [0.845, -72], [0.91, 2], [1, 12]] as const;
+const MIDDLE = [[0, -84], [0.2, -100], [0.38, -87], [0.6, -105], [0.75, -88], [0.88, -99], [1, -84]] as const;
+const SIDE = { right: [[0, -56], [0.12, -91], [0.25, -64], [0.4, -93], [0.52, -72], [0.66, -103], [0.77, -83], [0.88, -98], [1, -84]], left: [[0, -58], [0.1, -88], [0.22, -63], [0.36, -96], [0.49, -72], [0.61, -98], [0.72, -84], [0.86, -104], [1, -85]] } as const;
 
 interface Spike {
   /** Her right is 1, her left -1. */
   side: number;
-  /** The angle of its middle at each height, down to where it leaves the head. */
-  path: [number, number][];
-  /** Half its width there, and how thick it is. */
-  width: number;
-  thick: number;
+  /** Its two edges on her head, the front one and the back one: the angle at each height, down to where it leaves the head. */
+  edges: [[number, number][], [number, number][]];
+  /** How much higher the middle of it leaves her head: it stands up as a crest between its edges. */
+  crest: number;
+  /** How far its hollow underside hangs below the edges. */
+  hang: number;
   tip: [number, number, number];
   /** The way it points at its tip. */
   aim: [number, number, number];
 }
 
-/** A lock that sweeps back over the head from the crown, then breaks away and ends in a spike. Its underside is hollow and dark. */
-function spike({ side, path, width, thick, tip, aim }: Spike): THREE.BufferGeometry[] {
-  const COLUMNS = 12, BREAK = 0.45, ROUND = 140, UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
-  const middle = along(path), leaves = path.at(-1)![0];
-  // Which way it runs over the head where it leaves it. Its width lies across that.
-  const slope = new THREE.Vector2((middle(leaves) - middle(leaves + 12)) * ROUND, -12).normalize();
-  const onto = (across: number, v: number, out: THREE.Vector3) => {
-    const y = lerp(TOP, leaves, (v / BREAK) ** 1.3), turned = smoothstep(v, 0.1, BREAK), settled = smoothstep(v, 0.02, BREAK);
-    const angle = middle(y) + across * (width / ROUND) * lerp(1, -slope.y, turned);
-    // Its edges sink into the hair around it, so that it seems to grow out of it.
-    return onHead(-side * angle, y + across * width * slope.x * turned, 5 * risen(y) - 1 + (12 * (1 - across ** 2) - 6) * settled, out);
+/** A broad lock that comes down from the crown like the hair around it, then flicks out and draws together in a short spike. Its underside is hollow and dark. */
+function spike({ side, edges, crest, hang, tip, aim }: Spike): THREE.BufferGeometry[] {
+  const COLUMNS = 12, BREAK = 0.5, [front, back] = edges.map(along) as [(y: number) => number, (y: number) => number], [low, high] = edges.map((edge) => edge.at(-1)![0]) as [number, number];
+  const end = new THREE.Vector3(...tip).setX(side * tip[0]), point = new THREE.Vector3(...aim).setX(side * aim[0]).normalize();
+  /** A place on the lock while it lies on the head: `u` goes from its front edge to its back one. The edges sink into the hair around it. */
+  const onto = (u: number, v: number, out: THREE.Vector3, sunk = 0) => {
+    const middle = 1 - (u * 2 - 1) ** 2, y = lerp(TOP, lerp(low, high, u) + (sunk ? 0 : crest * middle), (v / BREAK) ** 1.3);
+    return onHead(-side * lerp(front(y), back(y), u), y - sunk, 7 * risen(y) + (sunk ? -4 : (9 * middle - 5) * smoothstep(v, 0.05, BREAK)), out);
   };
-  const root = onto(0, BREAK, new THREE.Vector3()), end = new THREE.Vector3(...tip).setX(side * tip[0]), point = new THREE.Vector3(...aim).setX(side * aim[0]);
-  const start = root.clone().sub(onto(0, BREAK - 0.03, new THREE.Vector3())).normalize(), far = root.distanceTo(end);
-  const spine = (t: number, out: THREE.Vector3) => out.copy(root).multiplyScalar(2 * t ** 3 - 3 * t ** 2 + 1).addScaledVector(start, (t ** 3 - 2 * t ** 2 + t) * far)
-    .addScaledVector(end, 3 * t ** 2 - 2 * t ** 3).addScaledVector(point, (t ** 3 - t ** 2) * far);
-  const edges = [-1, 1].map((across) => onto(across, BREAK, new THREE.Vector3()).sub(root)) as [THREE.Vector3, THREE.Vector3];
-  const outward = new THREE.Vector3().crossVectors(start, edges[1].clone().sub(edges[0])).normalize();
-  const hand = Math.sign(outward.dot(root));
-  outward.multiplyScalar(hand);
-  /** Its own directions at a place: along it, across it, out of its upper side, which turns towards the sky as it leaves the head, and down. */
-  const along3 = new THREE.Vector3(), across3 = new THREE.Vector3(), out3 = new THREE.Vector3(), down3 = new THREE.Vector3(), before = new THREE.Vector3();
-  const frame = (t: number) => {
-    spine(Math.min(1, t + 0.02), along3).sub(spine(Math.max(0, t - 0.02), before)).normalize();
-    out3.copy(outward).lerp(UP, 0.6 * smoothstep(t, 0, 0.6));
-    out3.addScaledVector(along3, -out3.dot(along3)).normalize();
-    across3.crossVectors(out3, along3).multiplyScalar(hand);
-    down3.copy(outward).multiplyScalar(-1).lerp(DOWN, smoothstep(t, 0, 0.12));
-    down3.addScaledVector(along3, -down3.dot(along3)).normalize();
+  const root = new THREE.Vector3(), before = new THREE.Vector3(), centre = onto(0.5, BREAK, new THREE.Vector3()), long = centre.distanceTo(end);
+  /** A strand from where it leaves the head to the tip: it carries on the way it came, then swings round to where the spike points. All of them close up evenly on the way. */
+  const strand = (u: number, t: number, out: THREE.Vector3) => {
+    onto(u, BREAK, root), before.subVectors(root, onto(u, BREAK - 0.03, before)).normalize();
+    const start = 2 * t ** 3 - 3 * t ** 2 + 1;
+    return out.copy(centre).multiplyScalar(start).addScaledVector(root.sub(centre), 1 - t ** 1.3).addScaledVector(before, (t ** 3 - 2 * t ** 2 + t) * long * lerp(0.85, 0.5, u))
+      .addScaledVector(end, 1 - start).addScaledVector(point, (t ** 3 - t ** 2) * long * 0.8);
   };
-  frame(0);
-  const own = (p: THREE.Vector3) => new THREE.Vector3(p.dot(across3), p.dot(out3), p.dot(along3)), place = new THREE.Vector3();
-  const corners = edges.map(own) as [THREE.Vector3, THREE.Vector3];
-  const surfaceAt = Array.from({ length: COLUMNS + 1 }, (_, i) => own(onto((i / COLUMNS) * 2 - 1, BREAK, new THREE.Vector3()).sub(root)));
-  /** A point of its cross section carried along to a place. `roof` lets its two sides hang lower than its middle. */
-  const put = (p: THREE.Vector3, t: number, roof: number, out: THREE.Vector3) => {
-    frame(t);
-    const left = 1 - t ** 1.2;
-    return spine(t, out).addScaledVector(across3, p.x * left).addScaledVector(out3, (p.y - roof * smoothstep(t, 0, 0.3)) * left).addScaledVector(along3, p.z * left);
-  };
-  const turned = (u: number) => (hand > 0 ? u : 1 - u), ROOF = 0.3 * width;
-  const upper = dye(grid(COLUMNS, 30, (c, v, out) => {
-    const u = turned(c), across = u * 2 - 1;
-    if (v <= BREAK) onto(across, v, out);
-    else put(surfaceAt[Math.round(u * COLUMNS)]!, (v - BREAK) / (1 - BREAK), ROOF * across ** 2, out);
-  }), (u, v, out) => {
+  // Its right side has to face out on both sides of the head.
+  const turned = (c: number) => (side > 0 ? 1 - c : c);
+  const upper = dye(grid(COLUMNS, 30, (c, v, out) => (v <= BREAK ? onto(turned(c), v, out) : strand(turned(c), (v - BREAK) / (1 - BREAK), out))), (c, v, out) => {
     out.copy(MAIN).lerp(BRIGHT, 0.35 * smoothstep(v, BREAK, 1));
-    out.multiplyScalar(1 - 0.3 * Math.abs(u * 2 - 1) ** 6 * smoothstep(v, BREAK - 0.1, BREAK + 0.1));
-  }, 0.4);
-  const lower = dye(grid(8, 16, (c, t, out) => {
-    const u = turned(c);
-    put(place.lerpVectors(corners[1], corners[0], u), t, ROOF, out).addScaledVector(down3, thick * (1 - (u * 2 - 1) ** 2) ** 0.7 * (1 - t));
-  }), (_u, t, out) => out.copy(MAIN).multiplyScalar(lerp(0.45, 0.75, t)), 0.3);
+    out.multiplyScalar(1 - 0.25 * Math.abs(c * 2 - 1) ** 6 * smoothstep(v, 0.15, BREAK) * (1 - smoothstep(v, BREAK, 0.8)));
+  }, 0.5);
+  const far = new THREE.Vector3(), base = new THREE.Vector3();
+  const lower = dye(grid(8, 14, (c, t, out) => {
+    const u = 1 - turned(c), round = (1 - (u * 2 - 1) ** 2) ** 0.7;
+    // Between the two edges, and from there down to the head.
+    strand(0, t, out).lerp(strand(1, t, far), u);
+    base.copy(onto(0, BREAK, base)).lerp(onto(1, BREAK, far), u).multiplyScalar(-1).add(onto(u, BREAK, far, hang * round + 0.01));
+    out.addScaledVector(base, (1 - t) ** 1.2 * Math.min(1, round * 3));
+  }), (_u, t, out) => out.copy(MAIN).multiplyScalar(lerp(0.5, 0.8, t)), 0.4);
   return [upper, lower];
 }
 
 /** Fine strands running down the picture, with a band of shine across them. The second one is for the relief. */
 function strandTextures(): [THREE.Texture, THREE.Texture] {
   const draw = (c: CanvasRenderingContext2D, shine: boolean) => {
+    const random = scatter(17);
     c.fillStyle = shine ? '#d2d2d2' : '#808080';
     c.fillRect(0, 0, 1024, 256);
     for (let i = 0; i < 900; i++) {
@@ -234,6 +228,18 @@ function strandTextures(): [THREE.Texture, THREE.Texture] {
       glow.addColorStop(1, 'rgb(255 255 255 / 0)');
       c.fillStyle = glow;
       c.fillRect(x, middle - reach, wide, reach * 2);
+    }
+    // They lie together in locks of uneven width. The gaps between those open and close on the way down.
+    for (let i = 0; i < 46; i++) {
+      const x = random() * 1024, from = random() * 170 - 20, long = 60 + random() * 190, wide = 2 + random() * 5, lean = (random() - 0.5) * 16;
+      for (const [off, tone, more] of [[0, 'rgb(10 14 60 / 0.32)', 1], [wide * 1.1, `rgb(255 255 255 / ${shine ? 0.2 : 0.3})`, 0.8]] as const) for (const turn of [0, 1024, -1024]) {
+        c.fillStyle = tone;
+        c.beginPath();
+        c.moveTo(x + off + turn, from);
+        c.quadraticCurveTo(x + off + turn + wide * more, from + long * 0.6, x + off + turn + lean, from + long);
+        c.quadraticCurveTo(x + off + turn - wide * more * 0.4, from + long * 0.6, x + off + turn, from);
+        c.fill();
+      }
     }
   };
   const textures = [painted(1024, 256, (c) => draw(c, true)), painted(1024, 256, (c) => draw(c, false))] as const;
@@ -254,14 +260,19 @@ export function buildHair(cloth?: number): THREE.Mesh {
   // A dark layer next to the head, which shows only between the locks.
   const START = 1.25;
   parts.push(section({
-    from: () => START, to: () => Math.PI * 2 - START, lift: () => -3, columns: 40, rows: 16, strands: 3,
-    hem: (u) => lerp(-64, 0, smoothstep(Math.abs(u * 2 - 1), 0.62, 0.86)), shade: () => 0.4,
+    from: () => START, to: () => Math.PI * 2 - START, lift: () => -3, columns: 4, rows: 14, strands: 3,
+    hem: DEEP, shade: () => 0.45,
   }));
-  // Behind, it falls straight from the crown and ends in ragged points above the collar.
-  const NAPES = [0.07, 0.16, 0.24, 0.35, 0.43, 0.52, 0.6, 0.7, 0.78, 0.86, 0.94], back = along([[209, 1.7], [120, 1.8], [40, 1.92], [-96, 1.92]]);
+  // Behind there are two layers. The lower one comes out from under the spikes and ends in uneven points.
+  for (const s of [-1, 1]) {
+    parts.push(section({
+      from: (y) => s * UNDER[0](y), to: (y) => s * UNDER[1](y), lift: () => 3, columns: 4, rows: 24, strands: 1, hem: s > 0 ? SIDE.right : SIDE.left, splits: s > 0 ? [0.25, 0.52] : [0.22, 0.49], shade: (_u, v) => 1 - 0.3 * smoothstep(v, 0.45, 1),
+    }));
+  }
+  // The upper one covers the back of her head. Its strands draw together above the nape.
   parts.push(section({
-    from: back, to: (y) => Math.PI * 2 - back(y), lift: () => 5, columns: 88, rows: 34, strands: 2.6, splits: NAPES,
-    hem: (u) => -92 + 5 * Math.sin(u * 31) + 20 * ragged(u, NAPES) + 14 * Math.abs(u * 2 - 1) ** 3, shade: (_u, v) => 1 - 0.42 * smoothstep(v, 0.45, 1),
+    from: MANTLE, to: (y) => Math.PI * 2 - MANTLE(y), lift: (y) => lerp(5.5, lerp(9, 6, smoothstep(y, 90, 170)), smoothstep(y, -60, 40)), columns: 8, rows: 34, strands: 2.4, hem: MIDDLE, blends: true,
+    shade: (_u, v) => 1 - 0.25 * smoothstep(v, 0.6, 1),
   }));
   for (const s of [-1, 1]) {
     // The sides fall to a long point beside the chin, with a shorter lock behind it that bends in towards the neck.
@@ -269,21 +280,22 @@ export function buildHair(cloth?: number): THREE.Mesh {
     parts.push(
       section({
         from: lock([[209, 1.45], [35, 1.45], [-5, 1.46], [-50, 1.5], [-98, 1.57]]), to: lock([[209, 2.1], [35, 2.1], [-5, 2.07], [-30, 2.02], [-52, 1.93], [-75, 1.8], [-98, 1.57]]),
-        lift: (y) => lerp(8, 4, smoothstep(y, 90, 170)) - 24 * smoothstep(-y, 20, 98), hem: () => -98, columns: 16, rows: 34, strands: 0.5, splits: [0.45], shade: (_u, v) => 1 - 0.12 * smoothstep(v, 0.6, 1),
+        lift: (y) => lerp(8, 4, smoothstep(y, 90, 170)) - 24 * smoothstep(-y, 20, 98), hem: -98, columns: 16, rows: 34, strands: 0.5, splits: [0.45], shade: (_u, v) => 1 - 0.12 * smoothstep(v, 0.6, 1),
       }),
       section({
-        from: (y) => s * EDGE(y), to: (y) => s * REAR(y), lift: (y) => lerp(8, 6, smoothstep(y, 90, 170)), hem: () => -168, columns: 32, rows: 42, strands: 0.9, splits: [0.3, 0.72], ends: 0.85,
+        from: (y) => s * EDGE(y), to: (y) => s * REAR(y), lift: (y) => lerp(8, 6, smoothstep(y, 90, 170)), hem: -168, columns: 32, rows: 42, strands: 0.9, splits: [0.3, 0.72], ends: 0.85,
         // It comes out of the shade under the tuft.
         shade: (u, v) => 1 - 0.3 * Math.exp(-((u / 0.16) ** 2)) * smoothstep(v, 0.15, 0.4) * (1 - smoothstep(v, 0.55, 0.7)),
       }),
     );
   }
-  // Locks sweep back over the sides and end in spikes: two on her right, one on her left.
-  parts.push(
-    ...spike({ side: 1, path: [[209, 1.3], [150, 1.46], [112, 1.7], [88, 1.94]], width: 36, thick: 38, tip: [192, -20, 151], aim: [0.55, -0.62, 0.56] }),
-    ...spike({ side: 1, path: [[209, 1.45], [160, 1.56], [130, 1.7], [108, 1.9]], width: 37, thick: 44, tip: [215, 83, 226], aim: [0.62, 0.1, 0.77] }),
-    ...spike({ side: -1, path: [[209, 1.35], [160, 1.48], [122, 1.68], [100, 1.88]], width: 38, thick: 38, tip: [177, -22, 140], aim: [0.55, -0.65, 0.53] }),
-  );
+  // Broad locks come down over both sides and end in short spikes, one above the other.
+  for (const side of [1, -1]) {
+    parts.push(
+      ...spike({ side, edges: [[[209, 1.35], [150, 1.55], [100, 1.74], [60, 1.86], [28, 1.92]], [[209, 1.7], [150, 1.95], [100, 2.15], [60, 2.3], [26, 2.38]]], crest: 36, hang: 30, tip: [187, -20, 160], aim: [0.6, -0.62, 0.5] }),
+      ...spike({ side, edges: [[[209, 1.6], [150, 1.85], [100, 2.02], [70, 2.08]], [[209, 1.95], [150, 2.3], [100, 2.48], [68, 2.54]]], crest: 38, hang: 32, tip: [170, 71, 198], aim: [0.62, 0.1, 0.77] }),
+    );
+  }
   parts.push(facet(1, 1.2), facet(-1, 0.84));
   // The tuft is closed behind, so that nobody sees into it from below or from the side.
   parts.push(dye(grid(6, 16, (u, v, out) => {
