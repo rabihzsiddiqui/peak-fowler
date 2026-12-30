@@ -42,6 +42,7 @@
           'After Ray is cast, the triangle in the middle fills up again. Wait for it to light.',
           'The bottle with the red inside gives you back some health.',
           'On a phone, keep aiming with the thumb that holds a button.',
+          'You can also play with a controller. Connect it and press any of its buttons.',
           'Tusk\'s boar can charge straight into an enemy.',
           'Missed as the boar? Charge head-on into a wall, and the shockwave hits whoever is near.',
           'In the air as the boar, look down and charge to slam the ground. The higher you are, the harder it hits.',
@@ -162,7 +163,7 @@
           <button type="button" role="tab" id="graphics-tab" aria-controls="graphics-page">Graphics</button>
           <button type="button" role="tab" id="settings-tab" aria-controls="settings-page">Settings</button>
         </div>
-        <div id="pages">
+        <div id="pages" class="scrolls">
           <section role="tabpanel" id="standings-page" aria-labelledby="standings-tab" hidden>
             <div class="stage"></div>
             <table id="ranking"></table>
@@ -194,7 +195,10 @@
               <div class="slider"><label for="sensitivity">Aim speed</label><input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" /><output id="sensitivity-value" for="sensitivity"></output></div>
               <label class="check touch-help">Auto fire <input id="auto-fire" type="checkbox" /></label>
               <label class="check touch-help">Aim assist <input id="aim-help" type="checkbox" /></label>
-              <div class="touch-help actions"><button id="arrange-open" type="button">Move and resize controls</button></div>
+              <div class="actions" id="change">
+                <button id="arrange-open" class="touch-help" type="button">Move and resize</button>
+                <button id="remap-open" type="button"><span class="mouse-help">Change keys and controller</span><span class="touch-help">Controller</span></button>
+              </div>
             </div>
             <dl class="touch-help">
               <div><dt>Move</dt><dd>Drag on the left</dd></div>
@@ -204,15 +208,7 @@
               <div><dt>Animal form</dt><dd>Button with your animal</dd></div>
               <div><dt>Auto fire</dt><dd>Casts for you on target</dd></div>
             </dl>
-            <dl class="mouse-help">
-              <dt>Move</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd>
-              <dt>Jump</dt><dd><kbd>Space</kbd> twice, or three times as the bird</dd>
-              <dt>Cast</dt><dd><kbd>Left mouse</kbd> hold to charge Bolt, or Ember as Tusk</dd>
-              <dt>Switch spell</dt><dd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> or the wheel</dd>
-              <dt>Animal form</dt><dd><kbd>Shift</kbd> or <kbd>F</kbd></dd>
-              <dt>See yourself</dt><dd><kbd>V</kbd> then hold <kbd>C</kbd> to look around</dd>
-              <dt>Menu</dt><dd><kbd>Esc</kbd></dd>
-            </dl>
+            <dl id="help"></dl>
           </section>
           <section role="tabpanel" id="graphics-page" aria-labelledby="graphics-tab" hidden></section>
           <section role="tabpanel" id="settings-page" aria-labelledby="settings-tab" hidden>
@@ -231,7 +227,41 @@
           </section>
         </div>
       </div>
+
+      <div id="remap" role="dialog" aria-label="Keys and controller" hidden>
+        <div id="remap-sheet">
+          <div id="remap-tabs" role="tablist" aria-label="Keys and controller">
+            <button type="button" role="tab" id="remap-keys-tab" aria-controls="remap-list">Keyboard <span>and mouse</span></button>
+            <button type="button" role="tab" id="remap-pad-tab" aria-controls="remap-list">Controller</button>
+            <button type="button" role="tab" id="remap-aim-tab" aria-controls="remap-aim">Controller aim</button>
+          </div>
+          <div id="remap-list" class="scrolls" role="tabpanel"></div>
+          <section id="remap-aim" class="scrolls" role="tabpanel" aria-labelledby="remap-aim-tab">
+            <div class="slider"><label for="pad-speed">Aim speed</label><input id="pad-speed" type="range" min="0.3" max="2.5" step="0.1" /><output id="pad-speed-value" for="pad-speed"></output></div>
+            <div class="slider"><label for="dead-zone">Dead zone</label><input id="dead-zone" type="range" min="0" max="0.4" step="0.02" /><output id="dead-zone-value" for="dead-zone"></output></div>
+            <div class="option">
+              <h2 id="assist-label">Aim assist</h2>
+              <div class="choices row" id="assist" role="radiogroup" aria-labelledby="assist-label"></div>
+            </div>
+            <label class="check assists">Slow down on enemies <input id="pad-slow" type="checkbox" /></label>
+            <label class="check assists">Follow their movement <input id="pad-follow" type="checkbox" /></label>
+            <label class="check assists">Pull towards them <input id="pad-pull" type="checkbox" /></label>
+            <label class="check">Vibration <input id="pad-rumble" type="checkbox" /></label>
+            <label class="check">Invert up and down <input id="pad-invert" type="checkbox" /></label>
+            <label class="check">Swap the sticks <input id="pad-swap" type="checkbox" /></label>
+          </section>
+          <div id="remap-foot">
+            <p id="remap-note" role="status"></p>
+            <label id="invert-mouse-label" class="check">Invert the mouse up and down <input id="invert-mouse" type="checkbox" /></label>
+            <div class="actions">
+              <button id="remap-reset" type="button">Reset</button>
+              <button id="remap-done" type="button">Done</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
+    <p id="notice" role="status"></p>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

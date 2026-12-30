@@ -143,8 +143,8 @@ export function setupTouch(layer: HTMLElement, controls: Controls, camera: Debug
       return;
     }
     if (!pinch(finger, x, y)) {
-      controls.look(dx, dy, LOOK_SPEED * controls.touchSlowdown);
-      controls.aimedByTouch();
+      controls.look(dx, dy, LOOK_SPEED * controls.slowdown);
+      controls.aimedByThumb();
     }
     finger.x = x;
     finger.y = y;

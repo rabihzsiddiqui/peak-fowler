@@ -6,12 +6,31 @@ import { lookDirection, vec, type Vec3 } from '../sim/vec';
 // Help for thumbs, which are far less exact than a mouse. It never aims for you: it only acts on something in plain
 // sight that you are already almost aiming at, and only while a thumb is busy.
 
-/** How much slower aiming gets on a target. */
-const SLOWEST = 0.5;
-/** The share of a target's movement across the view that the aim follows. */
-const FOLLOW = 0.4;
-/** How quickly the aim settles towards a target, per second. */
-const PULL = 2.6;
+export interface Strength {
+  /** How much slower aiming gets on a target, from 0 for not at all to 1 for a standstill. */
+  slow: number;
+  /** The share of a target's movement across the view that the aim follows. */
+  follow: number;
+  /** How quickly the aim settles towards a target, per second. */
+  pull: number;
+}
+
+/** For touchscreens. */
+export const TOUCH_HELP: Strength = { slow: 0.5, follow: 0.4, pull: 2.6 };
+/** For controllers, where players choose how much they want. */
+export const PAD_HELP = {
+  low: { slow: 0.3, follow: 0.22, pull: 1.3 },
+  medium: { slow: 0.45, follow: 0.42, pull: 2.6 },
+  high: { slow: 0.6, follow: 0.62, pull: 4.4 },
+};
+
+/** What a player with a controller gets, from how much help they want and which kinds of it. */
+export function padHelp({ assist, slow, follow, pull }: { assist: 'off' | keyof typeof PAD_HELP; slow: boolean; follow: boolean; pull: boolean }): Strength | undefined {
+  if (assist === 'off' || !(slow || follow || pull)) return undefined;
+  const all = PAD_HELP[assist];
+  return { slow: slow ? all.slow : 0, follow: follow ? all.follow : 0, pull: pull ? all.pull : 0 };
+}
+
 /** The part of a target around its middle where nothing pulls. */
 const FREE = 0.4;
 /** How far outside a target's edge the help reaches, in radians: about its own size, within these limits. */
@@ -69,31 +88,31 @@ export interface Thumbs {
 }
 
 export class AimHelp {
-  /** Multiplier for touch aiming: lower on a target. */
+  /** Multiplier for aiming with thumbs: lower on a target. */
   slowdown = 1;
   private last?: Pull;
 
   /** Nudges the aim for one tick. Call it with the aim the next command will carry. */
-  guide(game: Game, aim: { yaw: number; pitch: number }, { aiming, firing, moving }: Thumbs, spell: SpellId): void {
+  guide(game: Game, aim: { yaw: number; pitch: number }, { aiming, firing, moving }: Thumbs, spell: SpellId, { slow, follow, pull }: Strength = TOUCH_HELP): void {
     const mark = markAt(game, aim.yaw, aim.pitch);
     const { last } = this;
     this.last = mark;
-    this.slowdown = mark ? 1 - (1 - SLOWEST) * mark.hold : 1;
+    this.slowdown = mark ? 1 - slow * mark.hold : 1;
     if (!mark || !(aiming || firing || moving)) return;
 
     // Keep part of the pace when either of you moves.
     if (last?.name === mark.name) {
-      aim.yaw += turnTo(last.yaw, mark.yaw) * FOLLOW * mark.hold;
-      aim.pitch += (mark.pitch - last.pitch) * FOLLOW * mark.hold;
+      aim.yaw += turnTo(last.yaw, mark.yaw) * follow * mark.hold;
+      aim.pitch += (mark.pitch - last.pitch) * follow * mark.hold;
     }
     // Ember flies in an arc and has to be aimed high, so nothing pulls it down.
     if (!(aiming || firing) || spell === 'ember') return;
     const across = turnTo(aim.yaw, mark.yaw), up = mark.pitch - aim.pitch;
     const off = Math.hypot(across * Math.cos(aim.pitch), up), free = mark.size * FREE;
     if (off <= free) return;
-    const pull = (1 - Math.exp(-PULL * TICK)) * mark.hold * (1 - free / off);
-    aim.yaw += across * pull;
-    aim.pitch += up * pull;
+    const share = (1 - Math.exp(-pull * TICK)) * mark.hold * (1 - free / off);
+    aim.yaw += across * share;
+    aim.pitch += up * share;
   }
 
   /** Forgets the target, when the player turns up somewhere else or takes over with a mouse. */

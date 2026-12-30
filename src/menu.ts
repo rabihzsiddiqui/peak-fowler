@@ -1,8 +1,10 @@
 import { $, element } from './dom';
 import { glyphIcon } from './glyphs';
+import type { Action, Kit } from './input/bindings';
+import { keycap, type Make } from './input/keycaps';
 import { HUNTERS, SPELLS, type HunterId } from './sim/arsenal';
 import { KILLS_TO_WIN, MATCH_SECONDS, ranking, type Game } from './sim/game';
-import { CHOICES, GRAPHICS, PRESETS, type Graphics, type Settings } from './settings';
+import { ASSISTS, CHOICES, GRAPHICS, PRESETS, type Graphics, type PadSettings, type Settings } from './settings';
 import { boxOf } from './screen';
 import { VERSION } from './version';
 
@@ -93,6 +95,45 @@ export function setupGraphics(graphics: Graphics, changed: () => void): void {
   for (const show of rows) show();
 }
 
+/** Fills in how much a controller may help with aiming. */
+export function setupAssist(pad: PadSettings, changed: () => void): void {
+  const buttons = ASSISTS.map((value) => {
+    const button = element('button', value[0]!.toUpperCase() + value.slice(1)) as HTMLButtonElement;
+    button.type = 'button';
+    button.setAttribute('role', 'radio');
+    button.addEventListener('click', () => {
+      pad.assist = value;
+      show();
+      changed();
+    });
+    return button;
+  });
+  const show = () => buttons.forEach((button, i) => button.setAttribute('aria-checked', String(pad.assist === ASSISTS[i])));
+  $('assist').append(...buttons);
+  show();
+}
+
+/** Fills in the help under Controls, with the keys or buttons as the player has set them. */
+export function showHelp(kit: Kit, { bindings, pad: { swap: swapped } }: Settings, make: Make): void {
+  const caps = (...actions: Action[]) => actions.flatMap((action) => bindings[kit][action].slice(0, action === 'form' || kit === 'pad' ? 2 : 1).filter(Boolean).map((code) => keycap(code, make)));
+  const row = (name: string, ...parts: (string | HTMLElement[])[]) => {
+    const says = element('dd');
+    says.append(...parts.flat());
+    return parts.some((part) => typeof part !== 'string' && !part.length) ? [] : [element('dt', name), says];
+  };
+  const stick = (side: string) => [element('kbd', `${side} stick`, 'pad-button')];
+  $('help').replaceChildren(
+    ...row('Move', kit === 'pad' ? stick(swapped ? 'Right' : 'Left') : caps('forward', 'left', 'back', 'right')),
+    ...(kit === 'pad' ? row('Aim', stick(swapped ? 'Left' : 'Right')) : []),
+    ...row('Jump', caps('jump'), kit === 'pad' ? '' : 'twice, or three times as the bird'),
+    ...row('Cast', caps('fire'), kit === 'pad' ? 'hold to charge' : 'hold to charge Bolt, or Ember as Tusk'),
+    ...row('Switch spell', kit === 'pad' ? caps('previous', 'next') : caps('bolt', 'ember', 'ray', 'next')),
+    ...row('Animal form', caps('form')),
+    ...(kit === 'keys' ? row('See yourself', caps('view'), 'then hold ', caps('turn'), 'to look around') : []),
+    ...row('Menu', caps('menu')),
+  );
+}
+
 /** Shows one page of the menu. */
 function open(page: string): void {
   $('menu').dataset.page = page;
@@ -114,11 +155,7 @@ export function setupPages(arranged: (stage?: DOMRect) => void): void {
     $(`${id}-tab`).addEventListener('click', () => open(id));
     $(`${id}-tab`).addEventListener('keydown', (e) => {
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (!step) return;
-      const shown = PAGES.filter((page) => !$(`${page}-tab`).hidden);
-      const next = shown[(shown.indexOf(id) + step + shown.length) % shown.length]!;
-      open(next);
-      $(`${next}-tab`).focus();
+      if (step) turnPage(step);
     });
   }
   open('match');
@@ -137,6 +174,14 @@ export function setupPages(arranged: (stage?: DOMRect) => void): void {
     if (stage || stages.every((stage) => getComputedStyle(stage).display === 'none')) arranged(stage);
   });
   for (const part of [$('menu'), pages, ...pages.children, ...stages]) watch.observe(part);
+}
+
+/** Goes to the next page of the menu, or the one before, and puts the focus on its tab. */
+export function turnPage(step: 1 | -1): void {
+  const shown = PAGES.filter((page) => !$(`${page}-tab`).hidden);
+  const next = shown[(shown.indexOf($('menu').dataset.page!) + step + shown.length) % shown.length]!;
+  open(next);
+  $(`${next}-tab`).focus({ preventScroll: true });
 }
 
 /** Whether a game is under way, so that leaving it would lose something. */
