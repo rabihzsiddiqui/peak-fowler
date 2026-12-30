@@ -4,12 +4,12 @@ import type { Player } from '../../src/sim/game';
 import { newChange } from '../../src/render/change';
 import type { Force } from '../../src/render/flick';
 import { Hero } from '../../src/render/hero';
-import { about } from './model';
+import { about, type Thread, threadNow } from './model';
 
 /*
  * Kestrel's moves as animations. The game works them out frame by frame, so here it does that at an even 60 frames a second
- * while her bones and her face are written down. She stays in place, as games usually want it. Her clothes are left to
- * whoever simulates them.
+ * while her bones and her face are written down. She stays in place, as games usually want it. Her clothes are written
+ * down as well if they have bones, and are otherwise left to whoever simulates them.
  */
 
 const FPS = 60, DT = 1 / FPS;
@@ -74,15 +74,25 @@ interface Frame {
   turns: THREE.Quaternion[];
   hips: THREE.Vector3;
   face: number[];
+  /** Where each point of her clothes is, how it is turned and how wide it is. */
+  cloth: Pose[];
 }
+interface Pose {
+  at: THREE.Vector3;
+  turn: THREE.Quaternion;
+  size: THREE.Vector3;
+}
+/** Cloth is written down every so many frames. */
+const EVERY = 2, SIZES = true;
 
 const between = (a: Frame, b: Frame, t: number): Frame => ({
   turns: a.turns.map((turn, i) => turn.clone().slerp(b.turns[i]!, t)),
   hips: a.hips.clone().lerp(b.hips, t),
   face: a.face.map((x, i) => THREE.MathUtils.lerp(x, b.face[i]!, t)),
+  cloth: a.cloth.map(({ at, turn, size }, i) => ({ at: at.clone().lerp(b.cloth[i]!.at, t), turn: turn.clone().slerp(b.cloth[i]!.turn, t), size: size.clone().lerp(b.cloth[i]!.size, t) })),
 });
 
-function record({ name, seconds, loop = 0, at = () => ({}), cast }: Move, meshes: THREE.SkinnedMesh[]): THREE.AnimationClip {
+function record({ name, seconds, loop = 0, at = () => ({}), cast }: Move, meshes: THREE.SkinnedMesh[], threads: Thread[]): THREE.AnimationClip {
   const looks = Object.keys(meshes[0]!.morphTargetDictionary!), hero = new Hero(), bones = [...hero['body'].bones], change = newChange(), frames: Frame[] = [];
   const count = Math.round(seconds * FPS), lead = Math.round(loop * FPS), WARM = 240;
   // Its length is made to fit whole frames.
@@ -94,12 +104,17 @@ function record({ name, seconds, loop = 0, at = () => ({}), cast }: Move, meshes
     stride += air ? 0 : Math.hypot(x, z) * step;
     const player = { hunter: 'kestrel', id: 0, spell, charge, over, airJumps, grounded: !air, health: 100, cooldown: 0, inForm: false, vel: { x, y, z } } as unknown as Player;
     if (cast && i === Math.round(cast.t * FPS)) hero.cast(cast.spell, cast.charge, cast.force);
-    hero.update(player, { time: 20 + t, dt: step, stride, drift: new THREE.Vector3(x, y, z), pitch: 0, change, space: { left: 9, right: 9, front: 9, back: 9, up: 9 } as never, billow: false });
+    hero.update(player, { time: 20 + t, dt: step, stride, drift: new THREE.Vector3(x, y, z), pitch: 0, change, space: { left: 9, right: 9, front: 9, back: 9, up: 9 } as never, span: 4, billow: threads.length > 0 });
     if (i < -lead) continue;
     frames.push({
       turns: bones.map(([, { quaternion: q }]) => new THREE.Quaternion(-q.x, q.y, -q.z, q.w)),
       hips: about(hero['body'].bones.get('pelvis')!.position.clone()),
       face: looks.map((look) => hero['expression'].now[look as 'blink']),
+      cloth: threads.map((thread) => {
+        const pose = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), size: new THREE.Vector3() };
+        threadNow(thread, hero).decompose(pose.at, pose.turn, pose.size);
+        return pose;
+      }),
     });
   }
   // Towards the end it goes over into what came right before the first frame.
@@ -116,12 +131,20 @@ function record({ name, seconds, loop = 0, at = () => ({}), cast }: Move, meshes
     tracks.push(new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, times, frames.flatMap(({ turns }) => turns[b]!.toArray())));
   });
   tracks.push(new THREE.VectorKeyframeTrack('pelvis.position', times, frames.flatMap(({ hips }) => hips.toArray())));
+  const kept = frames.map((_, i) => i).filter((i) => i % EVERY === 0 || i === count), then = kept.map((i) => times[i]!);
+  threads.forEach(({ bone }, k) => {
+    const poses = kept.map((i) => frames[i]!.cloth[k]!);
+    poses.forEach(({ turn }, i) => { if (i && turn.dot(poses[i - 1]!.turn) < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w); });
+    tracks.push(new THREE.VectorKeyframeTrack(`${bone}.position`, then, poses.flatMap(({ at }) => at.toArray())));
+    tracks.push(new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, then, poses.flatMap(({ turn }) => turn.toArray())));
+    if (SIZES) tracks.push(new THREE.VectorKeyframeTrack(`${bone}.scale`, then, poses.flatMap(({ size }) => size.toArray())));
+  });
   // Every part of her face shows the same look.
   for (const mesh of meshes) tracks.push(new THREE.NumberKeyframeTrack(`${mesh.name}.morphTargetInfluences`, times, frames.flatMap(({ face }) => face)));
   return new THREE.AnimationClip(name, seconds, tracks).optimize();
 }
 
-export function recordMoves(meshes: THREE.SkinnedMesh[]): THREE.AnimationClip[] {
+export function recordMoves(meshes: THREE.SkinnedMesh[], threads: Thread[]): THREE.AnimationClip[] {
   const faces = meshes.filter((mesh) => mesh.morphTargetDictionary);
-  return MOVES.map((move) => record(move, faces));
+  return MOVES.map((move) => record(move, faces, threads));
 }

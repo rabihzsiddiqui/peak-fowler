@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Carried, Carry, type Moving } from '../src/render/carry';
+import { between } from '../src/render/spring';
 
 const REST: Moving = { vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true };
 const ahead = (speed: number): Moving => ({ ...REST, vel: { x: 0, y: 0, z: -speed } });
@@ -28,6 +29,21 @@ describe('the hand in first person', () => {
     }
   });
 
+  it('swings ahead with the left leg, opposite the other arm, for someone who looks down at their own run', () => {
+    // How fast they run, and how far two steps of their legs take them.
+    for (const [hunter, speed, cycle] of [['kestrel', 8.5, 4.1], ['tusk', 7.2, 3.7]] as const) {
+      for (const start of [0, 1.5, 3, 4.5]) {
+        const carry = new Carry(hunter), legs = (t: number) => start + (t * speed * 2 * Math.PI) / cycle;
+        play(carry, 1, (t) => ({ ...ahead(speed), pitch: -1.3, inStep: legs(t) }));
+        const run = play(carry, (4 * cycle) / speed, (t) => ({ ...ahead(speed), pitch: -1.3, inStep: legs(1 + t) }));
+        // The one wave in every two steps: how high up the picture it takes the hand, and where the legs are then.
+        const [along, across] = [Math.cos, Math.sin].map((wave) => run.reduce((sum, { place }, i) => sum + (place[1] * wave(legs(1 + (i + 1) / 60)) * 2) / run.length, 0)) as [number, number];
+        expect(Math.hypot(along, across)).toBeGreaterThan(0.02);
+        expect(Math.abs(between(Math.PI, Math.atan2(across, along)))).toBeLessThan(0.35);
+      }
+    }
+  });
+
   it('trails behind a turn, and leans into a strafe', () => {
     const turn = new Carry('kestrel');
     play(turn, 0.15, (t) => ({ ...REST, yaw: t * 6 }));
@@ -37,6 +53,20 @@ describe('the hand in first person', () => {
     const strafe = new Carry('kestrel');
     play(strafe, 1, () => ({ ...REST, vel: { x: 8, y: 0, z: 0 } }));
     expect(strafe.now.lean).toBeLessThan(-0.005);
+  });
+
+  it('knows how the hand goes through the air, for the fire in it', () => {
+    const carry = new Carry('kestrel');
+    const moves = (move: (t: number) => Moving, seconds = 1) => (play(carry, 1, () => REST), play(carry, seconds, move), carry.now.moves);
+    for (const v of moves(() => REST)) expect(v).toBeCloseTo(0);
+    // Ahead is away from the eye.
+    expect(moves(() => ahead(8))[2]).toBeLessThan(-6);
+    expect(moves(() => ({ ...REST, vel: { x: 8, y: 0, z: 0 } }))[0]).toBeGreaterThan(6);
+    // It counts from where they look: this is a run to the right for someone who has turned left.
+    expect(moves(() => ({ ...ahead(8), yaw: Math.PI / 2 }))[0]).toBeGreaterThan(6);
+    // Turning left swings it to the left.
+    expect(moves((t) => ({ ...REST, yaw: t * 4 }), 0.2)[0]).toBeLessThan(-2);
+    expect(moves((t) => ({ ...REST, grounded: false, vel: { x: 0, y: 8 - 20 * t, z: 0 } }), 0.1)[1]).toBeGreaterThan(4);
   });
 
   it('turns past the back without swinging round', () => {

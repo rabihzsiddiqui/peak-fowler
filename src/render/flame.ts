@@ -1,63 +1,344 @@
 import * as THREE from 'three';
+import { HOT, noise, SHEETS, TONGUES } from './fire';
+import type { Shimmer } from './shimmer';
+import { LASHES, Wildfire } from './wildfire';
 
-/** A living flame that always faces the viewer and burns upwards. It stands on its own position. */
+/*
+ * The fire in a hand. It burns upwards along a line that the air bends: hot gas leaves the hand and goes its own way, so
+ * the flame streams back when you run, trails behind a turn, is pressed down as you jump, stretches as you fall and leaps
+ * up as you land. What happens at the hand reaches the tip a moment later, and that is what makes it whip.
+ *
+ * All of one flame is a single thing to draw: its glow, its tongues and the embers that rise from it. Tusk's burns wild, see
+ * wildfire.ts, and has whips of fire as well.
+ */
+
+/** Points along the flame, from its foot to its tip. */
+const NODES = 10;
+const EMBERS = 7;
+/** The wild one spits more of them. Its whips have so many steps each. */
+const SPAT = 24, STEPS = 16;
+/** How far a metre a second bends the flame, against how fast it rises. */
+const BEND = 0.14;
+/** The furthest it bends, and the least and the most that it still rises, all against how it burns in still air. */
+const MOST = 1.35, LEAST = 0.3, TALLEST = 1.65;
+/** The air around the hand gets carried along: how much of the way, and how soon it follows. */
+const CARRIED = 0.4, FOLLOWS = 6;
+/** How soon each point does what the one below it did. */
+const WHIP = 62;
+
+/**
+ * How far the whips of a wild one reach, against how far wildfire.ts has them go, and how wide they are for their length. The ones
+ * that others see are short and broad. As thin as in your own hand, they look like strings from a few steps away.
+ */
+const WHIPS = { own: { long: 1, wide: 0.09 }, others: { long: 0.5, wide: 0.2 } };
+
+const VERTEX = /* glsl */ `
+#define NODES ${NODES}
+uniform vec3 spine[NODES];
+uniform vec2 size;
+uniform float clock, nearer;
+attribute vec4 part; // what it belongs to, and three things about it
+#ifdef WILD
+uniform vec3 leaps;
+uniform vec4 lashes[LASHES]; // see Wildfire
+/** Where a whip of fire is so far along it, from the middle of the flame. It goes out to its side, is carried up, and snakes. */
+vec3 whip(float s, vec4 lash, vec3 up) {
+  vec3 way = vec3(cos(lash.x), 0.0, sin(lash.x) * 0.7), beside = vec3(-way.z, 0.0, way.x);
+  float turn = s * 5.0 - clock * 11.0 + lash.w * 6.2832;
+  return (way * s * (1.0 - 0.3 * s) + up * (s * (0.3 + 0.5 * lash.w) + 0.35 * s * s + 0.24 * s * sin(turn)) + (way + beside) * 0.16 * s * cos(turn)) * lash.y * size.y * LONG;
+}
+#endif
+varying vec2 at;
+flat varying float kind;
+varying float fade;
+varying vec3 leap;
+void main() {
+  kind = part.x;
+  at = position.xy;
+  fade = 1.0;
+#ifdef WILD
+  leap = leaps;
+#else
+  leap = vec3(0.9 + 0.1 * sin(clock * 6.1), 0.9 + 0.1 * sin(clock * 7.3 + 2.0), 0.88 + 0.12 * sin(clock * 8.1 + 4.0));
+#endif
+  vec4 foot = viewMatrix * vec4(modelMatrix[3].xyz, 1.0), seen = foot;
+  if (kind < 0.5) {
+    seen.xyz += mat3(viewMatrix) * spine[3];
+    seen.xy += position.xy * (size.x * 0.75 + size.y * 0.22);
+    // Drawn nearer, so that the hand doesn't cut it off.
+    seen.xyz *= 1.0 - 0.1 / max(0.2, -seen.z);
+  } else if (kind < 1.5) {
+    int i = int(part.y + 0.5);
+    vec3 along = mat3(viewMatrix) * (spine[min(i + 1, NODES - 1)] - spine[max(i - 1, 0)]);
+    seen.xyz += mat3(viewMatrix) * spine[i];
+    seen.xyz += normalize(cross(seen.xyz, along) + vec3(1e-5, 0.0, 0.0)) * position.x * size.x * 0.5;
+#ifdef WILD
+  } else if (kind > 2.5) {
+    // A whip shoots out, tears off the fire and burns out where it ends.
+    vec4 lash = lashes[int(part.y + 0.5)];
+    vec3 up = normalize(spine[NODES - 1]);
+    float left = 1.0 - lash.z, head = 1.0 - left * left * left, tail = lash.z * lash.z * 0.92, s = mix(tail, head, at.y);
+    mat3 turned = mat3(viewMatrix);
+    vec3 along = turned * (whip(s + 0.06, lash, up) - whip(s - 0.06, lash, up));
+    seen.xyz += turned * (spine[2] + whip(s, lash, up));
+    float wide = sin(3.1416 * pow(at.y, 0.7)) * (1.0 - 0.6 * lash.z) * step(lash.z, 0.999);
+    seen.xyz += normalize(cross(seen.xyz, along) + vec3(1e-5, 0.0, 0.0)) * position.x * wide * lash.y * size.y * LONG * WIDE;
+    // How far across it a point is only comes out even where it gets thinner if its width is passed on as well.
+    at.x *= wide;
+    leap = vec3(lash.w, lash.z, wide);
+    fade = 1.0 - lash.z * lash.z;
+  } else {
+    // Embers are spat out of the fire. They fly up in arcs, any way at all, and fall.
+    float pace = 0.8 + 1.1 * part.z, turns = clock * pace + part.y, age = fract(turns), old = age / pace;
+    vec3 luck = fract(sin(vec3(1.0, 2.0, 3.0) * (floor(turns) * 7.13 + part.y * 91.7)) * 4375.85) * 2.0 - 1.0, up = spine[NODES - 1];
+    float hard = size.y * (0.5 + 0.5 * luck.z * luck.z);
+    vec3 speed = vec3(luck.x * 2.6, 0.0, luck.z * 1.8) * hard + up * (2.4 + 1.5 * luck.y), fall = vec3(0.0, -3.4 * size.y, 0.0);
+    mat3 turned = mat3(viewMatrix);
+    seen.xyz += turned * (spine[2] + speed * old + fall * old * old);
+    fade = smoothstep(0.0, 0.08, age) * (1.0 - age * age * age);
+    vec2 way = normalize((turned * (speed + fall * 2.0 * old)).xy + vec2(0.0, 1e-4));
+    seen.xy += (vec2(way.y, -way.x) * position.x + way * position.y * 3.2) * (0.0014 + size.x * 0.0065) * (0.5 + part.z) * (1.0 - 0.5 * age);
+  }
+#else
+  } else {
+    // Embers go up along the flame and on past its tip.
+    float age = fract(clock * (0.55 + 0.3 * part.z) + part.y), high = 1.5 * age * (NODES_F - 1.0), i = min(floor(high), NODES_F - 2.0);
+    vec3 low = spine[int(i)], along = mat3(viewMatrix) * (spine[int(i) + 1] - low);
+    float wave = sin(clock * 3.1 + part.z * 40.0 + age * 7.0);
+    seen.xyz += mat3(viewMatrix) * low + along * (high - i);
+    seen.x += (part.w * 0.3 + wave * 0.16) * size.x * (0.6 + age);
+    fade = smoothstep(0.0, 0.15, age) * (1.0 - age * age);
+    vec2 way = normalize(along.xy + vec2(0.0, 1e-4));
+    seen.xy += (vec2(way.y, -way.x) * position.x + way * position.y * 2.6) * (0.001 + size.x * 0.004) * (0.6 + part.z) * (1.0 - 0.5 * age);
+  }
+#endif
+  if (kind > 0.5) seen.xyz *= 1.0 - nearer / max(0.5, -seen.z);
+  gl_Position = projectionMatrix * seen;
+}`.replaceAll('NODES_F', `${NODES}.0`);
+
+/** How strongly a whip burns here, from 0 to 1, with threads that run along it. It tears more towards its end, and as it burns out. */
+const LASH = /* glsl */ `
+float lash() {
+  float across = at.x / max(0.001, leap.z);
+  vec3 grain = textureLod(stir, vec2(across * 0.16 + leap.x * 3.7, at.y * 0.5 - clock * 0.7), 0.0).rgb;
+  float inside = 1.0 - abs(across + (grain.g - 0.5) * 0.7) - grain.b * (0.15 + 0.4 * at.y + 0.6 * leap.y), thread = 1.0 - abs(2.0 * grain.r - 1.0);
+  return max(0.0, inside) * (0.45 + 0.55 * thread * thread);
+}`;
+
+const FRAGMENT = /* glsl */ `
+uniform float clock, heat, torn, lit;
+varying vec2 at;
+flat varying float kind;
+varying float fade;
+varying vec3 leap;
+${HOT}
+${TONGUES}
+void main() {
+  if (kind < 0.5) {
+    // It takes a little of the blue away from what is behind it, or stone at night would look pink.
+    float near = max(0.0, 1.0 - dot(at, at)), much = near * near * lit;
+    gl_FragColor = vec4(vec3(0.36, 0.12, 0.022) * much, 0.2 * much);
+    return;
+  }
+  if (kind == 2.0) {
+    gl_FragColor = vec4(hot(0.38 + 0.4 * fade) * max(0.0, 1.0 - dot(at, at)) * fade * 1.4, 1.0);
+    #include <colorspace_fragment>
+    gl_FragColor.a = 0.0;
+    return;
+  }
+  float back, front;
+  tongues(at, clock, leap, torn, 1.0, back, front);
+  float behind = smoothstep(0.0, 0.09, back), before = smoothstep(0.0, 0.1, front);
+  vec3 color = mix(hot(back * 0.75 + 0.14 + heat * 0.08 - at.y * at.y * 0.28), hot(front * 0.62 + 0.46 + heat * 0.16 - at.y * 0.55), before);
+  gl_FragColor = vec4(color, 1.0);
+  #include <colorspace_fragment>
+  // It covers what is behind it, or every joint in the stone would show through.
+  float cover = max(behind, before) * (0.96 - 0.2 * at.y) * lit;
+  gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);
+}`;
+
+/**
+ * The same fire right before your eyes, where it needs depth. Each tongue is a thin sheet of light that you can see through,
+ * with threads that run up inside it, so it gets brighter where more of them lie behind each other. It has no colours of its own:
+ * they come from how strongly it burns, as on film.
+ */
+const CLOSE = /* glsl */ `
+uniform float clock, heat, torn, lit;
+uniform vec2 size;
+varying vec2 at;
+flat varying float kind;
+varying float fade;
+varying vec3 leap;
+${TONGUES}
+${SHEETS}
+#ifdef WILD
+${LASH}
+#endif
+void main() {
+  float far = dot(at, at);
+  if (kind < 0.5) {
+    // Its glow takes some of the blue away from what is behind it, or stone at night would look pink.
+    float near = max(0.0, 1.0 - far), much = near * near * lit;
+    gl_FragColor = vec4(vec3(0.34, 0.125, 0.02) * much, 0.45 * much);
+    return;
+  }
+  if (kind == 2.0) {
+    gl_FragColor = vec4(film((exp(-far * 16.0) * 5.0 + exp(-far * 4.0) * max(0.0, 1.0 - far) * 0.35) * fade), 1.0);
+    #include <colorspace_fragment>
+    gl_FragColor.a = 0.0;
+    return;
+  }
+#ifdef WILD
+  if (kind > 2.5) {
+    float inside = lash(), burns = inside * inside * 7.0 * fade * (1.2 - 0.6 * at.y);
+    gl_FragColor = vec4(film(burns), 1.0);
+    #include <colorspace_fragment>
+    gl_FragColor = vec4(gl_FragColor.rgb, 0.95 - 0.95 * exp(-burns * 4.5)) * lit;
+    return;
+  }
+#endif
+#ifdef WILD
+  // The tongues of a wild one get in each other's way.
+  vec2 stray = vec2(1.5, 0.7);
+#else
+  vec2 stray = vec2(0.7, 0.0);
+#endif
+  // A larger fire has more threads.
+  float much = sheets(at, clock, leap, torn, sqrt(size.y * 8.0), stray) * (0.95 + 0.35 * heat);
+  gl_FragColor = vec4(film(much), 1.0);
+  #include <colorspace_fragment>
+  // It covers more of what is behind it the stronger it burns.
+  gl_FragColor = vec4(gl_FragColor.rgb, 0.95 - 0.95 * exp(-much * 4.5)) * lit;
+}`;
+
+/** The shapes that all flames share, the even ones and the wild ones. */
+const shapes: THREE.BufferGeometry[] = [];
+function flameShape(wild: boolean): THREE.BufferGeometry {
+  if (shapes[+wild]) return shapes[+wild]!;
+  const position: number[] = [], part: number[] = [], index: number[] = [];
+  const square = (kind: number, a = 0, b = 0, c = 0) => {
+    const from = position.length / 3;
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) position.push(x!, y!, 0), part.push(kind, a, b, c);
+    index.push(from, from + 1, from + 2, from, from + 2, from + 3);
+  };
+  /** A band of fire with so many points along it. */
+  const band = (kind: number, points: number, about: (i: number) => number) => {
+    const first = position.length / 3;
+    for (let i = 0; i < points; i++) {
+      for (const side of [-1, 1]) position.push(side, i / (points - 1), 0), part.push(kind, about(i), 0, 0);
+      const at = first + i * 2;
+      if (i) index.push(at - 2, at - 1, at + 1, at - 2, at + 1, at);
+    }
+  };
+  square(0);
+  if (wild) for (let i = 0; i < LASHES; i++) band(3, STEPS, () => i);
+  band(1, NODES, (i) => i);
+  for (let i = 0; i < (wild ? SPAT : EMBERS); i++) square(2, (i * 0.618) % 1, (i * 0.383 + 0.2) % 1, ((i * 0.755) % 1) * 2 - 1);
+  const shape = (shapes[+wild] = new THREE.BufferGeometry());
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  shape.setAttribute('part', new THREE.Float32BufferAttribute(part, 4));
+  shape.setIndex(index);
+  return shape;
+}
+
+const UP = new THREE.Vector3(0, 1, 0), NONE = new THREE.Vector3();
+const HERE = new THREE.Vector3(), FLOW = new THREE.Vector3(), GUST = new THREE.Vector3();
+
+/** A living flame that stands on its own position. */
 export class Flame {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private spine = Array.from({ length: NODES }, () => new THREE.Vector3());
+  /** Which way the gas goes at each point, and how fast, against how it rises in still air. */
+  private flows = Array.from({ length: NODES }, () => UP.clone());
+  private last?: THREE.Vector3;
+  /** How fast the air around the hand has been carried along. */
+  private air = new THREE.Vector3();
+  private clock = Math.random() * 50;
+  private torn = 0;
+  readonly wild?: Wildfire;
+  /** How hard the magic in a wild one lashes out right now, from 0 to 1. */
+  flare = 0;
 
-  constructor() {
+  /** `close` is for one that you hold yourself, and see from close by. `wild` is for Tusk's. */
+  constructor(close = false, wild = false) {
+    if (wild) this.wild = new Wildfire();
     const material = new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 }, heat: { value: 0 }, size: { value: new THREE.Vector2() } },
-      vertexShader: `
-        uniform vec2 size;
-        varying vec2 at;
-        void main() {
-          at = vec2(position.x * 2.0, position.y);
-          vec4 seen = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          vec2 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xy + vec2(0.0, 0.001));
-          seen.xy += up * (position.y - 0.16) * size.y + vec2(up.y, -up.x) * position.x * size.x;
-          gl_Position = projectionMatrix * seen;
-        }`,
-      fragmentShader: `
-        uniform float time;
-        uniform float heat;
-        varying vec2 at;
-        float grain(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float cloud(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(grain(i), grain(i + vec2(1, 0)), f.x), mix(grain(i + vec2(0, 1)), grain(i + vec2(1, 1)), f.x), f.y);
-        }
-        void main() {
-          float y = at.y;
-          // The higher up, the more it sways and the more it is torn into tongues.
-          float sway = (cloud(vec2(at.x * 1.2, y * 2.2 - time * 2.6)) - 0.5) * 0.9 * y;
-          float torn = cloud(vec2(at.x * 4.5, y * 3.0 - time * 4.2)) * 0.65 + cloud(vec2(at.x * 9.0 + 7.0, y * 6.0 - time * 6.5)) * 0.35;
-          float wide = 0.8 * sqrt(min(1.0, y * 5.0)) * (1.0 - y * 0.85);
-          float inside = 1.0 - abs(at.x + sway) / max(0.01, wide);
-          float fire = clamp(inside * 1.5 - torn * (0.35 + y * 1.5), 0.0, 1.0) * smoothstep(1.0, 0.75, y) * smoothstep(0.0, 0.1, y);
-          // Red at the edges, then orange, then yellow, and white only in the hottest heart.
-          vec3 color = vec3(1.0, 0.1, 0.01) * smoothstep(0.0, 0.3, fire)
-            + vec3(0.1, 0.24, 0.01) * smoothstep(0.2, 0.7, fire)
-            + vec3(0.1, 0.34, 0.12) * smoothstep(0.6, 1.0, fire) * (0.3 + heat * 0.7);
-          gl_FragColor = vec4(color * (0.8 + heat * 0.35), 1.0);
-          #include <colorspace_fragment>
-        }`,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-      side: THREE.DoubleSide,
+      uniforms: {
+        stir: { value: noise() }, spine: { value: this.spine }, size: { value: new THREE.Vector2() },
+        clock: { value: 0 }, heat: { value: 0 }, torn: { value: 0 }, lit: { value: 1 },
+        // How many metres it is drawn nearer to the eye than it is, so that nothing beside it cuts into it.
+        nearer: { value: 0 },
+        ...(this.wild && { leaps: { value: this.wild.leaps }, lashes: { value: this.wild.lashes } }),
+      },
+      defines: this.wild ? { WILD: '', LASHES, LONG: (close ? WHIPS.own : WHIPS.others).long.toFixed(3), WIDE: (close ? WHIPS.own : WHIPS.others).wide.toFixed(3) } : {},
+      vertexShader: VERTEX, fragmentShader: close || wild ? CLOSE : FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), material);
+    this.mesh = new THREE.Mesh(flameShape(wild), material);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
   }
 
-  /** Sizes are in metres. `heat` runs from 0 to 1 and brings out the yellow and the white. */
-  update(time: number, width: number, height: number, heat: number): void {
-    const { uniforms } = this.mesh.material;
+  /** How much light it gives off, around 1. A wild one gives more as it leaps up, and less as it sinks. */
+  get light(): number {
+    return this.wild ? 0.75 + 0.25 * this.wild.surge : 1;
+  }
+
+  /**
+   * Sizes are in metres. `heat` runs from 0 to 1 and brings out the yellow and the white. `moves` is how fast the place it is
+   * drawn in moves by itself, as your view does, and `up` is which way is up there. `swings` is how much its movements
+   * within that place count.
+   */
+  update(dt: number, width: number, height: number, heat: number, moves: THREE.Vector3 = NONE, up: THREE.Vector3 = UP, swings = 1): void {
+    const { uniforms } = this.mesh.material, { flows, spine, wild } = this;
     this.mesh.visible = height > 0.001;
-    uniforms.time!.value = time;
+    if (!this.mesh.visible) {
+      this.last = undefined;
+      return;
+    }
+    this.mesh.getWorldPosition(HERE);
+    if (dt > 0) {
+      const speed = GUST.copy(moves);
+      if (this.last) speed.addScaledVector(HERE, swings / dt).addScaledVector(this.last, -swings / dt);
+      this.air.lerp(FLOW.copy(speed).multiplyScalar(CARRIED), 1 - Math.exp(-dt * FOLLOWS));
+      // The gas keeps going with the air, while the hand moves away from under it.
+      speed.sub(this.air).multiplyScalar(-BEND);
+      const hard = speed.length();
+      speed.multiplyScalar(MOST / (MOST + hard));
+      this.torn += (Math.min(1, hard) - this.torn) * (1 - Math.exp(-dt * 12));
+      const rise = 1 + speed.dot(up);
+      FLOW.copy(up).multiplyScalar(THREE.MathUtils.clamp(rise, LEAST, TALLEST) - rise).add(up).add(speed);
+      if (wild) {
+        wild.update(this.flare, Math.max(0, heat), dt);
+        FLOW.add(wild.gust);
+      }
+      const steps = Math.max(1, Math.ceil(dt * 120)), soon = 1 - Math.exp((-dt / steps) * WHIP);
+      for (let step = 0; step < steps; step++) flows.forEach((flow, i) => flow.lerp(i ? flows[i - 1]! : FLOW, soon));
+      this.clock += dt * (1 + this.torn * 0.7 + (wild ? 0.25 + this.flare * 0.8 : 0));
+    }
+    (this.last ??= new THREE.Vector3()).copy(HERE);
+    // The foot hangs a little below the place that the flame stands on.
+    spine[0]!.copy(wild ? up : flows[0]!).multiplyScalar(-0.16 * height);
+    if (wild) height *= wild.surge;
+    const long = height / (NODES - 1);
+    for (let i = 1; i < NODES; i++) spine[i]!.copy(spine[i - 1]!).addScaledVector(flows[i]!, long);
+    uniforms.clock!.value = this.clock;
     uniforms.heat!.value = heat;
+    uniforms.torn!.value = this.torn + (wild ? 0.4 + this.flare * 0.8 : 0);
     (uniforms.size!.value as THREE.Vector2).set(width, height);
+  }
+
+  /** Where most of its light comes from, in the world. */
+  middle(out: THREE.Vector3): THREE.Vector3 {
+    return this.mesh.getWorldPosition(out).add(this.spine[3]!);
+  }
+
+  /** Has the hot air around it, and well past its tip, bend what is behind it. `over` is for a flame drawn over the arena. */
+  waver(shimmer: Shimmer, camera: THREE.PerspectiveCamera, over = false): void {
+    if (!this.mesh.visible) return;
+    const { x, y } = this.mesh.material.uniforms.size!.value as THREE.Vector2;
+    const foot = this.mesh.getWorldPosition(HERE), wide = x * 0.62 + y * 0.12;
+    // A little of it while the fire is small, and more as it is fed.
+    const strong = 0.08 + 0.05 * (this.mesh.material.uniforms.heat!.value as number);
+    shimmer.add(camera, FLOW.copy(foot).add(this.spine[2]!), GUST.copy(foot).addScaledVector(this.spine[NODES - 1]!, 1.55), wide, wide * strong, { over });
   }
 }

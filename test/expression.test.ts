@@ -9,13 +9,13 @@ import { kestrelLooks, kestrelMouth } from '../src/render/kestrelLooks';
 import type { Edges } from '../src/render/mouth';
 import { Lids, tuskLooks, tuskMouth } from '../src/render/tuskLooks';
 
-const body = new Body(new THREE.Group(), bodyData), level = body.size.head.eyes;
+const body = new Body(new THREE.Group(), bodyData), { eyes: level, held } = body.size.head;
 
 const LOOK_IDS: LookId[] = ['smirk', 'stare', 'wince', 'cry', 'blink', 'shout'];
 
 function start() {
   const mouth = kestrelMouth(body), face = new THREE.Mesh(body.geometry('head')), lashes = new THREE.Mesh(body.geometry('lashes'));
-  const expression = new Expression(kestrelLooks({ face, lashes, mouth }, level), mouth);
+  const expression = new Expression(kestrelLooks({ face, lashes, mouth }, { eyes: level, held }), mouth);
   /** Lets time pass, and returns how strongly each look was shown at most. They run about unless told otherwise, so they don't blink. */
   const seconds = (time: number, mood: Partial<Mood> = {}, straining = false, crying = 0, calling = 0) => {
     const most = { smirk: 0, stare: 0, wince: 0, cry: 0, blink: 0, shout: 0 };
@@ -33,7 +33,7 @@ const STILL = { vel: { x: 0, z: 0 } };
 /** Where a point is while a look is shown this strongly: her right, up and forwards. */
 function place(geometry: THREE.BufferGeometry, i: number, look = 0, share = 0): [number, number, number] {
   const at = geometry.getAttribute('position'), by = geometry.morphAttributes.position![look]!;
-  return [(at.getX(i) + share * by.getX(i)) / UNIT, (at.getY(i) + share * by.getY(i) - level) / UNIT, -(at.getZ(i) + share * by.getZ(i)) / UNIT];
+  return [(at.getX(i) + share * by.getX(i)) / UNIT, (at.getY(i) + share * by.getY(i) - level) / UNIT, (held - at.getZ(i) - share * by.getZ(i)) / UNIT];
 }
 
 describe('what her face shows', () => {
@@ -290,7 +290,7 @@ describe('the shapes of the looks', () => {
     let best = Infinity, forward = 0;
     for (let i = 0; i < eyes.count; i++) {
       const d = (eyes.getX(i) / UNIT - x) ** 2 + ((eyes.getY(i) - level) / UNIT - y) ** 2;
-      if (d < best) [best, forward] = [d, -eyes.getZ(i) / UNIT];
+      if (d < best) [best, forward] = [d, (held - eyes.getZ(i)) / UNIT];
     }
     return best < 2 ? forward : -Infinity;
   };
@@ -309,18 +309,24 @@ describe('the shapes of the looks', () => {
 
   it('swing her whole jaw down from below her ears for a shout, and not only her chin', () => {
     const shout = LOOK_IDS.indexOf('shout'), { geometry } = face;
-    /** The point of her skin that is nearest to a place, at rest and with her mouth open. */
+    const points = Array.from({ length: geometry.getAttribute('position').count }, (_, i) => new THREE.Vector3(...place(geometry, i))), corners = geometry.getIndex()!.array;
+    /** The place on her skin that is nearest to another, at rest and with her mouth open. It can lie anywhere on a triangle. */
     const both = (x: number, y: number, z: number) => {
-      let best = Infinity, found = 0;
-      for (let i = 0; i < geometry.getAttribute('position').count; i++) {
-        const [a, b, c] = place(geometry, i), d = Math.hypot(a - x, b - y, c - z);
-        if (d < best) [best, found] = [d, i];
+      const aim = new THREE.Vector3(x, y, z), triangle = new THREE.Triangle(), at = new THREE.Vector3(), found = new THREE.Vector3(), share = new THREE.Vector3();
+      let best = Infinity, first = 0;
+      for (let i = 0; i < corners.length; i += 3) {
+        triangle.set(points[corners[i]!]!, points[corners[i + 1]!]!, points[corners[i + 2]!]!).closestPointToPoint(aim, at);
+        const d = at.distanceTo(aim);
+        if (d >= best) continue;
+        [best, first] = [d, i];
+        triangle.getBarycoord(found.copy(at), share);
       }
       expect(best).toBeLessThan(5);
-      return [place(geometry, found), place(geometry, found, shout, 1)] as const;
+      const open = [0, 1, 2].map((k) => place(geometry, corners[first + k]!, shout, 1)), [u, v, w] = share.toArray();
+      return [found.toArray(), [0, 1, 2].map((k) => open[0]![k]! * u + open[1]![k]! * v + open[2]![k]! * w)] as const;
     };
     const chin = both(0, -88, 122), side = both(36, -74, 72), corner = both(42, -64, 40), cheek = both(62, -14, 72);
-    const [front, half, back, still] = [chin, side, corner, cheek].map(([rest, open]) => rest[1] - open[1]) as [number, number, number, number];
+    const [front, half, back, still] = [chin, side, corner, cheek].map(([rest, open]) => rest[1] - open[1]!) as [number, number, number, number];
     expect(front).toBeGreaterThan(12);
     expect(half).toBeGreaterThan(front * 0.4);
     expect(half).toBeLessThan(front * 0.7);

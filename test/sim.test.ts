@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { firstSolidHit, PLAYER_RADIUS, segmentVsSolid, SPACE_REACH, spaceAround, topAt } from '../src/sim/collision';
-import { BURN, EMBER, OVERCHARGE, OWN_SPELL_BONUS, RAM, SPELLS, type HunterId } from '../src/sim/arsenal';
-import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, lineUp, KILLS_TO_WIN, ranking, stepGame, TICK, type Command, type Game } from '../src/sim/game';
+import { BURN, CRASH, EMBER, OVERCHARGE, OWN_SPELL_BONUS, POUND, RAM, SPELLS, type HunterId } from '../src/sim/arsenal';
+import { carries, createGame as create, eyeOf, IDLE, jumpsLeft, lineUp, KILLS_TO_WIN, ranking, MAX_HEALTH, stepGame, TICK, type Command, type Game, type GameEvent, type Player } from '../src/sim/game';
 import { arena, mews, testRoom, type Room, type Solid } from '../src/sim/room';
 
 const idle: Command = IDLE;
@@ -58,7 +58,7 @@ describe('movement', () => {
     expect(game.players[0]!.pos.z).toBeCloseTo(16 - PLAYER_RADIUS);
   });
 
-  it('walks up the ramp and back down without leaving the ground', () => {
+  it('walks up the stairs and back down without leaving the ground', () => {
     const game = at(0, 0, 8);
     run(game, 1, { moveY: 1 }, () => expect(game.players[0]!.grounded).toBe(true));
     expect(game.players[0]!.pos.y).toBeCloseTo(1.8);
@@ -66,7 +66,7 @@ describe('movement', () => {
     expect(game.players[0]!.pos.y).toBeCloseTo(0);
   });
 
-  it('cannot enter a ramp from its side', () => {
+  it('cannot enter a flight of stairs from its side', () => {
     const game = at(-4, 0, 2);
     run(game, 1, { moveX: 1 });
     expect(game.players[0]!.pos.x).toBeLessThanOrEqual(-1.5 - PLAYER_RADIUS + 1e-6);
@@ -218,11 +218,11 @@ describe('shooting', () => {
     expect(target.health).toBe(60);
   });
 
-  it('blocks shots with solid ramps but lets them pass above the slope', () => {
-    const ramp: Solid = {
+  it('blocks what is aimed at a solid flight of stairs but lets it pass above the slope', () => {
+    const stairs: Solid = {
       min: { x: 0, y: 0, z: 0 }, max: { x: 4, y: 2, z: 2 }, rise: '+x', style: 'platform',
     };
-    const shot = (y: number) => segmentVsSolid({ x: -1, y, z: 1 }, { x: 5, y, z: 1 }, ramp);
+    const shot = (y: number) => segmentVsSolid({ x: -1, y, z: 1 }, { x: 5, y, z: 1 }, stairs);
     expect(shot(1)).toBeCloseTo(0.5);
     expect(shot(2.1)).toBeNull();
     expect(firstSolidHit({ x: 0, y: 1, z: 14 }, { x: 0, y: 1, z: 13 }, testRoom.solids)).toBeNull();
@@ -359,6 +359,52 @@ describe('spells', () => {
     expect(target.burn).toBeNull();
   });
 
+  /** The height and distance of a blast jump: a run ahead if there is a `pace`, then an Ember straight down in mid-jump. */
+  function blastJump(hunter: HunterId, charge: number, pace = 0) {
+    const game = createGame({ ...arena, solids: [arena.solids[0]!], pads: [], pickups: [] }, hunter), p = game.players[0]!;
+    p.pos = { x: 0, y: 0, z: 15 };
+    p.spell = 'ember';
+    p.ammo.ember = 1;
+    const cmd = { pitch: -1.5, moveY: pace };
+    if (charge) run(game, charge, { pitch: -1.5, charge: true });
+    run(game, 0.05, { ...cmd, jump: true, charge: charge > 0 });
+    let top = 0;
+    run(game, 3, { ...cmd, fire: !charge }, () => (top = p.grounded ? top : Math.max(top, p.pos.y)));
+    return { top, health: p.health };
+  }
+
+  it('throws its caster onto a balcony, and a charged one throws tusk further', () => {
+    const kestrel = blastJump('kestrel', 0), tusk = blastJump('tusk', 0), charged = blastJump('tusk', EMBER.chargeTime + 0.1);
+    for (const { top } of [kestrel, tusk]) {
+      expect(top).toBeGreaterThan(3.8);
+      expect(top).toBeLessThan(5);
+    }
+    expect(charged.top).toBeGreaterThan(tusk.top + 2);
+    expect(tusk.health).toBeLessThan(MAX_HEALTH);
+    expect(kestrel.health).toBeCloseTo(tusk.health);
+    // Slightly more, with no burn after it.
+    expect(charged.health).toBeLessThan(tusk.health);
+    expect(charged.health).toBeGreaterThanOrEqual(MAX_HEALTH - EMBER.chargedSelfDamage);
+  });
+
+  it('keeps the speed of a blast jump while steering along, and still lets them turn back', () => {
+    const fly = (moveY: number) => {
+      const game = at(0, 0, 14), p = game.players[0]!;
+      run(game, 0.2, { moveY: 1 });
+      // From a blast behind them.
+      game.shots.push({ id: 1, owner: 0, kind: 'ember', pos: { x: 0, y: 0.1, z: p.pos.z + 1 }, vel: { x: 0, y: -20, z: 0 }, life: 1, damage: 1, size: 0.1, radius: EMBER.radius, burn: 0, charge: 0, over: false });
+      run(game, 0.05, { moveY });
+      const speed = -p.vel.z;
+      run(game, 0.3, { moveY });
+      expect(p.grounded).toBe(false);
+      return { speed, after: -p.vel.z };
+    };
+    const along = fly(1), against = fly(-1);
+    expect(along.speed).toBeGreaterThan(8.5);
+    expect(along.after).toBeGreaterThanOrEqual(along.speed - 0.01);
+    expect(against.after).toBeLessThan(against.speed - 5);
+  });
+
   it('hits instantly with the ray', () => {
     const game = createGame(testRoom);
     game.players[0]!.ammo.ray = 1;
@@ -419,6 +465,135 @@ describe('movement forms', () => {
     run(game, 0.6, { fire: true });
     expect(game.targets[0]!.health).toBe(10);
     expect(game.players[0]!.pos.z).toBeLessThan(9);
+  });
+
+  /** Tusk and Kestrel on open ground, with her three metres ahead of him. */
+  function faceOff(): Game {
+    const game = create(testRoom, [{ name: 'You', hunter: 'tusk' }, { name: 'Kestrel', hunter: 'kestrel' }]);
+    game.targets = [];
+    Object.assign(game.players[0]!, { pos: { x: 4, y: 0, z: 12 }, yaw: 0, shield: 0 });
+    Object.assign(game.players[1]!, { pos: { x: 4, y: 0, z: 9 }, shield: 0 });
+    stepGame(game, [{ ...idle, form: true }, idle]);
+    return game;
+  }
+
+  it('throws whoever the boar hits ahead of him, and slows him down', () => {
+    const game = faceOff(), [boar, victim] = game.players as [Player, Player];
+    const slams: GameEvent[] = [];
+    let top = 0, fastest = 0;
+    for (let i = 0; i < 60; i++) {
+      stepGame(game, [{ ...idle, fire: i === 0 }, idle]);
+      slams.push(...game.events.filter((e) => e.type === 'slam'));
+      if (slams.length) fastest = Math.max(fastest, Math.hypot(boar.vel.x, boar.vel.z));
+      top = Math.max(top, victim.pos.y);
+    }
+    expect(slams).toHaveLength(1);
+    expect(slams[0]).toMatchObject({ by: 0, victim: 1 });
+    expect(victim.health).toBe(MAX_HEALTH - RAM.damage);
+    expect(top).toBeGreaterThan(0.4);
+    expect(9 - victim.pos.z).toBeGreaterThan(4);
+    // They fly clear of him instead of being run through.
+    expect(victim.pos.z).toBeLessThan(boar.pos.z - 1);
+    expect(fastest).toBeLessThan(RAM.push);
+  });
+
+  it('neither hurts nor throws someone who has only just come back', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    victim.shield = 5;
+    for (let i = 0; i < 30; i++) {
+      stepGame(game, [{ ...idle, fire: i === 0 }, idle]);
+      expect(game.events.some((e) => e.type === 'slam')).toBe(false);
+    }
+    expect(victim.pos.z).toBeCloseTo(9);
+    expect(victim.health).toBe(MAX_HEALTH);
+  });
+
+  type Shock = Extract<GameEvent, { type: 'shock' }>;
+  const DEGREE = Math.PI / 180;
+  /** The boar charges from a place, facing north unless `yaw` turns him, with a wall behind him at z = 16. Returns the shockwaves of a second. */
+  function charge(game: Game, from: { x: number; y: number; z: number }, cmd: Partial<Command>): Shock[] {
+    const shocks: Shock[] = [], boar = game.players[0]!;
+    Object.assign(boar, { pos: { ...from }, grounded: from.y === 0, shield: 0, vel: { x: 0, y: 0, z: 0 }, ramCooldown: 0 });
+    for (let i = 0; i < 60; i++) {
+      stepGame(game, [{ ...idle, ...cmd, fire: i === 0 }, idle]);
+      shocks.push(...game.events.filter((e) => e.type === 'shock'));
+    }
+    return shocks;
+  }
+
+  it('sends out a shockwave from a wall that the boar hits nearly head-on, and only then', () => {
+    const slanted = (degrees: number, from = { x: 4, y: 0, z: 12.5 }) => charge(faceOff(), from, { yaw: Math.PI + degrees * DEGREE });
+    for (const degrees of [0, 10, -10, 30, -30]) expect(slanted(degrees), `${degrees}`).toHaveLength(1);
+    for (const degrees of [40, -40, 60, 80, 90, -90]) expect(slanted(degrees), `${degrees}`).toHaveLength(0);
+    // Along the wall, touching it and turned into it a little.
+    for (const degrees of [85, 90, -85]) expect(slanted(degrees, { x: 0, y: 0, z: 16 - PLAYER_RADIUS }), `${degrees}`).toHaveLength(0);
+    // Without a run-up there is no force in it, and out in the open there is nothing to hit.
+    expect(slanted(0, { x: 4, y: 0, z: 16 - PLAYER_RADIUS - 0.3 })).toHaveLength(0);
+    expect(slanted(0, { x: 4, y: 0, z: 2 })).toHaveLength(0);
+  });
+
+  it('hurts whoever is near that wall less than a direct hit would, and throws them away from it', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    Object.assign(victim, { pos: { x: 6, y: 0, z: 15 } });
+    expect(charge(game, { x: 4, y: 0, z: 12.5 }, { yaw: Math.PI })).toHaveLength(1);
+    const lost = MAX_HEALTH - victim.health;
+    expect(lost).toBeGreaterThan(8);
+    expect(lost).toBeLessThanOrEqual(CRASH.damage);
+    expect(CRASH.damage).toBeLessThan(RAM.damage);
+    expect(victim.pos.x).toBeGreaterThan(7);
+    expect(game.players[0]!.health).toBe(MAX_HEALTH);
+    const far = faceOff();
+    Object.assign(far.players[1]!, { pos: { x: 9, y: 0, z: 15 } });
+    charge(far, { x: 4, y: 0, z: 12.5 }, { yaw: Math.PI });
+    expect(far.players[1]!.health).toBe(MAX_HEALTH);
+  });
+
+  it('adds no shockwave to a direct hit', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    Object.assign(victim, { pos: { x: 4, y: 0, z: 14.8 } });
+    expect(charge(game, { x: 4, y: 0, z: 12.5 }, { yaw: Math.PI })).toHaveLength(0);
+    expect(victim.health).toBe(MAX_HEALTH - RAM.damage);
+  });
+
+  it('dives at the ground when he aims down in the air, harder and wider from higher up', () => {
+    const down = { yaw: 0, pitch: -80 * DEGREE };
+    const waves = [1.2, 3, 6].map((y) => {
+      const game = faceOff(), victim = game.players[1]!;
+      Object.assign(victim, { pos: { x: 5.8, y: 0, z: 12 } });
+      const [shock, ...more] = charge(game, { x: 4, y, z: 12 }, down);
+      expect(more).toHaveLength(0);
+      expect(shock!.pos.y).toBeCloseTo(0);
+      return { radius: shock!.radius, lost: MAX_HEALTH - victim.health };
+    });
+    for (const key of ['radius', 'lost'] as const) {
+      expect(waves[1]![key]).toBeGreaterThan(waves[0]![key]);
+      expect(waves[2]![key]).toBeGreaterThan(waves[1]![key]);
+    }
+    expect(waves[2]!.radius).toBeCloseTo(POUND.most.radius);
+    expect(waves[2]!.lost).toBeLessThan(RAM.damage);
+  });
+
+  it('charges as ever on the ground, off a low step, or without aiming far enough down', () => {
+    const dives = (y: number, degrees: number) => charge(faceOff(), { x: 4, y, z: 12 }, { pitch: -degrees * DEGREE }).length;
+    expect(dives(0, 80)).toBe(0);
+    expect(dives(0.3, 80)).toBe(0);
+    expect(dives(3, 25)).toBe(0);
+    expect(dives(3, 40)).toBe(1);
+  });
+
+  it('hits someone he dives onto once, not again with the shockwave', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    Object.assign(victim, { pos: { x: 4, y: 0, z: 12 } });
+    expect(charge(game, { x: 4, y: 5, z: 12 }, { pitch: -85 * DEGREE })).toHaveLength(1);
+    expect(victim.health).toBe(MAX_HEALTH - RAM.damage);
+  });
+
+  it('leaves someone behind cover alone', () => {
+    const game = faceOff(), victim = game.players[1]!;
+    // The crate is between them.
+    Object.assign(victim, { pos: { x: -8, y: 0, z: 2.4 } });
+    expect(charge(game, { x: -8, y: 0, z: 8.5 }, { yaw: 0 })).toHaveLength(1);
+    expect(victim.health).toBe(MAX_HEALTH);
   });
 });
 
@@ -506,15 +681,16 @@ describe('matches', () => {
     expect(b.hits).toBe(0);
   });
 
-  it('burns the caster with their own charged ember, and gives nobody the point', () => {
+  it('hurts the caster with their own charged ember without burning them, and gives nobody the point', () => {
     const game = duel();
     const b = game.players[1]!;
     b.health = 60;
     // The first cast comes with the press and the second with the release.
     castAtFloor(game, 2);
-    expect(b.burn?.by).toBe(1);
+    expect(b.health).toBeLessThan(60);
+    expect(b.burn).toBeNull();
     b.health = 1;
-    for (let i = 0; i < 60; i++) stepGame(game, [idle, idle]);
+    castAtFloor(game, 2);
     expect(b).toMatchObject({ deaths: 1, kills: 0, burn: null });
     expect(game.players[0]!.kills).toBe(0);
   });
@@ -554,10 +730,10 @@ describe('space around an animal', () => {
     expect(across.headroom).toBeCloseTo(1.25);
   });
 
-  it('does not take a slope or a ceiling high over the floor for a tunnel', () => {
+  it('does not take stairs or a ceiling high over the floor for a tunnel', () => {
     for (const { solids } of [arena, mews]) {
-      for (const slope of solids.filter((s) => s.rise)) {
-        const [x, z] = [(slope.min.x + slope.max.x) / 2, (slope.min.z + slope.max.z) / 2], y = topAt(slope, x, z);
+      for (const flight of solids.filter((s) => s.rise)) {
+        const [x, z] = [(flight.min.x + flight.max.x) / 2, (flight.min.z + flight.max.z) / 2], y = topAt(flight, x, z);
         if (firstSolidHit({ x, y: y + 0.1, z }, { x, y: y + 4, z }, solids) !== null) continue;
         for (const [side, up] of [['x', '+x'], ['x', '-x'], ['z', '+z'], ['z', '-z']] as const) {
           const uphill = { ...still, [side]: up[0] === '+' ? 13 : -13 };

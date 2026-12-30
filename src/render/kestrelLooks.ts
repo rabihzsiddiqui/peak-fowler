@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Body } from './body';
 import { bend, type LookId } from './expression';
 import { LOWER, UNIT, UPPER } from './face';
-import { type Along, type Inside, isLow, type Lips, openMouth, part } from './mouth';
+import { line, parting, WIDE } from './lips';
+import { type Along, type Inside, isLow, type Lips, openMouth, part, type Scale } from './mouth';
 
 /*
  * How Kestrel's face moves for each of her looks: a smirk as she fires, a hard stare while a charge builds, a shout as she
@@ -52,32 +53,19 @@ const LOOKS: Record<LookId, Look> = {
   shout: { inner: [-6.8, -6.8], outer: [2.4, 2.4], pinch: 2.8, upper: [0.08, 0.08], lower: [0.24, 0.24], cheek: [1.1, 1.1], out: [1.6, 1.6], up: [0, 0], middle: 0, press: 0, open: 8, lift: 2.6 },
 };
 
-/** A smooth line through points that go from left to right. */
-function line(points: [number, number][]): (x: number) => number {
-  const slope = points.map((_, i) => {
-    const a = points[Math.max(0, i - 1)]!, b = points[Math.min(points.length - 1, i + 1)]!;
-    return (b[1] - a[1]) / (b[0] - a[0]);
-  });
-  return (x) => {
-    const i = points.findIndex(([at]) => at >= x);
-    if (i <= 0) return points.at(i ? -1 : 0)![1];
-    const [x0, y0] = points[i - 1]!, [x1, y1] = points[i]!, long = x1 - x0, t = (x - x0) / long;
-    return y0 * (1 + 2 * t) * (1 - t) ** 2 + slope[i - 1]! * long * t * (1 - t) ** 2 + y1 * t * t * (3 - 2 * t) + slope[i]! * long * t * t * (t - 1);
-  };
-}
 /** The edges of the lids. In the picture of her face y points down. */
 const upperLid = line(UPPER.map(([x, y]) => [x, -y])), lowerLid = line(LOWER.map(([x, y]) => [x, -y]));
 
-/** Her lips part along the line painted between them in face.ts. */
+/** Her lips part along the line painted between them. */
 const LIPS: Lips = {
-  line: line([[0, -60.1], [3.7, -60.4], [7.8, -60.3], [12.2, -59.7], [17, -58.8]]),
-  half: 15.4, cut: 17.2, front: 100, thick: [4, 8], reach: [13, 16, 22], corner: 0.4, soft: 1.6,
+  line: parting,
+  half: 15.6 * WIDE, cut: 17.4 * WIDE, front: 100, thick: [4.3, 8.8], reach: [13, 16, 22], corner: 0.4, soft: 1.6,
 };
 const MOUTH: Inside = {
   deep: 36, roof: 8, floor: 8,
   rows: [
-    { low: false, count: 0, half: 17.2, arch: 3, front: 127, root: -54, edge: -62.6, curve: -0.6, thick: 2.4, point: 0, uneven: 0 },
-    { low: true, count: 0, half: 16.6, arch: 3, front: 125.5, root: -70, edge: -60, curve: 0.6, thick: 2.2, point: 0, uneven: 0 },
+    { low: false, count: 0, half: 17.2 * WIDE, arch: 3, front: 127, root: -54, edge: -62.6, curve: -0.6, thick: 2.4, point: 0, uneven: 0 },
+    { low: true, count: 0, half: 12.5 * WIDE, arch: 4, front: 125.5, root: -69, edge: -60, curve: 0.6, thick: 2.2, point: 0, uneven: 0 },
   ],
   tongue: { at: [0, -64, 106], size: [10.5, 6.5, 15] },
   colors: { lip: 0xb04552, flesh: 0x7c2632, throat: 0x24080e, tooth: 0xffffff, tongue: 0xc45360 },
@@ -131,7 +119,7 @@ function shift(look: Look, x: number, y: number, stiff: boolean, out: THREE.Vect
   const cheek = of(look.cheek) * bump(a - 36, 17) * bump(y + 27, 13);
 
   // The corners of the mouth carry the skin around them along, further up the cheek than down to the chin.
-  const u = a / 17, near = bump(y + 60, y > -60 ? 17 : 12);
+  const u = a / (17 * WIDE), near = bump(y + 60, y > -60 ? 17 : 12);
   const across = Math.sign(x) * of(look.out) * u * Math.exp((1 - u * u) / 2) * near;
   const curl = (of(look.up) * u * u * Math.exp(1 - u * u) + look.middle * bump(x, 9)) * near;
   const thin = -look.press * (y + 60.3) * bump(y + 60.3, 8) * bump(x, 24);
@@ -155,14 +143,17 @@ function openJaw(look: Look, x: number, y: number, z: number, low: boolean, with
 }
 
 /** Opens her mouth, and returns what is inside. */
-export const kestrelMouth = (body: Body): THREE.Mesh => openMouth(body, 'head', { unit: UNIT, middle: body.size.head.eyes }, LIPS, MOUTH);
+type Head = Pick<Body['size']['head'], 'eyes' | 'held'>;
+const scaleOf = ({ eyes, held }: Head): Scale => ({ unit: UNIT, middle: eyes, behind: held });
 
-/** Gives her face its looks, and returns the parts that show them. `eyes` is the height of her eyes. */
-export function kestrelLooks({ face, lashes, mouth }: { face: THREE.Mesh; lashes: THREE.Mesh; mouth: THREE.Mesh }, eyes: number): THREE.Mesh[] {
+export const kestrelMouth = (body: Body): THREE.Mesh => openMouth(body, 'head', scaleOf(body.size.head), LIPS, MOUTH);
+
+/** Gives her face its looks, and returns the parts that show them. */
+export function kestrelLooks({ face, lashes, mouth }: { face: THREE.Mesh; lashes: THREE.Mesh; mouth: THREE.Mesh }, head: Head): THREE.Mesh[] {
   const parts = [face, lashes, mouth];
   for (const part of parts) {
     const { geometry } = part, along = geometry.userData.along as Along[] | undefined;
-    bend(part, Object.keys(LOOKS) as LookId[], { unit: UNIT, middle: eyes }, (id, x, y, z, out, point) => {
+    bend(part, Object.keys(LOOKS) as LookId[], scaleOf(head), (id, x, y, z, out, point) => {
       const look = LOOKS[id], of = along?.[point];
       out.set(0, 0, 0);
       // Bone doesn't bend.

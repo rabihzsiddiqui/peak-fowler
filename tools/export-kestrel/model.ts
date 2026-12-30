@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { Body } from '../../src/render/body';
+import type { Sheet } from '../../src/render/fabric';
+import { gemstone } from '../../src/render/gem';
 import { Hero } from '../../src/render/hero';
 import { HOLDERS } from '../../src/render/skirt';
 
 /*
- * Kestrel as she stands at rest, in plain meshes on one skeleton. In the game her hair, jewellery and heels hang from bones,
- * her clothes bend with simulated cloth, and her head is drawn 1.2 times as large as it is stored. Here all of that is worked
- * into the points, so that nothing depends on the game any more.
+ * Kestrel as she stands at rest, in plain meshes on one skeleton. In the game her hair hangs from a bone, her skirt and cape
+ * bend with simulated cloth, and her head is drawn larger than it is stored. Here all of that is worked into the points, so that
+ * nothing depends on the game any more.
  *
  * The game has her facing -z. Files of this kind have people facing +z, so everything is turned half way round.
  */
@@ -21,13 +23,11 @@ type Weights = [bone: string, share: number][];
 /** How a point gets to where it is at rest, and which bones it goes with from there. The place is in the game's space. */
 type Skinning = (point: number) => { matrix: THREE.Matrix4; weights: (at: THREE.Vector3) => Weights };
 
-const FLAT = { chest: 'spine_03', hips: 'pelvis' };
-const sideOf = (x: number) => (x > 0 ? 'r' : 'l');
 
 /** The skirt hangs from her hips, and goes along with the thighs further down. */
 function skirtWeights({ x, y }: THREE.Vector3): Weights {
   const thigh = 0.8 * smoothstep(1 - y, 0.02, 0.3), right = smoothstep(x, -0.1, 0.1);
-  return [[FLAT.hips, 1 - thigh], ['thigh_l', thigh * (1 - right)], ['thigh_r', thigh * right]];
+  return [['pelvis', 1 - thigh], ['thigh_l', thigh * (1 - right)], ['thigh_r', thigh * right]];
 }
 
 /** Points that are moved by several matrices at once, as a graphics card does it. */
@@ -62,6 +62,18 @@ function pieces(geometry: THREE.BufferGeometry): number[][] {
   return [...groups.values()];
 }
 
+/** Pieces whose numbers lie between each other's were cut from one panel, and stay together. */
+function panelsOf(geometry: THREE.BufferGeometry): number[][] {
+  const panels: number[][] = [];
+  let last = -1;
+  for (const points of pieces(geometry)) {
+    if (points[0]! < last) panels.at(-1)!.push(...points);
+    else panels.push(points);
+    last = Math.max(last, points.at(-1)!);
+  }
+  return panels;
+}
+
 /** A copy of some of a shape's points and the triangles between them. */
 function only(geometry: THREE.BufferGeometry, points: number[]): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry(), place = new Map(points.map((point, i) => [point, i])), index = geometry.getIndex()!;
@@ -77,16 +89,65 @@ function only(geometry: THREE.BufferGeometry, points: number[]): THREE.BufferGeo
   return out;
 }
 
-export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[]; bones: THREE.Bone[] } {
+// ---- Cloth as bones, for games that don't simulate any ----
+
+/** Which points of the moving cloth become bones, in steps across and up. Those between them would hardly be missed. */
+const KEPT = {
+  skirt: { hangs: 'pelvis', columns: Array.from({ length: 12 }, (_, i) => i * 2), rows: [0, 1, 2, 3, 5, 7] },
+  cape: { hangs: 'spine_03', columns: [0, 1, 3, 4, 6, 7], rows: [0, 2, 3, 4, 6, 8] },
+};
+type Garment = keyof typeof KEPT;
+
+/** One point of the cloth as a bone. */
+export interface Thread {
+  bone: string;
+  garment: Garment;
+  /** Its number in the game's cloth. */
+  point: number;
+  /** Where it is at rest and which way it is turned there, in the game's space. */
+  rest: THREE.Matrix4;
+  /** From the bone it hangs from to there. */
+  hangs: THREE.Matrix4;
+}
+const HALF_TURN = new THREE.Matrix4().makeRotationY(Math.PI);
+/** The same matrix after everything was turned half way round. */
+const aboutAll = (m: THREE.Matrix4) => m.premultiply(HALF_TURN).multiply(HALF_TURN);
+/** Where a thread is now, seen from the bone it hangs from. */
+export const threadNow = ({ garment, point, rest, hangs }: Thread, hero: Hero) => aboutAll(new THREE.Matrix4().fromArray(hero['outfit'][garment].threads.boneMatrices!, point * 16).premultiply(hangs).multiply(rest));
+
+function threadsOf(body: Body, garment: Garment, sheet: Sheet): Thread[] {
+  const { hangs, columns, rows } = KEPT[garment], { columns: all } = sheet.cut;
+  return rows.flatMap((row) => columns.map((column) => {
+    const point = row * all + column, frame = sheet['frames'].subarray(point * 9, point * 9 + 9), way = (k: number) => new THREE.Vector3().fromArray(frame, k * 3);
+    return {
+      bone: `${garment}_${String(column + 1).padStart(2, '0')}_${row + 1}`, garment, point,
+      rest: new THREE.Matrix4().makeBasis(way(0), way(1), way(2)).setPosition(new THREE.Vector3().fromArray(sheet['rest'], point * 3)),
+      hangs: new THREE.Matrix4().makeTranslation(body.rest.get(hangs)!.start.clone().negate()),
+    };
+  }));
+}
+/** What the kept points around it take over from a point of the cloth. */
+function takenOver(garment: Garment, { cut: { columns: all, closed } }: Sheet, point: number): Weights {
+  const { columns, rows } = KEPT[garment], column = point % all, row = (point - column) / all;
+  const around = (kept: number[], at: number, wraps: boolean): [number, number][] => {
+    const next = kept.findIndex((x) => x >= at), to = next < 0 ? kept[0]! + all : kept[next]!, from = next < 0 ? kept.at(-1)! : to === at ? at : kept[next - 1] ?? kept.at(-1)! - all;
+    if (from === to) return [[at, 1]];
+    const t = (at - from) / (to - from), inside = (x: number) => (wraps ? (x + all) % all : x);
+    return [[inside(from), 1 - t], [inside(to), t]];
+  };
+  return around(rows, row, false).flatMap(([y, a]) => around(columns, column, closed).map(([x, b]): Weights[number] => [`${garment}_${String(x + 1).padStart(2, '0')}_${y + 1}`, a * b]));
+}
+
+/** With `moving` her skirt and cape get bones of their own, which the game's cloth can be written down in. Without, they go along with her body. */
+export function buildModel(moving = false): { model: THREE.Group; meshes: THREE.SkinnedMesh[]; bones: THREE.Bone[]; threads: Thread[] } {
   const hero = new Hero();
   const body: Body = hero['body'], outfit = hero['outfit'], figure = hero['figure'];
 
-  // Her clothes settle over her body as it stands at rest. Her arms are measured from hanging straight down.
-  for (const arm of hero['arms']) arm.swing.copy(arm['hang'].upper).invert();
+  // Her clothes settle over her body as it stands at rest.
   const stillness = new THREE.Vector3();
   for (let i = 0; i < 300; i++) {
     hero['still'] = 1 / 60;
-    hero['sway'](stillness);
+    hero['sway'](stillness, 0);
   }
   hero.group.updateMatrixWorld(true);
 
@@ -105,6 +166,15 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
   const model = new THREE.Group();
   model.name = 'Kestrel';
   model.add(root);
+  model.updateMatrixWorld(true);
+  const threads = moving ? (['skirt', 'cape'] as const).flatMap((garment) => threadsOf(body, garment, outfit[garment])) : [];
+  for (const { bone: name, garment, rest, hangs } of threads) {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    aboutAll(hangs.clone().multiply(rest)).decompose(bone.position, bone.quaternion, bone.scale);
+    bones[number.get(KEPT[garment].hangs)!]!.add(bone);
+    number.set(name, bones.push(bone) - 1);
+  }
   model.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
 
@@ -191,10 +261,6 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
   const all: THREE.Mesh[] = [];
   figure.traverse((object) => { if ((object as THREE.Mesh).isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) all.push(object as THREE.Mesh); });
   const standard = (mesh: THREE.Mesh) => mesh.material as THREE.MeshStandardMaterial;
-  const under = (bone: string) => {
-    const anchors = body.bones.get(bone)!.children.filter((child) => !(child as THREE.Bone).isBone);
-    return all.filter((mesh) => !(mesh as THREE.SkinnedMesh).isSkinnedMesh && anchors.some((anchor) => { let up: THREE.Object3D | null = mesh; while (up && up !== anchor) up = up.parent; return !!up; }));
-  };
 
   // What bends with her body.
   const names = [...body.bones.keys()];
@@ -205,9 +271,33 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
       return { matrix, weights: () => list.map(([bone, share]) => [names[bone]!, share]) };
     };
   };
-  const bent = (mesh: THREE.Mesh, name: string, look: string) => add(name, look, [{ geometry: mesh.geometry, skinning: worn(mesh.geometry) }], standard(mesh));
-  const wear = (part: string, name: string, look: string) => bent(all.find(({ geometry }) => geometry === body.geometry(part))!, name, look);
-  wear('skin', 'Body', 'M_Skin');
+  const bent = (mesh: THREE.Mesh, name: string, look: string, points?: number[]) => {
+    const geometry = points ? only(mesh.geometry, points) : mesh.geometry;
+    add(name, look, [{ geometry, skinning: worn(geometry) }], standard(mesh));
+  };
+  const part = (name: string) => all.find(({ geometry }) => geometry === body.geometry(name))!;
+  const wear = (name: string, as: string, look: string) => bent(part(name), as, look);
+  /** Which bone holds most of some points, and which side they are on. */
+  const holder = (geometry: THREE.BufferGeometry, points: number[]): { bone: string; side: string } => {
+    const bones = geometry.getAttribute('skinIndex'), shares = geometry.getAttribute('skinWeight'), place = geometry.getAttribute('position'), sums = new Map<string, number>();
+    let x = 0;
+    for (const i of points) {
+      x += place.getX(i);
+      for (let k = 0; k < 4; k++) sums.set(names[bones.getComponent(i, k)]!, (sums.get(names[bones.getComponent(i, k)]!) ?? 0) + shares.getComponent(i, k));
+    }
+    return { bone: [...sums].sort((a, b) => b[1] - a[1])[0]![0], side: x > 0 ? 'R' : 'L' };
+  };
+  /** One mesh as several, each made of the pieces that get the same name. */
+  const parted = (mesh: THREE.Mesh, look: string | ((name: string) => string), call: (held: { bone: string; side: string }, points: number[]) => string) => {
+    const lists = new Map<string, number[]>();
+    for (const points of pieces(mesh.geometry)) {
+      const name = call(holder(mesh.geometry, points), points);
+      lists.set(name, [...(lists.get(name) ?? []), ...points]);
+    }
+    for (const [name, points] of lists) bent(mesh, name, typeof look === 'string' ? look : look(name), points.sort((a, b) => a - b));
+  };
+  // Clothes cover the rest of her, so there is no skin under them.
+  wear('skin', 'Hands', 'M_Skin');
   wear('head', 'Head', 'M_Face');
   wear('eyes', 'Eyes', 'M_Eyes');
   wear('lashes', 'Lashes', 'M_Lashes');
@@ -217,33 +307,47 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
     add(name, look, [{ geometry, skinning: worn(geometry) }], standard(mouth));
   });
 
-  // What hangs from a bone.
-  const hung = (name: string, look: string, held: [bone: string, meshes: THREE.Mesh[]][]) => {
-    const parts = held.flatMap(([bone, list]) => list.map((mesh) => ({ geometry: mesh.geometry, skinning: () => ({ matrix: mesh.matrixWorld, weights: () => [[bone, 1]] as Weights }) })));
-    add(name, look, parts, standard(held[0]![1][0]!));
-  };
-  hung('Hair', 'M_Hair', [['head', under('head')]]);
-  wear('bodice', 'Bodice', 'M_Bodice');
-  wear('piping', 'Bodice_Piping', 'M_Piping');
-  // The jewel lies on the bodice and bends with it. It is all that her body wears without being a part of its file.
-  const parts = new Set(['skin', 'head', 'eyes', 'lashes', 'bodice', 'piping', 'shoes', 'straps'].map((part) => body.geometry(part)));
-  const [setting, gem] = all.filter((mesh) => (mesh as THREE.SkinnedMesh).skeleton === mouth.skeleton && mesh !== mouth && !parts.has(mesh.geometry)) as [THREE.Mesh, THREE.Mesh];
-  bent(gem, 'Chest_Gem', 'M_Chest_Gem');
-  bent(setting, 'Chest_Gem_Setting', 'M_Chest_Gold');
-  wear('shoes', 'Shoes', 'M_Shoes');
-  wear('straps', 'Shoe_Straps', 'M_Shoes');
-  ([['Shoe_Heels', 'M_Shoes'], ['Shoe_Heel_Tips', 'M_Shoe_Gold']] as const).forEach(([name, look], i) => hung(name, look, ['foot_l', 'foot_r'].map((foot) => [foot, [under(foot)[i]!]])));
-  for (const s of ['l', 'r']) {
-    const S = s.toUpperCase(), hand = `hand_${s}`, [gem, rim, ...chains] = under(hand) as [THREE.Mesh, THREE.Mesh, ...THREE.Mesh[]];
-    hung(`Bangle_${S}`, 'M_Hand_Gold', [[`lowerarm_${s}`, under(`lowerarm_${s}`)]]);
-    hung(`Hand_Gem_${S}`, 'M_Hand_Gem', [[hand, [gem]]]);
-    hung(`Hand_Gem_Setting_${S}`, 'M_Hand_Gold', [[hand, [rim]]]);
-    hung(`Hand_Chains_${S}`, 'M_Hand_Gold', [[hand, chains]]);
-    hung(`Ring_${S}`, 'M_Hand_Gold', [[`ring_01_${s}`, under(`ring_01_${s}`)]]);
-  }
+  // Her hair hangs from a bone.
+  const [hair] = all.filter((mesh) => mesh.parent!.parent === body.bones.get('head')) as [THREE.Mesh];
+  add('Hair', 'M_Hair', [{ geometry: hair.geometry, skinning: () => ({ matrix: hair.matrixWorld, weights: () => [['head', 1]] }) }], standard(hair));
+  // Her leggings are one piece with the bodice.
+  parted(part('bodice'), 'M_Bodice', ({ bone, side }) => (bone.includes('arm') ? `Sleeve_${side}` : 'Bodice'));
+  parted(part('boots'), 'M_Boots', ({ side }) => `Boot_${side}`);
+  // Her gold and her gems lie on all of that and bend with it. They are all that her body wears without being a part of its file.
+  const parts = new Set(['skin', 'head', 'eyes', 'lashes', 'bodice', 'boots'].map((name) => body.geometry(name)));
+  const [gilt, gems] = all.filter((mesh) => body.moves(mesh) && mesh !== mouth && !parts.has(mesh.geometry)) as [THREE.Mesh, THREE.Mesh];
+  if (!standard(gems).map || standard(gilt).metalness < 0.5) throw new Error('Her gold and her gems were made in another order');
+  // The gold around the gem on her chest was made first.
+  const setting = gemstone((_, out) => out.set(0, 0, 0)).gold.getAttribute('position').count;
+  parted(gilt, 'M_Gold', ({ bone, side }, points) => {
+    if (points[0]! < setting) return 'Chest_Gem_Setting';
+    if (bone.startsWith('ring')) return `Ring_${side}`;
+    // The chains are tubes, and the gold around the gem between them is flat.
+    if (bone.startsWith('hand')) return points.length > 40 ? `Hand_Chains_${side}` : `Hand_Gem_Setting_${side}`;
+    if (bone.startsWith('lowerarm')) return `Bangle_${side}`;
+    if (/^(thigh|calf|foot)/.test(bone)) return `Boot_Gold_Trim_${side}`;
+    return bone.startsWith('upperarm') ? `Sleeve_Gold_Trim_${side}` : 'Bodice_Gold_Trim';
+  });
+  parted(gems, 'M_Gem', ({ bone, side }) => (bone.startsWith('hand') ? `Hand_Gem_${side}` : 'Chest_Gem'));
 
+  /** Cloth with bones of its own stays as it was cut, and is held by the points around it. */
+  const threaded = (mesh: THREE.SkinnedMesh, points: number[] | undefined, name: string, look: string) => {
+    const geometry = points ? only(mesh.geometry, points) : mesh.geometry, garment = mesh.skeleton === outfit.skirt.threads ? 'skirt' : 'cape', sheet = outfit[garment], as = new THREE.Matrix4();
+    const bones = geometry.getAttribute('skinIndex'), shares = geometry.getAttribute('skinWeight');
+    const skinning: Skinning = (i) => {
+      const holds = new Map<string, number>();
+      for (let k = 0; k < 4; k++) {
+        const point = bones.getComponent(i, k), share = shares.getComponent(i, k);
+        const list: Weights = point < sheet.spare ? takenOver(garment, sheet, point) : [[HOLDERS[point - sheet.spare]!, 1]];
+        for (const [bone, part] of list) holds.set(bone, (holds.get(bone) ?? 0) + share * part);
+      }
+      return { matrix: as, weights: () => [...holds] };
+    };
+    add(name, look, [{ geometry, skinning }], standard(mesh));
+  };
   // Her clothes, each piece on its own.
   const cloth = (mesh: THREE.SkinnedMesh, points: number[] | undefined, name: string, look: string, weights: (at: THREE.Vector3, list: [bone: number, share: number][]) => Weights) => {
+    if (moving) return threaded(mesh, points, name, look);
     const geometry = points ? only(mesh.geometry, points) : mesh.geometry, held = mesh.skeleton.boneMatrices!;
     const blend = blended(geometry, (bone, out) => out.fromArray(held, bone * 16).premultiply(mesh.matrixWorld));
     const skinning: Skinning = (i) => {
@@ -252,29 +356,29 @@ export function buildModel(): { model: THREE.Group; meshes: THREE.SkinnedMesh[];
     };
     add(name, look, [{ geometry, skinning }], standard(mesh));
   };
-  const [panels, gold] = outfit.hips.children.filter((child): child is THREE.SkinnedMesh => (child as THREE.SkinnedMesh).isSkinnedMesh) as [THREE.SkinnedMesh, THREE.SkinnedMesh];
+  const on = ({ threads }: { threads: THREE.Skeleton }) => all.filter((mesh) => (mesh as THREE.SkinnedMesh).skeleton === threads) as THREE.SkinnedMesh[];
+  const [panels, gold] = on(outfit.skirt) as [THREE.SkinnedMesh, THREE.SkinnedMesh], [tails] = on(outfit.cape) as [THREE.SkinnedMesh];
   // The top of the skirt is held by her own bones, and the rest by the moving sheet.
   const held = (at: THREE.Vector3, list: [bone: number, share: number][]): Weights => {
     const shares = new Map<string, number>(), { spare } = outfit.skirt;
     for (const [bone, share] of list) for (const [name, part] of bone < spare ? skirtWeights(at) : [[HOLDERS[bone - spare]!, 1] as const]) shares.set(name, (shares.get(name) ?? 0) + share * part);
     return [...shares];
   };
-  // In the order of the pattern in skirt.ts, where her right side comes first.
-  const sewn = [...['Back_Blue', 'Back_Tail', 'Side_Violet', 'Side_Blue', 'Front_Ivory', 'Back_Ivory', 'Hip_Shield'].flatMap((name) => [`${name}_R`, `${name}_L`]), 'Front_Blue_R', 'Front_Blue_L', 'Front_Ivory_Middle', 'Front_Blue_Middle'];
-  const cutOut = pieces(panels.geometry);
+  // In the order of the pattern in skirt.ts. Of a pair, her right side comes first.
+  const sewn = ['Back_Tail_R', 'Back_Tail_L', 'Back_Ivory_R', 'Back_Ivory_L', 'Front_Blue_R', 'Front_Blue_L', 'Back_Middle_R', 'Back_Middle_L', 'Side_Ivory_R', 'Side_Ivory_L', 'Hip_Shield_R', 'Hip_Shield_L', 'Front_Ivory_Middle', 'Front_Blue_Middle'];
+  const cutOut = panelsOf(panels.geometry);
   if (cutOut.length !== sewn.length) throw new Error(`The skirt has ${cutOut.length} panels, and there are names for ${sewn.length}`);
   cutOut.forEach((points, i) => cloth(panels, points, `Skirt_${sewn[i]}`, 'M_Skirt', held));
   cloth(gold, undefined, 'Skirt_Gold_Trim', 'M_Skirt_Gold', held);
-  const { drape, cape } = outfit, chest = drape.mesh.parent!, tails = chest.children.find((child) => child !== drape.mesh && (child as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
-  cloth(drape.mesh as THREE.SkinnedMesh, undefined, 'Cape_Drape', 'M_Cape', ({ x }, list) => {
-    // Its spare bones are the chest, and for each arm one that turns with it and one that turns 60% as far.
-    let arm = 0;
-    for (const [bone, share] of list) if (bone > cape.spare) arm += share * ((bone - cape.spare) % 2 ? 1 : 0.6);
-    return [[FLAT.chest, 1 - arm], [`upperarm_${sideOf(x)}`, arm]];
-  });
-  pieces(tails.geometry).forEach((points, k) => cloth(tails, points, `Cape_Tail_${k ? 'R' : 'L'}`, 'M_Cape', () => [[FLAT.chest, 1]]));
+  // The cape is sewn onto her shoulders, and hangs from her chest below them.
+  const hung = (at: THREE.Vector3): Weights => {
+    const shoulder = smoothstep(at.y, 1.32, 1.42), near = shoulder ? body.near('bodice', at).holds : [];
+    const chest = near.find(([bone]) => bone === 'spine_03')?.[1] ?? 0;
+    return [['spine_03', 1 - shoulder + chest * shoulder], ...near.filter(([bone]) => bone !== 'spine_03').map(([bone, share]): Weights[number] => [bone, share * shoulder])];
+  };
+  pieces(tails.geometry).forEach((points, k) => cloth(tails, points, `Cape_Tail_${k ? 'R' : 'L'}`, 'M_Cape', hung));
 
-  return { model, meshes, bones };
+  return { model, meshes, bones, threads };
 }
 
 /** Turns a normal with a matrix that turns and resizes evenly. */

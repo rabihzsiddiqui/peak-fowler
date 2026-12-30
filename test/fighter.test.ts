@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Body } from '../src/render/body';
 import { newChange } from '../src/render/change';
-import { Fighter, type Stance, type Style } from '../src/render/fighter';
+import { Fighter, type Style } from '../src/render/fighter';
 import type { Motion } from '../src/render/figure';
+import type { Stance } from '../src/render/stance';
+import type { Swing } from '../src/render/swing';
 import type { Force } from '../src/render/flick';
 import type { SpellId } from '../src/sim/arsenal';
 import type { Player } from '../src/sim/game';
@@ -18,6 +20,8 @@ function makeBody(): Body {
   } as unknown as Body;
 }
 
+/** Arms that swing this far. */
+const swing = (far: number): Swing => ({ ahead: [far, 0, 0, 1.6], past: [0, 0, 0, 1.3], behind: [-far, 0, 0, 1.5], bends: 0.2, trails: 0.1, shoulder: { ahead: 0.3, up: 0.1 } });
 const stance = (right: number, left: number): Stance => ({ right: [right, 0, 0, 0], left: [left, 0, 0, 1], body: [0, 0, 0, 0] });
 const moves = (idle: number) => ({ idle: stance(idle, 0.2), ready: stance(1.3, 0.5), charge: stance(1, 1.2), strike: stance(1.6, -0.5), push: stance(1.5, 1.5), recover: 10 });
 const STYLE: Style = {
@@ -27,9 +31,10 @@ const STYLE: Style = {
     strafe: { cycle: 3.1, ahead: 0.36, behind: 0.44, push: 0.11, swing: [[0.18, -0.22, 0.95], [0.4, 0.2, 1.5], [0.62, 0.66, 1.4], [0.84, 0.62, 0.75]] },
     back: { cycle: 2.8, ahead: 0.42, behind: 0.3, push: 0.12, swing: [[0.2, 0.62, 1.15], [0.45, 0.4, 1.5], [0.7, -0.08, 1.2], [0.88, -0.32, 0.75]] },
   },
-  run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, pump: 0.95 },
+  run: { narrow: 0.055, lean: 0.3, bounce: 0.035, roll: 0.06, arms: swing(0.95) },
   restless: { pace: 2, sway: 0.02, bob: 0.01 },
-  sprint: stance(0, 0),
+  sprint: [0, 0, 0, 0],
+  own: { hanging: [0, 0, 0, 0], arms: swing(0.4) },
   beat: { up: [0.1, 1.9, 0, 0], down: [-0.3, 0.4, 0, 0] },
   casts: { bolt: moves(0.8), ember: moves(0.3), ray: moves(1.1) },
 };
@@ -37,16 +42,16 @@ const STYLE: Style = {
 function start() {
   const body = makeBody(), fighter = new Fighter(body, STYLE, 'kestrel');
   let time = 0, stride = 0;
-  /** `rising` is how fast they go up in the air. Without it they are on the ground. */
-  const step = (spell: SpellId, charge = 0, speed = 0, rising?: number, airJumps = 0) => {
+  /** `rising` is how fast they go up in the air. Without it they are on the ground. `within` is for someone who sees themselves. */
+  const step = (spell: SpellId, charge = 0, speed = 0, rising?: number, airJumps = 0, within = 0) => {
     time += 1 / 60;
     if (rising === undefined) stride += speed / 60;
-    const p = { spell, charge, grounded: rising === undefined, airJumps } as Player;
-    fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, rising ?? 0, -speed), pitch: 0, change: newChange() } as Motion);
+    const p = { spell, charge, over: 0, grounded: rising === undefined, airJumps } as Player;
+    fighter.update(p, { time, dt: 1 / 60, stride, drift: new THREE.Vector3(0, rising ?? 0, -speed), pitch: 0, change: newChange(), within } as Motion);
     const chest = new THREE.Quaternion(), ahead = (q: THREE.Quaternion) => new THREE.Vector3(1, 0, 0).applyQuaternion(q).z;
     for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03']) chest.multiply(body.bones.get(name)!.quaternion);
     // How much further ahead the left shoulder and hip are than the right ones.
-    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing, shoulders: ahead(chest), hips: ahead(body.bones.get('pelvis')!.quaternion), lunge: -body.bones.get('pelvis')!.position.z, open: fighter.arms.map((arm) => arm.pose.splay) };
+    return { left: fighter.arms[0]!.pose.swing, right: fighter.arms[1]!.pose.swing, shoulders: ahead(chest), hips: ahead(body.bones.get('pelvis')!.quaternion), lunge: -body.bones.get('pelvis')!.position.z, open: fighter.arms.map((arm) => arm.pose.splay), joints: fighter.arms.map((arm) => arm.shoulder[0]) };
   };
   return Object.assign(step, { cast: (charge: number, force?: Force) => fighter.cast('bolt', charge, force) });
 }
@@ -75,6 +80,18 @@ describe('how hunters hold their arms', () => {
     expect(leftArm.hips).toBeLessThan(-0.1);
     expect(rightArm.shoulders).toBeLessThan(-0.15);
     expect(rightArm.hips).toBeGreaterThan(0.1);
+    for (const { joints: [left, right] } of [leftArm, rightArm]) expect(left).toBeCloseTo(-right!);
+    expect(leftArm.joints[0]).toBeGreaterThan(0.2);
+    expect(rightArm.joints[1]).toBeGreaterThan(0.2);
+  });
+
+  it('keeps the shoulders still while they stand, and that of an arm that casts on the run', () => {
+    const step = start();
+    for (let i = 0; i < 60; i++) for (const joint of step('bolt').joints) expect(joint).toBeCloseTo(0);
+    for (let i = 0; i < 90; i++) step('bolt', 1, 8);
+    const seen = Array.from({ length: 60 }, () => step('bolt', 1, 8).joints), most = (i: number) => Math.max(...seen.map((joints) => Math.abs(joints[i]!)));
+    expect(most(0)).toBeGreaterThan(0.2);
+    expect(most(1)).toBeLessThan(0.05);
   });
 
   it('stands differently with each spell, and moves over smoothly', () => {
@@ -90,6 +107,29 @@ describe('how hunters hold their arms', () => {
       }
       expect(last).toBeCloseTo(swing, 1);
     }
+  });
+});
+
+describe('how hunters look to themselves', () => {
+  it('swings the free arm less on the run, and leaves the rest of the run as it is', () => {
+    const run = (within: number) => {
+      const step = start();
+      for (let i = 0; i < 90; i++) step('bolt', 0, 8, undefined, 0, within);
+      const seen = Array.from({ length: 60 }, () => step('bolt', 0, 8, undefined, 0, within)), most = (part: 'left' | 'hips') => Math.max(...seen.map((s) => s[part])) - Math.min(...seen.map((s) => s[part]));
+      return { arm: most('left'), hips: most('hips') };
+    };
+    const others = run(0), own = run(1);
+    expect(own.arm).toBeLessThan(others.arm * 0.6);
+    expect(own.arm).toBeGreaterThan(0.3);
+    expect(own.hips).toBeCloseTo(others.hips, 1);
+  });
+
+  it('keeps both arms away from a charge, so that it does not fill the view', () => {
+    const others = start(), own = start();
+    let seen = others('bolt'), within = own('bolt');
+    for (let i = 0; i < 90; i++) (seen = others('bolt', 1)), (within = own('bolt', 1, 0, undefined, 0, 1));
+    expect(seen.left).toBeGreaterThan(0.8);
+    expect(within.left).toBeLessThan(0.3);
   });
 });
 

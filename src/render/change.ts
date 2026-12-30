@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { HunterId } from '../sim/arsenal';
 import type { Space } from '../sim/collision';
 import { AIRBORNE, pathOfTusk } from './tuskChange';
+import { OWN_FRAGMENT, OWN_FRAGMENT_PARS, OWN_LIGHT, OWN_VERTEX, OWN_VERTEX_PARS, type OwnView } from './ownView';
 import { WARD, WARD_PARS, wardOf, wardUniforms } from './ward';
 
 // The move between a hunter and their animal. The rules switch at once, so the controls answer straight away.
@@ -199,6 +200,13 @@ float meltNoise(vec3 p) {
     mix(mix(meltHash(i + vec3(0, 0, 1)), meltHash(i + vec3(1, 0, 1)), f.x), mix(meltHash(i + vec3(0, 1, 1)), meltHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
 
+const SPELLED = /* glsl */ `
+uniform vec4 uLamp;
+uniform vec3 uLampColor;
+uniform float uSpared;
+// How much of a spell's light they get. The soft light of a spell that waits in a hand is there all the time, so it leaves them their own colours.
+float spelled(float far, float soft) { return mix(1.0, min(1.0, 0.1 + far * 0.35), max(uSpared, soft)) * (1.0 - 0.6 * soft); }`;
+
 /** Makes everything in a group shine in one colour, whatever its own surfaces look like, and crumble away in patches. */
 export class Shine {
   private surfaces: { material: THREE.MeshStandardMaterial; color: THREE.Color; strength: number }[] = [];
@@ -210,8 +218,11 @@ export class Shine {
   /** Where a final blow landed, as seen from the camera. The last number is 1 while there is one. */
   private wound = { value: new THREE.Vector4() };
   private ward = wardUniforms();
+  /** A light that shines on it from close by. The last number of its place is how bright it is. And how much it is spared from others. */
+  private near = { uLamp: { value: new THREE.Vector4(0, 0, 0, 0) }, uLampColor: { value: new THREE.Color() }, uSpared: { value: 0 } };
 
-  constructor(private group: THREE.Object3D, color: number) {
+  /** `own` is for a hunter, who can also be seen through their own eyes. */
+  constructor(private group: THREE.Object3D, color: number, own?: OwnView) {
     this.color = new THREE.Color(color);
     const seen = new Set<THREE.Material>();
     group.traverse((object) => {
@@ -219,15 +230,17 @@ export class Shine {
       if (!(material instanceof THREE.MeshStandardMaterial) || seen.has(material)) return;
       seen.add(material);
       this.surfaces.push({ material, color: material.emissive.clone(), strength: material.emissiveIntensity });
-      this.crumble(material);
+      this.crumble(material, own?.drawing(object));
     });
   }
 
-  private crumble(material: THREE.MeshStandardMaterial): void {
+  private crumble(material: THREE.MeshStandardMaterial, own?: OwnView['uniforms']): void {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+    // What a hunter is spared from is the strong light of a spell within some 1.6 metres.
+    material.defines!['SPELL_SHADE(way, i)'] = 'spelled(dot(way, way), min(1.0, spellColor[i].w * 1.18 - 0.41))';
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
-      Object.assign(shader.uniforms, this.ward);
+      Object.assign(shader.uniforms, this.ward, this.near);
       shader.uniforms.uMelt = this.melt;
       shader.uniforms.uWound = this.wound;
       shader.uniforms.uMeltColor = { value: this.color };
@@ -242,7 +255,7 @@ export class Shine {
             vMelt += float(gl_InstanceID) * vec3(0.37, 0.61, 0.23);
           #endif`,
         );
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}`).replace(
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}${SPELLED}`).replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (uMelt > 0.0) {
@@ -253,10 +266,24 @@ export class Shine {
           if (left < 0.0) discard;
           totalEmissiveRadiance += uMeltColor * (1.6 + uWound.w) * (1.0 - smoothstep(0.0, 0.09 + uWound.w * 0.07, left));
         }
+        if (uLamp.w > 0.0) {
+          vec3 beam = (viewMatrix * vec4(uLamp.xyz, 1.0)).xyz - vMeltSeen;
+          float far = dot(beam, beam);
+          totalEmissiveRadiance += diffuseColor.rgb * uLampColor * uLamp.w * max(0.0, dot(normal, beam) / sqrt(far) * 0.8 + 0.2) * 0.13 / (0.07 + far);
+        }
         ${WARD}`,
       );
+      if (!own) return;
+      Object.assign(shader.uniforms, own);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <skinning_pars_vertex>', `#include <skinning_pars_vertex>\n${OWN_VERTEX_PARS}`)
+        .replace('#include <skinbase_vertex>', `#include <skinbase_vertex>\n${OWN_VERTEX}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${OWN_FRAGMENT_PARS}`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${OWN_FRAGMENT}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${OWN_LIGHT}`);
     };
-    material.customProgramCacheKey = () => `${key} melt`;
+    material.customProgramCacheKey = () => `${key} melt${own ? ' own' : ''}`;
   }
 
   private dropShadow(drop: boolean): void {
@@ -282,6 +309,21 @@ export class Shine {
     const way = new THREE.Vector3().subVectors(to, from);
     way.divideScalar(way.lengthSq());
     uWardWay.value.set(way.x, way.y, way.z, -way.dot(from));
+  }
+
+  /** Something it holds shines on it. */
+  lamp(from: THREE.Object3D, color: THREE.Color, strength: number): void {
+    const { uLamp, uLampColor } = this.near;
+    uLamp.value.w = strength;
+    if (!strength) return;
+    const { x, y, z } = from.getWorldPosition(new THREE.Vector3());
+    uLamp.value.set(x, y, z, strength);
+    uLampColor.value.copy(color);
+  }
+
+  /** From 0 to 1, for someone who holds a fire so close that its light on the walls would wash out all their colours. Their lamp still shines on them. */
+  spare(much: number): void {
+    this.near.uSpared.value = much;
   }
 
   /** `gone` is how much has crumbled away, all over or outwards from `wound`, which is a place as seen from the camera. */

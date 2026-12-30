@@ -14,6 +14,28 @@ describe('auto fire', () => {
   });
 });
 
+describe('elimination text', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('shows until the player turns it off', () => {
+    stored({});
+    expect(loadSettings(false).killText).toBe(true);
+    stored({ killText: false });
+    expect(loadSettings(false).killText).toBe(false);
+  });
+});
+
+describe('always sideways', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('is on until the player turns it off', () => {
+    stored({});
+    expect(loadSettings(true).sideways).toBe(true);
+    stored({ sideways: false });
+    expect(loadSettings(true).sideways).toBe(false);
+  });
+});
+
 describe('voices volume', () => {
   afterEach(() => void vi.unstubAllGlobals());
 
@@ -37,6 +59,15 @@ describe('graphics settings', () => {
     expect(loadSettings(false).graphics.surfaces).toBe('deep');
   });
 
+  it('leaves the heat distortion off for saves from before it could be chosen, if the graphics were turned down', () => {
+    stored({ graphics: { shadows: 'off' } });
+    expect(loadSettings(false).graphics.shimmer).toBe('off');
+    stored({ graphics: { shadows: 'sharp' } });
+    expect(loadSettings(false).graphics.shimmer).toBe('on');
+    stored({ graphics: { shadows: 'off', shimmer: 'on' } });
+    expect(loadSettings(false).graphics.shimmer).toBe('on');
+  });
+
   it('starts lighter on a phone', () => {
     stored({});
     expect(loadSettings(false).graphics).toEqual(PRESETS.high);
@@ -52,5 +83,15 @@ describe('graphics settings', () => {
     stored({ graphics: { shadows: 'off' } });
     loadSettings(false);
     expect(PRESETS.high.shadows).toBe('sharp');
+  });
+});
+
+describe('interactive ground fog', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('is only on for players who chose it', () => {
+    expect(Object.values(PRESETS).map((preset) => preset.mist)).not.toContain('interactive');
+    stored({ graphics: { mist: 'interactive' } });
+    expect(loadSettings(false).graphics.mist).toBe('interactive');
   });
 });

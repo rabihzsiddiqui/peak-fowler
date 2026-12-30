@@ -11,15 +11,16 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** The same sliders for the left and right side. */
 export const both = (folder, sliders) => Object.fromEntries(['l', 'r'].flatMap((side) => Object.entries(sliders).map(([name, amount]) => [`${folder}/${side}-${name}`, amount])));
 
-/** Reads the MakeHuman body with its shape sliders applied, facing -z. */
+/** Reads the MakeHuman body with its shape sliders applied, facing -z. `laid` holds the same faces as `groups`, as places on its picture. */
 export function readHuman(source, shape) {
-  const points = [], groups = {};
+  const points = [], groups = {}, uv = [], laid = {};
   let group = '';
   for (const line of readFileSync(`${source}/3dobjs/base.obj`, 'utf8').split('\n')) {
     const [kind, ...rest] = line.trim().split(/\s+/);
     if (kind === 'v') points.push(V(...rest.map(Number)));
     else if (kind === 'g') group = rest[0];
-    else if (kind === 'f') (groups[group] ??= []).push(rest.map((p) => Number(p.split('/')[0]) - 1));
+    else if (kind === 'vt') uv.push(rest.map(Number));
+    else if (kind === 'f') [groups, laid].forEach((list, k) => (list[group] ??= []).push(rest.map((p) => Number(p.split('/')[k]) - 1)));
   }
   for (const [name, amount] of Object.entries(shape)) {
     for (const line of gunzipSync(readFileSync(`${source}/targets/${name}.target.gz`)).toString().split('\n')) {
@@ -47,12 +48,12 @@ export function readHuman(source, shape) {
   }
   /** Every bone with where it starts and ends now. */
   const skeleton = () => NAMES.map((name) => ({ name, parent: NAMES.indexOf(rig[name].parent), position: joint(name).toArray().map((x) => +x.toFixed(5)), end: locate(rig[name].tail).toArray().map((x) => +x.toFixed(5)) }));
-  return { points, groups, weights, sourceWeights, NAMES, cube, joint, skeleton };
+  return { points, groups, uv, laid, weights, sourceWeights, NAMES, cube, joint, skeleton };
 }
 
 /** Keeps the part of a mesh where the value is above zero, cutting triangles so that the edge is clean. */
 export function clip({ verts, faces }, value) {
-  const amount = verts.map((v) => value(v.p, v.q));
+  const amount = verts.map((v) => value(v.p));
   const out = [], kept = new Map(), cuts = new Map(), triangles = [], rim = [];
   const keep = (i) => { if (!kept.has(i)) kept.set(i, out.push(verts[i]) - 1); return kept.get(i); };
   const cut = (a, b) => {
@@ -63,7 +64,8 @@ export function clip({ verts, faces }, value) {
       for (const [bone, x] of verts[a].w) w.set(bone, x * (1 - t));
       for (const [bone, x] of verts[b].w) w.set(bone, (w.get(bone) ?? 0) + x * t);
       const n = verts[a].n?.clone().lerp(verts[b].n, t).normalize();
-      cuts.set(key, out.push({ p: verts[a].p.clone().lerp(verts[b].p, t), q: verts[a].q?.clone().lerp(verts[b].q, t), w, n }) - 1);
+      const uv = verts[a].uv && verts[a].uv.map((x, k) => x + (verts[b].uv[k] - x) * t);
+      cuts.set(key, out.push({ p: verts[a].p.clone().lerp(verts[b].p, t), w, n, ...(uv && { uv }) }) - 1);
     }
     return cuts.get(key);
   };
@@ -121,17 +123,17 @@ export function loops({ verts, faces }) {
   }
   return all;
 }
-/** A flat or round band that follows a line of points and bends with them. */
-export function band(line, width, thick, closed) {
-  const n = line.length, sides = 8, verts = [], faces = [];
+/** A flat or round band that follows a line of points and bends with them. `even` is how far along the line it is evened out. */
+export function band(line, width, thick, closed, sides = 8, even = 4) {
+  const n = line.length, verts = [], faces = [];
   const smoothLine = line.map((v, i) => {
     const mean = V();
     let total = 0;
-    for (let k = -4; k <= 4; k++) {
+    for (let k = -even; k <= even; k++) {
       const j = closed ? (i + k + n * 4) % n : i + k;
       if (j < 0 || j >= n) continue;
-      mean.addScaledVector(line[j].p, 5 - Math.abs(k));
-      total += 5 - Math.abs(k);
+      mean.addScaledVector(line[j].p, even + 1 - Math.abs(k));
+      total += even + 1 - Math.abs(k);
     }
     return mean.divideScalar(total);
   });

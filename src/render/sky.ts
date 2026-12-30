@@ -19,6 +19,8 @@ export interface Sky {
   light: { color: number; strength: number };
   /** Soft light from above and below, with reflections and without them. */
   glow: { above: number; below: number; strength: number; alone: number };
+  /** What the lit ground throws back up, on the undersides of bridges and ledges. */
+  bounce: number;
   /** Faint light from the side away from the sun or moon, so that shapes never go flat. */
   fill: { color: number; strength: number };
   /** The edge of light around hunters and props, as red, green and blue. */
@@ -29,6 +31,8 @@ export interface Sky {
   haze: { color: number; thickness: number };
   /** The banks of fog beyond the walls: their colour, and where the sun or moon shines into them. */
   bank: { low: number; lit: number };
+  /** How strong the light of a spell in someone's hand has to be to show under it. */
+  spells: number;
 }
 
 export const SKIES: Record<Theme, Sky> = {
@@ -37,22 +41,26 @@ export const SKIES: Record<Theme, Sky> = {
     from: new THREE.Vector3(9, 11, -13),
     light: { color: 0xccd6f5, strength: 2.6 },
     glow: { above: 0x9aa3cc, below: 0x3a2f3d, strength: 1.05, alone: 1.7 },
+    bounce: 0x5c6288,
     fill: { color: 0xffc9a3, strength: 0.8 },
     rim: [0.16, 0.26, 0.7],
     glint: 0x7a55ff,
     haze: { color: 0x12142b, thickness: 0.016 },
     bank: { low: 0x3b478c, lit: 0x9fb0f4 },
+    spells: 1.5,
   },
   mews: {
     picture: duskPicture,
     from: new THREE.Vector3(6, 8, -14),
     light: { color: 0xffac58, strength: 9 },
     glow: { above: 0xc08a5c, below: 0x3b2016, strength: 0.85, alone: 1.5 },
+    bounce: 0x7a4a2c,
     fill: { color: 0xc58a78, strength: 0.5 },
     rim: [0.55, 0.3, 0.13],
     glint: 0xc4604a,
     haze: { color: 0x5a3c1c, thickness: 0.017 },
     bank: { low: 0xa87443, lit: 0xffd088 },
+    spells: 1,
   },
 };
 

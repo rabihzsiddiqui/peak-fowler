@@ -26,6 +26,8 @@ const BUILDUPS = {
 };
 /** Hawk and Ivory are as good as twins of Kestrel and Tusk, so a slightly deeper voice tells them apart. */
 const TWIN = 0.93;
+/** The sounds of the menu's buttons. */
+const MENU = /\/(press|start)(-\d+)?\.wav$/;
 /** Gain at full volume. */
 const LOUDEST = 0.25;
 
@@ -101,6 +103,12 @@ export class Sound {
   /** Downloads every sound ahead of time. */
   prepare(): void {
     for (const address of Object.values(FILES)) download(address).catch(() => {});
+    // The click that lets sound begin is on a button that should be heard, so those are unpacked before there is any sound.
+    try {
+      void this.unpack(new OfflineAudioContext(1, 1, 48000), (path) => MENU.test(path));
+    } catch {
+      // The buttons stay silent.
+    }
   }
 
   /** Browsers only allow sound after a click or tap, so call this from one. */
@@ -113,7 +121,7 @@ export class Sound {
         this.voiceOut = this.context.createGain();
         this.voiceOut.connect(this.context.destination);
         this.level();
-        this.loaded = this.load(this.context);
+        this.loaded = this.unpack(this.context, (path) => !MENU.test(path));
       }
       void this.context.resume().catch(() => {});
     } catch {
@@ -121,8 +129,8 @@ export class Sound {
     }
   }
 
-  private async load(context: AudioContext): Promise<void> {
-    await Promise.all(Object.entries(FILES).map(async ([path, address]) => {
+  private async unpack(context: BaseAudioContext, wanted: (path: string) => boolean): Promise<void> {
+    await Promise.all(Object.entries(FILES).filter(([path]) => wanted(path)).map(async ([path, address]) => {
       const name = path.replace(/^.*\/|(-\d+)?\.wav$/g, '');
       try {
         // Unpacking uses up what it is given, and nothing else needs it.
@@ -143,6 +151,14 @@ export class Sound {
     this.play(name);
   }
 
+  /** The sound of a button in the menu: `start` for one that leads into the game. Call it from a click or tap. */
+  press(name: 'press' | 'start'): void {
+    this.start();
+    if (!this.volume || !this.out) return;
+    this.loudness = 1;
+    this.play(name);
+  }
+
   /** Plays the latest tick's events as player 0 hears them: quieter with distance. */
   handle(game: Game): void {
     if (!(this.volume || this.voiceVolume) || this.context?.state !== 'running') return;
@@ -155,6 +171,9 @@ export class Sound {
     }
     // A charged Bolt has its own blow to the body, instead of the smack of a quick one.
     const slammed = game.events.some((e) => e.type === 'burst' && e.by === 0 && e.body && e.charge >= HEAVY);
+    // So does the boar, for both of you.
+    const rammed = game.events.some((e) => e.type === 'slam' && e.by === 0);
+    const trampled = game.events.some((e) => e.type === 'slam' && e.victim === 0);
     for (const e of game.events) {
       const from = 'pos' in e ? e.pos : game.players[e.by]!.pos;
       const yours = e.by === 0;
@@ -187,9 +206,9 @@ export class Sound {
         case 'hit':
           if (e.victim === 0) {
             this.loudness = 1;
-            this.play('hurt');
+            if (!trampled) this.play('hurt');
           } else if (yours && e.victim === undefined) this.play('chip');
-          else if (yours && !slammed) this.play('hit');
+          else if (yours && !slammed && !rammed) this.play('hit');
           break;
         case 'destroyed':
           // Your own defeat is as loud as a takedown, whoever caused it.
@@ -205,6 +224,14 @@ export class Sound {
           else this.pounce(game.players[e.by]!, yours);
           break;
         case 'ram': this.play('ram'); break;
+        case 'slam':
+          if (e.victim === 0) this.loudness = 1;
+          this.play('thud');
+          break;
+        case 'shock':
+          this.loudness *= 0.65 + 0.35 * e.force;
+          this.play('shock', 1.12 - 0.22 * e.force);
+          break;
         case 'mine': this.play('mine'); break;
         case 'pickup': if (yours) this.play('pickup'); break;
         case 'switch': if (yours) this.play('switch'); break;

@@ -18,6 +18,9 @@ interface Sight {
   fps: number;
 }
 
+/** Milliseconds that the line about an elimination stays, as long as its animation in style.css, and how many there can be. */
+const ELIMINATED = { lasts: 2600, most: 3 };
+
 /** Everything drawn over the game while playing. */
 export class Hud {
   private reticle = new Reticle($('crosshair'));
@@ -29,7 +32,8 @@ export class Hud {
   private attacker = 0;
   private slowTimer = 0;
 
-  handle(game: Game): void {
+  /** `killText` is whether to name whoever you eliminate under the crosshair. */
+  handle(game: Game, killText: boolean): void {
     let mark: Mark | undefined;
     for (const e of game.events) {
       if (e.type === 'burn' && e.victim === 0) this.hurtFlash = Math.max(this.hurtFlash, 0.4);
@@ -48,9 +52,19 @@ export class Hud {
         $('feed').append(line);
         while ($('feed').children.length > 4) $('feed').firstChild!.remove();
         setTimeout(() => line.remove(), 5000);
+        if (killText && e.by === 0 && e.victim !== 0) this.eliminated(victim);
       }
     }
     if (mark) this.reticle.mark(mark, game.players[0]!.hunter);
+  }
+
+  /** Names someone you have just eliminated, the latest closest to the crosshair. */
+  private eliminated(name: string): void {
+    const line = element('div', 'Eliminated '), all = $('eliminated');
+    line.append(element('strong', name));
+    all.prepend(line);
+    while (all.children.length > ELIMINATED.most) all.lastChild!.remove();
+    setTimeout(() => line.remove(), ELIMINATED.lasts);
   }
 
   /** `onEnemy` is whether auto fire has someone in the crosshair. */
@@ -103,5 +117,6 @@ export class Hud {
     this.hurtFlash = this.attacker = this.slowTimer = 0;
     this.life.reset();
     $('feed').replaceChildren();
+    $('eliminated').replaceChildren();
   }
 }

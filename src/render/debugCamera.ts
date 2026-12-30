@@ -24,6 +24,10 @@ export class DebugCamera {
     this.distance = START.distance;
   }
 
+  off(): void {
+    this.view = 0;
+  }
+
   /** Circles the character without turning them. */
   swing(dx: number, dy: number): void {
     this.turn -= dx * SWING_SPEED;
@@ -41,7 +45,7 @@ export class DebugCamera {
     const angle = yaw + this.turn;
     const flat = Math.cos(this.tilt) * this.distance;
     const wanted = new THREE.Vector3(Math.sin(angle) * flat, Math.sin(this.tilt) * this.distance, Math.cos(angle) * flat).add(pivot);
-    const clear = Math.max(0.1, (firstSolidHit(pivot, wanted, solids) ?? 1) - 0.05);
+    const clear = Math.max(0.1, (firstSolidHit(pivot, wanted, solids, 'steps') ?? 1) - 0.05);
     camera.position.lerpVectors(pivot, wanted, clear);
     camera.lookAt(pivot);
   }

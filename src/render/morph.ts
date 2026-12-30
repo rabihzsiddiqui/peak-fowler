@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Body } from './body';
 import { type Change, ease } from './change';
+import { type Jointed, JOINTS } from './silhouette';
 
 /*
  * Makes a hunter and their animal grow into each other. Both are posed as usual, then each part of one is moved, turned
@@ -53,12 +54,23 @@ export const hunterPart = (bone: string) => HUNTER[bone];
 /** How far the two have grown together: 0 for a hunter in their own shape, 1 for an animal in its own. */
 export const blendOf = (change: Change) => ease(change.amount, 0.1, 0.96);
 
+/** The part that each joint belongs to: a limb's joint is at its far end, and the chest and the hips are the ends of the torso. */
+const JOINT_OF: Record<string, string> = { head: 'head', chest: 'torso', hips: 'torso', knee: 'thigh_', foot: 'shin_', hand: 'fore_' };
+
+/** A joint goes with a bone, somewhere from the start of that. `thick` is half the thickness of the body there. */
+interface Joint {
+  bone: THREE.Object3D;
+  at: THREE.Vector3;
+  thick: number;
+}
+
 /** A posed skeleton whose parts can be measured and then pulled into other places and sizes. */
-export class Morph {
+export class Morph implements Jointed {
   private raw = new Map<THREE.Object3D, THREE.Matrix4>();
   private frames = new Map<PartName, Frame>();
   private nodes: { node: THREE.Object3D; part: PartName; second?: PartName }[];
   private loose = false;
+  private jointed?: Joint[];
 
   /** `parts` says which part each bone belongs to. Bones it leaves out go with the bone they hang from. */
   constructor(
@@ -77,6 +89,32 @@ export class Morph {
     });
     this.nodes.push(...extra);
     for (const name of Object.keys(anatomy) as PartName[]) this.frames.set(name, frame());
+  }
+
+  /** Where its joints are at the moment, for the shade it throws. */
+  joints(out: Float32Array, at: number): void {
+    this.jointed ??= this.findJoints();
+    this.jointed.forEach(({ bone, at: place, thick }, i) => {
+      SIZE.copy(place).applyMatrix4(bone.matrixWorld).toArray(out, at + i * 4);
+      out[at + i * 4 + 3] = thick * bone.matrixWorld.getMaxScaleOnAxis();
+    });
+  }
+
+  private findJoints(): Joint[] {
+    const { body, anatomy } = this;
+    return JOINTS.map((joint) => {
+      const side = joint.slice(-2), part = anatomy[JOINT_OF[joint.replace(/_.$/, '')]!.replace('_', side) as PartName]!, at = new THREE.Vector3();
+      let thick = 0;
+      if ('at' in part) {
+        const [wide, high, deep] = part.size;
+        thick = joint === 'head' ? (wide + high + deep) / 6 : (wide + deep) / 4;
+        at.set(0, joint === 'head' ? 0 : (joint === 'chest' ? 1 : -1) * Math.max(0, high / 2 - thick), 0).applyAxisAngle(X, part.tilt ?? 0).add(SIZE.set(...part.at));
+      } else {
+        thick = (part.size[0] + part.size[1]) / 4;
+        at.set(...part.to);
+      }
+      return { bone: body.bones.get(part.bone)!, at: at.sub(body.rest.get(part.bone)!.start), thick };
+    });
   }
 
   /** Works out where every part is in the pose the body has now. */

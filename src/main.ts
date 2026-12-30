@@ -7,14 +7,17 @@ import { setupDesktop } from './input/desktop';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
 import { Hud } from './hud';
+import { LayoutEditor } from './layoutEditor';
 import { enter, finishLoading, showLoading } from './loading';
 import { Music } from './music';
 import { inProgress, setupChoices, setupGraphics, setupPages, showMenu } from './menu';
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
 import { loadSkies } from './render/sky';
+import { loadTuskHand } from './render/tuskHand';
 import { loadStone } from './render/stonework';
 import { View } from './render/view';
+import { followFingers, phone } from './screen';
 import { loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
 import { createGame, IDLE, lineUp, stepGame, TICK, type Game } from './sim/game';
@@ -35,7 +38,7 @@ await showLoading(0);
 sound.prepare();
 void music.prepare('menu').then(() => music.prepare('match'));
 const stone = loadStone();
-await Promise.all([loadHand(), loadSkies()]);
+await Promise.all([loadHand(), loadTuskHand(), loadSkies()]);
 await showLoading(0.2);
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera, settings.graphics);
@@ -66,7 +69,7 @@ function newGame(): void {
 
 let playing = false;
 let touching = matchMedia('(pointer: coarse)').matches;
-const touch = setupTouch($('touch'), controls);
+const touch = setupTouch($('touch'), controls, debugCamera);
 const desktop = setupDesktop(canvas, controls, debugCamera, () => playing);
 
 // Laptops with touchscreens can switch at any time.
@@ -76,6 +79,12 @@ const useTouch = (on: boolean) => {
 };
 useTouch(touching);
 window.addEventListener('pointerdown', (e) => useTouch(e.pointerType !== 'mouse'), true);
+
+// Every button and switch can be heard. This comes before what the button does, as starting a game holds up the page.
+window.addEventListener('click', (e) => {
+  const pressed = (e.target as Element).closest('button, input[type=checkbox]');
+  if (pressed) sound.press(pressed.matches('#enter, #play, #restart') ? 'start' : 'press');
+}, true);
 
 /** Gets everything ready that would otherwise be loaded in the middle of a match. */
 async function optimize(): Promise<void> {
@@ -105,10 +114,10 @@ async function play(): Promise<void> {
   document.body.classList.remove('paused');
   (document.activeElement as HTMLElement | null)?.blur();
   if (!touching) return desktop.lock();
-  // iPhones may refuse fullscreen and cannot lock the orientation. The game works without either.
+  // iPhones may refuse fullscreen, and never let a page turn the screen. Without either, the page lies on its side (screen.ts).
   try {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-    await (screen.orientation as unknown as { lock(o: string): Promise<void> }).lock('landscape');
+    if (settings.sideways) await (screen.orientation as unknown as { lock(o: string): Promise<void> }).lock('landscape');
   } catch {}
 }
 
@@ -139,7 +148,9 @@ $('restart').addEventListener('click', () => {
 $('menu-button').addEventListener('click', pause);
 window.addEventListener('blur', pause);
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape') pause();
+  if (e.code !== 'Escape') return;
+  editor.close();
+  pause();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -150,11 +161,21 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && !touching) pause();
 });
-matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
-  if (e.matches && touching) pause();
+// The page lies the same way on the phone before and after, so a match goes on. Only the thumbs have to land again.
+phone.addEventListener('change', (e) => {
+  if (!touching) return;
+  if (e.matches && !settings.sideways) pause();
+  else touch.reset();
 });
 
-setupPages();
+const editor = new LayoutEditor(settings.layouts, () => {
+  saveSettings(settings);
+  $('arrange-open').focus();
+});
+$('arrange-open').addEventListener('click', () => editor.start());
+
+setupPages((stage) => view.makeRoom(stage));
+followFingers($('pages'), $('menu'));
 setupChoices(settings, (key) => {
   saveSettings(settings);
   newGame();
@@ -172,6 +193,9 @@ const sensitivity = $<HTMLInputElement>('sensitivity');
 const aimHelp = $<HTMLInputElement>('aim-help');
 const autoFiring = $<HTMLInputElement>('auto-fire');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
+const killText = $<HTMLInputElement>('kill-text');
+const sideways = $<HTMLInputElement>('sideways');
+const debugViews = $<HTMLInputElement>('debug-views');
 const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
 const voicesVolume = $<HTMLInputElement>('voices');
@@ -179,6 +203,9 @@ sensitivity.value = String(settings.sensitivity);
 aimHelp.checked = settings.aimHelp;
 autoFiring.checked = settings.autoCast;
 optimizeAlways.checked = settings.optimize;
+killText.checked = settings.killText;
+sideways.checked = settings.sideways;
+debugViews.checked = settings.debugViews;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
 voicesVolume.value = String(settings.voices);
@@ -188,6 +215,11 @@ function applySettings(): void {
   settings.autoCast = autoFiring.checked;
   $('auto-note').hidden = !settings.autoCast;
   settings.optimize = optimizeAlways.checked;
+  settings.killText = killText.checked;
+  settings.sideways = sideways.checked;
+  document.documentElement.classList.toggle('upright', !settings.sideways);
+  settings.debugViews = debugViews.checked;
+  $('camera').hidden = $('debug-note').hidden = !settings.debugViews;
   settings.music = Number(musicVolume.value);
   settings.effects = Number(effectsVolume.value);
   settings.voices = Number(voicesVolume.value);
@@ -197,12 +229,19 @@ function applySettings(): void {
   for (const key of ['music', 'effects', 'voices'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, musicVolume, effectsVolume, voicesVolume]) {
+for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, killText, sideways, debugViews, musicVolume, effectsVolume, voicesVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
   });
 }
+// To everything that follows the size of the screen, this is a phone being turned.
+sideways.addEventListener('input', () => window.dispatchEvent(new Event('resize')));
+// Start with the view from behind, so that turning it on shows something right away.
+debugViews.addEventListener('input', () => {
+  debugCamera.off();
+  if (settings.debugViews) debugCamera.next();
+});
 // Let the new volume be heard. Browsers may only allow it once the slider is let go.
 for (const when of ['input', 'change']) {
   musicVolume.addEventListener(when, () => {
@@ -235,7 +274,7 @@ function tick(): void {
   }
   view.handle(game);
   sound.handle(game);
-  hud.handle(game);
+  hud.handle(game, settings.killText);
 }
 
 let last = performance.now();
@@ -243,6 +282,7 @@ function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   if (playing) {
+    touch.turnCamera(dt);
     behind += dt;
     while (behind >= TICK) {
       behind -= TICK;
@@ -251,7 +291,7 @@ function frame(now: number): void {
     if (game.match?.over && (overFor += dt) > RESULT_DELAY) pause();
   }
   // Between games the menu shows off your hunter. A paused game stays in sight.
-  view.showcase = !playing && !inProgress(game);
+  view.showcase = !playing && !editor.active && !inProgress(game);
   view.render(game, previous, behind / TICK, controls.yaw, controls.pitch, dt, playing);
   $('crosshair').hidden = debugCamera.on;
   hud.update(game, controls.yaw, view, autoFire.onEnemy, playing ? dt : 0);

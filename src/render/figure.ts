@@ -4,8 +4,12 @@ import { SPELLS, type SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Change, Shine } from './change';
 import type { Heard } from './expression';
+import type { Flame } from './flame';
 import type { Force } from './flick';
+import type { Cloth } from './garb';
 import type { Morph } from './morph';
+import type { OwnView } from './ownView';
+import type { Climb } from './treads';
 
 /** What a moving figure needs to know to pose itself for a frame. */
 export interface Motion {
@@ -20,10 +24,16 @@ export interface Motion {
   change: Change;
   /** Free space around an animal, for the parts that reach further than its body. */
   space: Space;
+  /** How many metres fit on the screen from top to bottom where they stand. Lights that have to be seen from afar grow with it. */
+  span: number;
   /** Whether loose cloth is worth moving this frame. It rests while out of view, and moves every other frame far away. */
   billow: boolean;
   /** What can be heard from them. Only Kestrel's mouth follows it. */
   heard?: Heard;
+  /** The stairs below them, if any, for their feet to land on. */
+  climb?: Climb;
+  /** How far they are seen through their own eyes, from 0 to 1. */
+  within?: number;
 }
 
 /** A hunter or animal in the world, standing on y = 0 and facing -z. */
@@ -31,8 +41,18 @@ export interface Figure {
   group: THREE.Group;
   /** Where spells leave from. */
   focus?: THREE.Object3D;
+  /** The fire in its hand, while it is hot enough to bend the light behind it. */
+  flame?: Flame;
+  /** How much there is of the light in its hand, around 1. */
+  glow?: number;
   /** Between a hunter's eyes, for your view to leave from and return to. */
   eyes?: THREE.Object3D;
+  /** A hunter as they see themselves. */
+  own?: OwnView;
+  /** Where their legs are in two steps, in radians: at 0 the right knee is furthest ahead, at half a turn the left one. */
+  inStep?: number;
+  /** What a long sleeve is made of, for the arm that is seen in first person. */
+  sleeve?(): Cloth;
   /** Called when the player casts, so the arm can strike. `force` is how hard a Bolt is thrown. */
   cast?(spell: SpellId, charge: number, force?: Force): void;
   update(p: Player, motion: Motion): void;

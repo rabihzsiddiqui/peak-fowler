@@ -32,11 +32,38 @@
   --bottom: env(safe-area-inset-bottom, 0px);
   /* The life bar's width. The score hangs below it. */
   --sight: #2447d8;
-  --arch: clamp(230px, 42vw, 580px);
+  --arch: clamp(230px, 42cqw, 580px);
 }
 
 * {
   box-sizing: border-box;
+}
+
+/*
+ * The game is played sideways, so on a phone held upright the page lies on its side, with its top along the right edge of
+ * the phone. That is what the phone shows once it is turned, too. More about it in screen.ts.
+ */
+@media (max-aspect-ratio: 9/10) and (pointer: coarse) {
+  html:not(.upright) {
+    --left: env(safe-area-inset-top, 0px);
+    --right: env(safe-area-inset-bottom, 0px);
+    --top: env(safe-area-inset-right, 0px);
+    --bottom: env(safe-area-inset-left, 0px);
+  }
+
+  html:not(.upright) body {
+    inset: 0 auto auto 100%;
+    width: 100vh;
+    width: 100dvh;
+    height: 100vw;
+    transform: rotate(90deg);
+    transform-origin: 0 0;
+  }
+
+  /* Fingers do this through screen.ts, as browsers slide and scroll along the phone's own sides. */
+  html:not(.upright) :is(#menu, #pages, input[type='range']) {
+    touch-action: none;
+  }
 }
 
 html,
@@ -53,6 +80,12 @@ body {
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  container-type: size;
 }
 
 #view,
@@ -104,7 +137,7 @@ body {
 
 #loading .emblem {
   position: relative;
-  width: clamp(120px, 34vmin, 200px);
+  width: clamp(120px, 34cqmin, 200px);
   aspect-ratio: 1;
 }
 
@@ -150,7 +183,7 @@ body {
 
 #loading .name {
   margin-top: 18px;
-  font: 600 clamp(44px, 9vmin, 76px) / 1 var(--display);
+  font: 600 clamp(44px, 9cqmin, 76px) / 1 var(--display);
   color: #f3dcae;
 }
 
@@ -206,28 +239,54 @@ body {
   display: none;
 }
 
-@media (max-height: 420px) {
+/* On a phone's side there is no room for the words below the wing, so they go next to it. */
+@container (max-height: 480px) and (min-aspect-ratio: 9/10) {
+  #loading {
+    grid-template-columns: auto auto;
+    column-gap: 36px;
+    justify-items: start;
+    padding: 12px calc(24px + var(--right)) 12px calc(24px + var(--left));
+    text-align: left;
+  }
+
+  #loading > * {
+    grid-column: 2;
+  }
+
   #loading .emblem {
-    width: 104px;
+    grid-area: 1 / 1 / span 5 / 1;
+    align-self: center;
+    width: clamp(90px, 18cqw, 150px);
   }
 
   #loading .name {
-    margin-top: 8px;
-    font-size: 38px;
+    margin-top: 0;
+    font-size: 40px;
+  }
+
+  #loading .state {
+    margin-top: 4px;
   }
 
   #loading .tip {
-    min-height: 0;
-    margin-top: 6px;
+    margin-top: 4px;
   }
 
   #loading :is(.actions, .note) {
     margin-top: 12px;
   }
+
+  #loading .actions {
+    justify-content: start;
+  }
+
+  #loading #enter {
+    min-width: 160px;
+  }
 }
 
 /* Here the buttons are stacked. Keep room for both after one of them goes. */
-@media (max-width: 420px) {
+@container (max-width: 420px) {
   #loading .actions {
     min-height: 126px;
   }
@@ -382,7 +441,7 @@ body {
   --display: Grenze, Georgia, serif;
 }
 
-[data-hunter='tusk'] :is(#score b, #spells strong, #message strong) {
+[data-hunter='tusk'] :is(#score b, #spells strong, #message strong, #eliminated strong) {
   font-weight: 700;
 }
 
@@ -535,6 +594,54 @@ body {
 #feed .mine {
   color: #ffdf9e;
   font-weight: 700;
+}
+
+/* Names whoever you have just eliminated, below the furthest of Ember's lines. */
+#eliminated {
+  position: absolute;
+  inset: 64% 0 auto;
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  font-size: clamp(17px, 3cqmin, 27px);
+  line-height: 1.15;
+}
+
+/* Right above the words about your own defeat. */
+#hud:has(#message:not([hidden])) #eliminated {
+  inset: auto 0 45%;
+}
+
+#eliminated div {
+  padding: 2px 56px 4px;
+  color: #f3dcae;
+  background: linear-gradient(90deg, transparent, rgb(8 5 14 / 0.6) 35% 65%, transparent);
+  animation: eliminated 2.6s both;
+}
+
+#eliminated strong {
+  margin-left: 0.2em;
+  font: 600 1.5em/1 var(--display);
+  color: #ff5a62;
+}
+
+@keyframes eliminated {
+  0% {
+    opacity: 0;
+    transform: scale(1.5);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  8%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 #message {
@@ -935,7 +1042,7 @@ body {
   height: 0;
 }
 
-/* Every button is placed by its middle. */
+/* Every button is placed by its middle. Its place and size come from input/layout.ts, as players can change them. */
 .button {
   position: absolute;
   right: calc(var(--x) + var(--right));
@@ -966,10 +1073,8 @@ body {
   --lit: 0;
 
   /* The main colour of what each button does. */
-  #fire { --x: 88px; --y: 92px; --size: 108px; --tint: var(--spell); }
-  #jump { --x: 194px; --y: 66px; --size: 68px; }
-  #form { --x: 78px; --y: 204px; --size: 64px; }
-  #next { --x: 180px; --y: 150px; --size: 58px; --tint: var(--next); }
+  #fire { --tint: var(--spell); }
+  #next { --tint: var(--next); }
 
   /* Nothing to switch to. */
   #next.idle { opacity: 0.4; }
@@ -1053,14 +1158,14 @@ body {
   #jump { --tint: #3f8fe0; --deep-tint: 80%; }
   #form { --tint: #7a3bd0; --deep-tint: 80%; }
   &.in-form #fire { --tint: #7a2cff; --deep-tint: 65%; }
-  #knob { --tint: #2447d8; --deep-tint: 90%; }
+  :is(#knob, #camera) { --tint: #2447d8; --deep-tint: 90%; }
 }
 
 [data-hunter='tusk'] #touch {
   #jump { --tint: #2f3f86; --deep-tint: 80%; }
   #form { --tint: #7c3417; --deep-tint: 80%; }
   &.in-form #fire { --tint: #b8431a; --deep-tint: 85%; --spell: #ff8422; }
-  #knob { --tint: #f0691c; --deep-tint: 90%; }
+  :is(#knob, #camera) { --tint: #f0691c; --deep-tint: 90%; }
 
   .rim { stroke: #7d8794; stroke-width: 5; }
 }
@@ -1068,11 +1173,11 @@ body {
 /* The stick starts here as a hint, then stays wherever the thumb last landed. */
 #stick {
   position: absolute;
-  left: calc(104px + var(--left));
-  top: calc(100% - 92px - var(--bottom));
-  width: 112px;
-  height: 112px;
-  margin: -56px;
+  left: calc(var(--x) + var(--left));
+  top: calc(100% - var(--y) - var(--bottom));
+  width: var(--size);
+  height: var(--size);
+  translate: -50% -50%;
   opacity: 0.55;
 }
 
@@ -1082,7 +1187,7 @@ body {
 
 #knob {
   position: absolute;
-  inset: 32px;
+  inset: 28.6%;
 }
 
 /* The spell triangle itself is part of the HUD. This is where a thumb can tap it. */
@@ -1095,6 +1200,188 @@ body {
   height: calc(var(--spells) + 20px);
   translate: none;
   border-radius: 0;
+}
+
+/* The camera button of the debug views: a small knob, which grows the ring of a stick around it while it is held. */
+#camera {
+  opacity: 0.8;
+}
+
+#camera.held {
+  z-index: 1;
+  opacity: 1;
+}
+
+#camera > div {
+  position: absolute;
+  inset: 0;
+}
+
+/* Wide enough to show around a thumb. */
+#touch #camera-base {
+  inset: calc(50% - 54px);
+  scale: 0.4;
+  opacity: 0;
+  transition: scale 0.14s ease-out, opacity 0.14s;
+  pointer-events: none;
+}
+
+#touch #camera.held #camera-base {
+  scale: 1;
+  opacity: 1;
+}
+
+/* Moving and resizing the controls */
+
+#safe-area,
+#arrange {
+  position: fixed;
+  inset: var(--top) var(--right) var(--bottom) var(--left);
+}
+
+#safe-area {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#arrange {
+  touch-action: none;
+}
+
+/* Also with a mouse, on a computer that has both. */
+.arranging #touch {
+  display: block;
+}
+
+.arranging :is(#touch, #menu-button) {
+  pointer-events: none;
+}
+
+.arranging #hud {
+  opacity: 0.4;
+}
+
+.arranging #touch #next {
+  display: block;
+  opacity: 1;
+}
+
+section .touch-help.actions {
+  margin: 8px 0 14px;
+}
+
+#arrange-frame {
+  position: absolute;
+  margin: -6px;
+  padding: 6px;
+  box-sizing: content-box;
+  outline: 2px dashed #ffe3a8;
+  background: rgb(255 227 168 / 0.08);
+  pointer-events: none;
+}
+
+#arrange-frame.round {
+  border-radius: 50%;
+}
+
+#arrange-panel {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: min(300px, 100% - 16px);
+  padding: 12px 14px;
+  translate: -50%;
+  border: 1px solid var(--bronze);
+  background: rgb(8 9 22 / 0.9);
+
+  &.low {
+    top: auto;
+    bottom: 8px;
+  }
+
+  p {
+    margin: 8px 0 4px;
+    font-size: 16px;
+    color: #cbb284;
+  }
+
+  label {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin: 4px 0 0;
+  }
+
+  .actions button {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    font-size: 19px;
+  }
+}
+
+/* What is under the panel shows through while a control is dragged there. */
+.dragging #arrange-panel {
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+/* A phone on its side has little height, so everything goes in one bar. */
+@container (max-height: 560px) and (min-width: 540px) {
+  #arrange-panel {
+    display: grid;
+    grid-template: 'which name buttons' 22px 'which size buttons' 22px / 184px 1fr 160px;
+    align-items: center;
+    column-gap: 16px;
+    width: min(680px, 100% - 16px);
+    padding: 5px 8px;
+
+    [role='radiogroup'] {
+      grid-area: which;
+    }
+
+    [role='radio'] {
+      font-size: 16px;
+      white-space: nowrap;
+    }
+
+    label {
+      grid-area: name;
+    }
+
+    input {
+      grid-area: size;
+      height: 30px;
+    }
+
+    .actions {
+      grid-area: buttons;
+      margin: 0;
+    }
+
+    .actions button {
+      --point: 12px;
+      font-size: 17px;
+    }
+
+    p {
+      position: absolute;
+      top: 100%;
+      left: 8px;
+      text-shadow: 0 1px 4px #000;
+      pointer-events: none;
+    }
+
+    &.low p {
+      top: auto;
+      bottom: 100%;
+    }
+  }
 }
 
 /* The left thumb needs the lower corner, so the spells sit above it. */
@@ -1139,6 +1426,7 @@ button {
   color: var(--pale);
   font: inherit;
   cursor: pointer;
+  touch-action: manipulation; /* two quick taps are two taps, and do not zoom in */
 }
 
 :is(button, input):focus-visible {
@@ -1187,24 +1475,26 @@ button {
 #menu {
   display: none;
   overflow: auto;
-  padding: calc(24px + var(--top)) calc(24px + var(--right)) calc(24px + var(--bottom)) calc(max(24px, 6vw) + var(--left));
+  padding: calc(24px + var(--top)) calc(24px + var(--right)) calc(24px + var(--bottom)) calc(max(24px, 6cqw) + var(--left));
   background: linear-gradient(90deg, rgb(6 7 18 / 0.96), rgb(6 7 18 / 0.86) 36%, rgb(6 7 18 / 0) 66%);
 }
 
 .paused #menu {
   display: grid;
+  align-content: start;
 }
 
 .panel {
   display: grid;
-  gap: 26px;
+  gap: 18px;
   width: min(100%, 460px);
-  margin: auto 0;
+  /* The tallest page stands in the middle, and the others start where it does, so the tabs stay put between them. */
+  margin: max(0px, 50cqh - 400px) 0 0;
 }
 
 h1 {
   margin: 0;
-  font: 600 clamp(48px, 7vw, 84px) / 0.95 var(--display);
+  font: 600 clamp(48px, 7cqw, 84px) / 0.95 var(--display);
   color: #f3dcae;
   text-shadow: 0 3px 0 #3a2310, 0 0 34px rgb(70 100 255 / 0.55);
 }
@@ -1219,8 +1509,9 @@ p {
   margin: 8px 0;
 }
 
-.pages {
-  min-height: 338px; /* the tallest page, so the title stays put between them */
+/* Room for the hunter to stand in, on small screens. Elsewhere they stand to the right of the menu. */
+.stage {
+  display: none;
 }
 
 .flourish {
@@ -1228,7 +1519,7 @@ p {
   align-items: center;
   gap: 14px;
   width: 100%;
-  margin: 14px 0 12px;
+  margin-top: 14px;
 }
 
 .flourish svg {
@@ -1295,13 +1586,14 @@ p {
   inset: 4px 6px;
 }
 
-.portrait-hint {
-  display: none;
+#start {
+  margin: 0;
 }
 
 #tabs {
   display: flex;
-  gap: 28px;
+  justify-content: space-between;
+  gap: 8px;
   border-bottom: 1px solid rgb(211 167 95 / 0.4);
 }
 
@@ -1357,7 +1649,18 @@ p {
   gap: 0;
 }
 
-/* A name next to its options, to keep the graphics page short. */
+/* A name next to its options, to keep the pages short. */
+.option {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  align-items: center;
+  margin-top: 10px;
+}
+
+:is(.option, .setting) h2 {
+  margin: 0;
+}
+
 .setting {
   display: grid;
   grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
@@ -1370,12 +1673,22 @@ p {
   margin: 16px 0;
 }
 
-.setting h2 {
-  margin: 0;
+/* The arrows of a small screen, which shows one choice at a time. */
+.arrow {
+  display: none;
 }
 
 .row button + button {
   border-left: 0;
+}
+
+/* With four choices, each is as wide as its name needs. */
+.row:has(:nth-child(4)) {
+  grid-auto-columns: auto;
+}
+
+.row:has(:nth-child(4)) button {
+  padding-inline: 4px;
 }
 
 #hunter button {
@@ -1415,8 +1728,13 @@ p {
   min-height: 2.7em;
 }
 
-#change-note {
+.notes {
+  margin-top: 14px;
   color: #cbb284;
+}
+
+.notes p {
+  margin: 4px 0;
 }
 
 #ranking {
@@ -1453,7 +1771,19 @@ section label {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   min-height: 48px;
+}
+
+/* The name and the value stand above the slider. */
+.slider {
+  display: grid;
+  grid-template: 'name value' auto 'slide slide' auto / 1fr auto;
+  align-items: center;
+}
+
+.slider input {
+  grid-area: slide;
 }
 
 input {
@@ -1517,7 +1847,11 @@ dl {
   grid-template-columns: auto 1fr;
   align-items: baseline;
   gap: 10px 22px;
-  margin: 18px 0 0;
+  margin: 14px 0 0;
+}
+
+dl div {
+  display: contents;
 }
 
 dt {
@@ -1545,120 +1879,557 @@ body:not(.touch) .touch-help {
   display: none;
 }
 
-/* Short and wide, like a phone on its side: the title stands next to the choices. */
-@media (max-height: 560px) and (min-width: 600px) {
-  .panel {
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-    gap: 36px;
-    width: 100%;
-  }
-
+/* A laptop, where every page should still fit. */
+@container (max-height: 800px) {
   #menu {
-    background: rgb(6 7 18 / 0.82);
+    padding-block: calc(16px + var(--top)) calc(16px + var(--bottom));
   }
 
   h1 {
-    font-size: 48px;
+    font-size: 60px;
   }
 
-  h2 {
+  .flourish {
+    margin-top: 8px;
+  }
+
+  .setting {
+    margin-top: 4px;
+  }
+
+  .setting:first-child {
+    margin: 12px 0;
+  }
+}
+
+/*
+ * Small screens. Every page is made to fit without scrolling, and only a page itself scrolls if it does not, so the
+ * tabs and the way into the game never leave the screen.
+ */
+@container (max-aspect-ratio: 9/10) or (max-height: 560px) or (max-width: 1200px) {
+  #menu {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    overflow: hidden;
+    padding: calc(6px + var(--top)) calc(16px + var(--right)) calc(10px + var(--bottom)) calc(16px + var(--left));
+  }
+
+  .panel {
+    margin: 0 auto;
+  }
+
+  h1 {
+    font-size: 32px;
+    line-height: 44px;
+    white-space: nowrap;
+  }
+
+  .flourish svg {
+    display: none;
+  }
+
+  #version {
+    font-size: 15px;
+  }
+
+  #start {
+    gap: 10px;
+  }
+
+  #tabs button {
+    height: 44px;
+    font-size: 19px;
+  }
+
+  #pages {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  #pages.more {
+    mask-image: linear-gradient(#000 calc(100% - 44px), transparent);
+  }
+
+  section label {
+    min-height: 44px;
+  }
+
+  .option {
+    margin-top: 5px;
+  }
+
+  #hunter-label {
+    display: none;
+  }
+
+  #hunter {
     margin-top: 10px;
   }
 
-  .pages {
+  #hunter button {
+    grid-template-columns: 34px 1fr;
+    column-gap: 10px;
+    padding: 6px 10px;
+  }
+
+  #hunter button > .glyph {
+    width: 34px;
+  }
+
+  #hunter-summary {
     min-height: 0;
+    margin: 6px 0 0;
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .notes {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 1.25;
+  }
+
+  .notes p {
+    margin: 2px 0;
+  }
+
+  /* All in one line, with a gem that is easier to hold. */
+  .slider {
+    grid-template: 'name slide value' 44px / 116px minmax(0, 1fr) 54px;
+  }
+
+  .slider input {
+    height: 44px;
+  }
+
+  .slider output {
+    padding-left: 8px;
+    text-align: right;
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    margin-top: -10px;
+  }
+
+  section .touch-help.actions {
+    margin: 4px 0;
+  }
+
+  section .touch-help.actions button {
+    flex: 1;
+    height: 46px;
+    font-size: 20px;
+  }
+
+  dl {
+    gap: 6px 14px;
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  /* The presets side by side, and every part of the picture as one choice between two arrows. */
+  #graphics-page {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 16px;
+  }
+
+  .setting {
+    grid-template: 'name name name' 22px 'less choice more' 44px / 44px minmax(0, 1fr) 44px;
+    gap: 0;
+    margin: 0;
+
+    h2 {
+      grid-area: name;
+      font-size: 16px;
+      white-space: nowrap;
+    }
+  }
+
+  .setting:first-child {
+    grid-column: 1 / -1;
+    grid-template: 'name choice' 44px / 82px minmax(0, 1fr);
+    margin: 10px 0 0;
+  }
+
+  .setting:not(:first-child) {
+    .arrow {
+      display: block;
+      align-self: stretch;
+      padding: 0 0 5px;
+      border: 1px solid rgb(211 167 95 / 0.38);
+      background: rgb(14 15 36 / 0.85);
+      font-size: 32px;
+      line-height: 1;
+      color: #f3dcae;
+    }
+
+    .arrow:disabled {
+      color: rgb(211 167 95 / 0.25);
+    }
+
+    .choices button {
+      padding: 0;
+      border-inline: 0;
+      background: rgb(14 15 36 / 0.85);
+      box-shadow: none;
+      border-color: rgb(211 167 95 / 0.38);
+      pointer-events: none;
+    }
+
+    [aria-checked='false'] {
+      display: none;
+    }
+  }
+
+  #debug-note {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.25;
+  }
+}
+
+/*
+ * Phones on their side, foldables and tablets, from very long to square: the tabs in a line with the title, and the hunter
+ * beside the page, above the way into the game. Heights are counted in rows. `--rows` is how many of them a page needs, so
+ * they grow until the page fills a tall screen, and shrink until it fits a low one.
+ */
+@container (min-aspect-ratio: 9/10) and ((max-height: 560px) or (max-width: 1200px)) {
+  #menu {
+    --high: calc(100cqh - 16px - var(--top) - var(--bottom));
+    --bar: clamp(40px, var(--high) / 7, 60px);
+    --row: clamp(40px, (var(--high) - var(--bar)) / var(--rows), 68px);
+    --rows: 5.9;
+    --text: clamp(15px, min(var(--bar) * 0.36, 2.9cqw), 21px);
+    --small: max(14px, var(--text) * 0.88);
+    background: linear-gradient(90deg, rgb(6 7 18 / 0.92) 55%, rgb(6 7 18 / 0.1) 85%);
+  }
+
+  #menu[data-page='controls'] {
+    --rows: 6.4;
+  }
+
+  #menu[data-page='settings'] {
+    --rows: 5.8;
+  }
+
+  #menu[data-page='settings']:has(#debug-note:not([hidden])) {
+    --rows: 6.8;
+  }
+
+  #menu[data-page='graphics'] {
+    --rows: 7.8;
+    --row: clamp(32px, (var(--high) - var(--bar)) / var(--rows), 68px);
+  }
+
+  .panel {
+    grid-template: 'title tabs version' var(--bar) 'page page side' minmax(0, 1fr) / auto minmax(0, 1fr) clamp(150px, max(24cqw, 44cqh), 30cqw);
+    gap: 0 20px;
+    width: 100%;
+  }
+
+  header,
+  .flourish {
+    display: contents;
+  }
+
+  h1 {
+    grid-area: title;
+    font-size: clamp(22px, min(var(--bar) * 0.62, 4.6cqw), 38px);
+    line-height: var(--bar);
+  }
+
+  #version {
+    grid-area: version;
+    place-self: center end;
+  }
+
+  /* The line goes on to the version, beyond the page. */
+  #tabs {
+    grid-area: 1 / 2 / 2 / 4;
+    justify-content: flex-start;
+    gap: clamp(8px, 2.4cqw, 28px);
+    margin-right: 96px;
+  }
+
+  #tabs button {
+    height: var(--bar);
+    font-size: clamp(16px, min(var(--bar) * 0.42, 2.9cqw), 24px);
+  }
+
+  #pages {
+    grid-area: page;
+    font-size: var(--text);
+  }
+
+  /* What a page leaves over goes between its parts, up to a point. */
+  section:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: space-between;
+    gap: calc(var(--row) * 0.1) 24px;
+    min-height: min(100%, var(--row) * var(--rows) * 1.12);
+    padding-block: calc(var(--row) * 0.14) 3px;
+  }
+
+  #pages > section > *,
+  .notes p {
+    margin: 0;
+  }
+
+  section h2 {
+    font-size: var(--small);
+  }
+
+  .panel > .stage {
+    display: block;
+    grid-area: side;
+  }
+
+  #start {
+    z-index: 1;
+    grid-area: side;
+    align-self: end;
+    flex-direction: column-reverse;
+    gap: 6px;
+  }
+
+  #start button {
+    --point: 15px;
+    width: 100%;
+    min-width: 0;
+    height: var(--bar);
+    padding: 0;
+    font-size: calc(var(--bar) * 0.42);
+  }
+
+  #start #play {
+    min-width: 0;
+    height: calc(var(--bar) * 1.18);
+    font-size: calc(var(--bar) * 0.56);
+  }
+
+  .choices button {
+    min-height: var(--row);
+  }
+
+  .option {
+    grid-template-columns: calc(var(--text) * 4.8) minmax(0, 1fr);
+  }
+
+  #hunter button {
+    grid-template-columns: calc(var(--row) * 0.72) 1fr;
+    align-content: center;
+    height: calc(var(--row) * 1.35);
+    padding: 0 calc(var(--row) * 0.2);
+  }
+
+  #hunter button > .glyph {
+    width: 100%;
+  }
+
+  #hunter strong {
+    font-size: calc(var(--text) * 1.35);
+  }
+
+  :is(#hunter span, #hunter-summary, .notes, #debug-note, #ranking th) {
+    font-size: var(--small);
   }
 
   #hunter-summary {
     display: none;
   }
 
-  /* Playing on should never need a scroll. */
-  header {
-    display: grid;
-    justify-items: start;
+  #ranking tr {
+    height: calc(var(--row) * 0.95);
+  }
+
+  /* What is short goes side by side. */
+  :is(#controls-page, #settings-page):not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :is(#controls-page, #settings-page) > div {
+    display: contents;
+  }
+
+  :is(.slider, #controls-page .actions, #debug-note, section > dl) {
+    grid-column: 1 / -1;
+  }
+
+  section label {
+    min-height: var(--row);
+    line-height: 1.15;
+  }
+
+  .slider {
+    grid-template: 'name slide value' var(--row) / calc(var(--text) * 6.8) minmax(0, 1fr) calc(var(--text) * 3.2);
+  }
+
+  section .touch-help.actions {
+    margin: 0;
+  }
+
+  section .touch-help.actions button {
+    height: var(--row);
+    font-size: calc(var(--text) * 1.15);
+  }
+
+  dl {
+    grid-template-columns: repeat(2, auto minmax(0, 1fr));
+    font-size: var(--small);
+  }
+
+  body:not(.touch) #controls-page {
     align-content: start;
   }
 
-  .actions {
-    order: -1;
-    gap: 8px;
-    margin: 0 0 6px;
+  /* Every control with its name above it. */
+  dl.touch-help {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--row) * 0.12) 24px;
+    line-height: 1.2;
+
+    div {
+      display: block;
+    }
   }
 
-  .actions button {
-    min-width: 0;
-    height: 48px;
-    padding: 0 26px;
-    font-size: 20px;
+  #graphics-page:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
   }
 
-  .actions :is(#play, #enter) {
-    min-width: 150px;
-    font-size: 25px;
+  .setting:not(:first-child) {
+    grid-template: 'name name name' calc(var(--row) * 0.5) 'less choice more' var(--row) / minmax(32px, 0.42fr) minmax(0, 1fr) minmax(32px, 0.42fr);
   }
 
-  header :is(h1, .flourish) {
-    order: -2;
+  .setting:not(:first-child) .arrow {
+    font-size: calc(var(--row) * 0.6);
   }
 
-  #ranking {
+  .setting:first-child {
+    grid-template: 'name choice' var(--row) / calc(var(--text) * 4.8) minmax(0, 1fr);
     margin: 0;
   }
 }
 
-/* With the standings in it, the menu needs to be tighter to fit a laptop screen. */
-@media (max-height: 800px) and (min-width: 600px) {
-  .panel:has(#ranking:not([hidden])) {
-    gap: 14px;
+/* Long and low: three columns make up for the height. */
+@container (min-aspect-ratio: 9/10) and (max-height: 440px) and (min-width: 640px) {
+  #menu[data-page='controls'] {
+    --rows: 5.9;
+  }
 
-    h1 {
-      font-size: 52px;
-    }
+  #menu[data-page='graphics'] {
+    --rows: 6.2;
+  }
 
-    .flourish {
-      margin: 8px 0;
-    }
-
-    h2 {
-      margin-top: 10px;
-    }
-
-    #ranking {
-      margin: 0;
-    }
-
-    #ranking :is(th, td) {
-      padding-block: 3px;
-    }
-
-    #change-note {
-      margin-bottom: 0;
-    }
+  dl.touch-help,
+  #graphics-page:not([hidden]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 14px;
   }
 }
 
-@media (orientation: portrait) {
-  #menu {
-    background: linear-gradient(rgb(6 7 18 / 0.35), rgb(6 7 18 / 0.9) 45%);
+/* The lowest, such as a small foldable with the browser's bars around the page. */
+@container (min-aspect-ratio: 9/10) and (max-height: 330px) {
+  #menu:is([data-page='match'], [data-page='standings']) {
+    --rows: 5.4;
+  }
+
+  #auto-note {
+    display: none;
+  }
+}
+
+/* High enough to say more about the hunters. */
+@container (min-aspect-ratio: 9/10) and (max-width: 1200px) and (((min-height: 490px) and (min-width: 800px)) or ((min-height: 560px) and (min-width: 700px))) {
+  #menu:is([data-page='match'], [data-page='standings']) {
+    --rows: 6.9;
+  }
+
+  #hunter-summary {
+    display: block;
+  }
+}
+
+/* The narrow ones need all of the line for the tabs. */
+@container (min-aspect-ratio: 9/10) and (max-width: 620px) {
+  #version {
+    display: none;
+  }
+
+  #tabs {
+    margin-right: 0;
   }
 
   .panel {
-    margin: auto;
+    column-gap: 14px;
+  }
+}
+
+/* A phone held upright: the hunter in the middle, the choices below them, and the way into the game under your thumb. */
+@container (max-aspect-ratio: 9/10) {
+  #menu {
+    background: linear-gradient(rgb(6 7 18 / 0.85), rgb(6 7 18 / 0.1) 20%, rgb(6 7 18 / 0.1) 34%, rgb(6 7 18 / 0.92) 58%);
   }
 
-  .touch .portrait-hint {
+  /* Nothing to see behind the pages that fill the screen. */
+  #menu:is([data-page='controls'], [data-page='graphics'], [data-page='settings']) {
+    background: rgb(6 7 18 / 0.88);
+  }
+
+  .panel {
+    grid-template: 'title' 44px 'tabs' 44px 'page' minmax(0, 1fr) 'start' auto / minmax(0, 1fr);
+    gap: 0;
+    width: min(100%, 520px);
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .flourish {
+    width: auto;
+    margin: 0;
+  }
+
+  #pages {
+    grid-area: page;
+  }
+
+  /* Playing on is where the right thumb rests, and starting over is out of its way. */
+  #start {
+    grid-area: start;
+    flex-flow: row-reverse nowrap;
+    padding-top: 10px;
+  }
+
+  #start button {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+
+  #start #play {
+    flex: 1.6;
+    min-width: 0;
+  }
+
+  /* The hunter gets whatever the choices leave. */
+  :is(#match-page, #standings-page):not([hidden]) {
+    display: grid;
+    grid-template-rows: minmax(60px, 1fr);
+    grid-auto-rows: auto;
+    min-height: 100%;
+  }
+
+  #pages .stage {
     display: block;
-  }
-
-  #hunter button {
-    grid-template-columns: 34px 1fr;
-    column-gap: 10px;
-    padding: 10px;
-  }
-
-  #hunter button > .glyph {
-    width: 34px;
   }
 
   /* Below the menu button, so nothing is squeezed. */
@@ -1672,27 +2443,13 @@ body:not(.touch) .touch-help {
     margin-left: calc(var(--arch) / -2);
   }
 
-  .touch {
-    --arch: min(84vw, 420px);
-  }
-
-  .touch {
+  .touch :is(#hud, #touch) {
+    --arch: min(84cqw, 420px);
     --spells-top: calc(170px + var(--top));
   }
 
   .touch #feed {
     top: calc(170px + var(--top));
-  }
-
-  /* Closer together, as the left thumb's stick is next to them. */
-  #touch #jump {
-    --x: 178px;
-    --y: 152px;
-  }
-
-  #touch #next {
-    --x: 160px;
-    --y: 234px;
   }
 }
 
@@ -1703,14 +2460,9 @@ body:not(.touch) .touch-help {
   }
 }
 
-/* Upright phones: four tabs side by side. */
-@media (max-width: 420px) {
-  #tabs {
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  #tabs button {
-    font-size: 21px;
+/* Upright and low, like a small phone with the browser's bars around the page. */
+@container (max-aspect-ratio: 9/10) and (max-height: 640px) {
+  #hunter-summary {
+    display: none;
   }
 }

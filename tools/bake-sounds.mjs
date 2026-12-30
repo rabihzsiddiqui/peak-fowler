@@ -451,13 +451,31 @@ const SOUNDS = [
   ['switch', 2, -50, () => echo(mix(0.28,
     [struck(0.1, [[880, 0.035, 1], [1490, 0.03, 0.7], [2710, 0.025, 0.4]], 0.0008), 0.5],
     [air(0.18, 'band', slide(900, 2600), 1.3, swell(0.05, 0.12)), 0.35]), 0.3, 0.3)],
+  // A button in the menu: a knuckle on dull old wood, with a breath of magic after it. No tone in it, and most of it lies
+  // above 400 Hz, as a phone's speaker plays next to nothing below that.
+  ['press', 3, -47, () => {
+    const root = between(0.94, 1.06);
+    return echo(mix(0.3,
+      [air(0.012, 'band', slide(3400 * root, 1500), 0.8, swell(0.0006, 0.012)), 0.8],
+      [air(0.06, 'band', slide(1150 * root, 620), 1.5, swell(0.001, 0.055)), 1.9],
+      [thud(0.07, 330 * root, 190, 0.012), 0.22],
+      [air(0.2, 'band', slide(1300, 3000), 1.6, swell(0.04, 0.15)), 0.3]), 0.3, 0.3, 0.4);
+  }],
+  // The button that leads into the game: a heavy latch falls into place, and a rush of blue magic rises out of it.
+  ['start', 1, -41, () => echo(mix(1.1,
+    [air(0.016, 'band', slide(3000, 1200), 0.8, swell(0.0006, 0.016)), 1],
+    [air(0.1, 'band', slide(900, 420), 1.3, swell(0.0012, 0.1)), 2.4],
+    [thud(0.32, 150, 58, 0.03), 0.6],
+    // The latch gives a second, smaller knock.
+    [air(0.05, 'band', slide(1300, 700), 1.4, swell(0.001, 0.045)), 1.4, 0.085],
+    ...[98, 147, 220].map((pitch, i) => [surge(0.9, slide(pitch, pitch * 1.5), 6, swell(0.16 + i * 0.04, 0.6)), 0.3 - i * 0.07, 0.05]),
+    [air(0.9, 'band', slide(500, 3400), 1.4, swell(0.22, 0.55)), 1.2, 0.04]), 0.5, 1.1, 0.5)],
   ['jump', 3, -48, () => mix(0.35,
     [air(0.3, 'band', slide(420, 1300), 0.9, swell(0.05, 0.22)), 1],
     [air(0.07, 'low', slide(900, 300), 0.8, swell(0.002, 0.06)), 0.8])],
   ['land', 3, -47, () => echo(mix(0.35,
     [thud(0.14, 120, 65, 0.02), 0.5],
-    [air(0.12, 'low', slide(1700, 400), 0.8, swell(0.002, 0.08)), 1],
-    [crackle(0.2, 14, 1200, 4200, 0.005, 1.4), 0.3, 0.015]), 0.25, 0.3)],
+    [air(0.12, 'low', slide(1700, 400), 0.8, swell(0.002, 0.08)), 1]), 0.25, 0.3)],
   // A jump pad: stone shifts, then the wind takes you.
   ['pad', 1, -41, () => echo(mix(1.2,
     [thud(0.35, 95, 42, 0.05), 1.2],
@@ -478,10 +496,35 @@ const SOUNDS = [
       (t) => t < 0.05 ? 1 : 1.03 / (1 + ((t - 0.05) / 0.09) ** 2) - 0.02);
     return mix(down + 0.75, [blow, 1, down]);
   }],
+  // The boar setting off: a rush of air, with hoofbeats that sink into it as he gets away.
   ['ram', 2, -39, () => echo(mix(0.9,
     [air(0.6, 'band', slide(300, 1100), 0.9, swell(0.12, 0.42)), 1.3],
-    ...[0, 0.11, 0.21, 0.3].map((at) => [thud(0.13, 130, 66, 0.02), 0.6, at]),
-    [crackle(0.6, 30, 500, 2200, 0.007, 1), 0.45]), 0.3, 0.6)],
+    ...[0, 0.11, 0.21, 0.3].map((at, i) => [thud(0.16, 115, 62, 0.025), 0.6 - i * 0.14, at])), 0.3, 0.6)],
+  // The boar running into a body: all of his weight in one dull thud, deep and dry, with hide and bone in the first moment
+  // and a short shudder of the ground after it.
+  ['thud', 3, -37.5, () => {
+    const root = between(0.93, 1.07);
+    return press(clear(mix(0.8,
+      [air(0.03, 'low', slide(2600 * root, 800), 0.6, swell(0.0006, 0.03)), 2.6],
+      [air(0.26, 'low', slide(1300 * root, 230), 0.6, swell(0.001, 0.26)), 5],
+      [thud(0.4, 165 * root, 58, 0.05), 1.3],
+      [air(0.8, 'low', slide(165 * root, 60), 0.7, swell(0.002, 0.9)), 7],
+      [surge(0.25, tear(260 * root, 80, 0.5), 9, swell(0.002, 0.25)), 0.7])),
+      (t) => t < 0.07 ? 1 + 0.5 * Math.exp(-t / 0.02) : 1.03 / (1 + ((t - 0.07) / 0.1) ** 2) - 0.02);
+  }],
+  // The boar's shockwave: stone struck hard, a deep blow, and a rumble that rolls away through the ground and sinks evenly
+  // into nothing. No falling rubble: separate pops at the end sound cheap.
+  ['shock', 3, -36.5, () => {
+    const root = between(0.93, 1.07), length = 1.5;
+    return press(clear(mix(length,
+      [air(0.04, 'low', slide(3000 * root, 900), 0.6, swell(0.0006, 0.04)), 2.6],
+      [thud(0.6, 150 * root, 40, 0.06), 1.3],
+      [air(0.5, 'low', slide(1000 * root, 190), 0.6, swell(0.001, 0.6)), 4.5],
+      [roar(length, tear(620 * root, 95, 0.6), swell(0.004, 2.2)), 2.6],
+      [air(length, 'low', slide(170 * root, 52), 0.7, swell(0.004, 2.2)), 7],
+      [surge(0.4, tear(210 * root, 60, 0.5), 9, swell(0.002, 0.4)), 0.7])),
+      (t) => (t < 0.09 ? 1 + 0.4 * Math.exp(-t / 0.025) : 0.22 + 0.78 / (1 + ((t - 0.09) / 0.12) ** 2)) * Math.cos((Math.PI / 2) * Math.min(1, t / length)) ** 2);
+  }],
   // The bird's seed: a breath of magic let go, which starts to wind itself up.
   ['mine', 2, -45, () => echo(mix(0.7,
     [thud(0.14, between(140, 155), 70, 0.03), 0.5],
