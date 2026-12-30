@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { shelterOf } from '../src/render/shelter';
-import { chargeLight, choose, flightLight, heldLight, landingLight, MOST, seedLight, SpellLights } from '../src/render/spellLight';
+import { chargeLight, choose, flightLight, heldLight, HOLDS, landingLight, MOST, seedLight, SpellLights } from '../src/render/spellLight';
 import { arena, type Solid } from '../src/sim/room';
 
 const bolt = (charge: number, over = false) => ({ kind: 'bolt' as const, charge, over, burn: 0 });
@@ -105,7 +105,7 @@ describe('light from spells', () => {
     const wall: Solid = { min: { x: -5, y: -5, z: -2.2 }, max: { x: 5, y: 5, z: -2 }, style: 'wall' };
     lights.on = true;
     const show = (own: number, solids: Solid[]) => {
-      lights.shine({ x: 0.2, y: -0.2, z: -0.5 }, 0xffffff, { strength: 12, reach: 6 }, own);
+      lights.shine({ x: 0.2, y: -0.2, z: -0.5 }, 0xffffff, { strength: 12, reach: 6 }, undefined, own);
       lights.shine({ x: 0, y: 0, z: -4 }, 0xffffff, { strength: 3, reach: 6 });
       lights.update(camera, 0.1, solids);
       expect(reaches().slice(0, 3)).toEqual([6, 6, 0]);
@@ -118,6 +118,16 @@ describe('light from spells', () => {
     expect(show(7, [])).toBe(2);
     expect(brightness()).toBeCloseTo(7);
     expect(show(0, [wall])).toBe(0);
+  });
+
+  it('tells stone about the hand that holds a light', () => {
+    const lights = new SpellLights(), held = new THREE.Vector4(0.1, -0.9, 0.2, 0.75);
+    lights.on = true;
+    lights.shine({ x: 0, y: 0, z: -2 }, 0xffffff, { strength: 20, reach: 6 }, held);
+    lights.shine({ x: 0, y: 0, z: -3 }, 0xffffff, { strength: 5, reach: 6 });
+    lights.update(camera, 0.1, []);
+    expect([...HOLDS.spellHeld.value.slice(0, 8)].map((n) => +n.toFixed(3))).toEqual([0.1, -0.9, 0.2, 0.75, 0, 0, 0, 0]);
+    expect(lights.shown.map(({ held }) => !!held)).toEqual([true, false]);
   });
 
   it('knows walls from open air, sharply enough to shade what is behind them', () => {
