@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { cuffAt } from '../src/render/garb';
 import type { Hand } from '../src/render/hand';
+import { wristShares } from '../src/render/jointedHand';
 import { Sleeve } from '../src/render/sleeve';
+import type { Ray, Touch } from '../src/render/surfaceRay';
 
 const MIDDLE = -0.002, THICK = 0.018, WIDE = 45;
 /** Her arm as a plain tube, whose skin bends at the wrist the way that of her hand does. */
@@ -11,13 +13,13 @@ function arm() {
   palm.position.set(0, MIDDLE, -0.015);
   root.add(palm);
   root.updateMatrixWorld(true);
-  const hand = { middle: MIDDLE, palm, bones: [palm], skin: { skeleton: new THREE.Skeleton([palm, root]) }, behind: () => ({ edge: 0.04, radius: () => THICK }) };
-  const sleeve = new Sleeve(hand as unknown as Hand, { material, place: () => [0, 0] }, () => undefined);
+  const hand = { middle: MIDDLE, palm, bones: [palm], skin: { skeleton: new THREE.Skeleton([palm, root]) } }, tube: Ray = () => ({ distance: THICK }) as Touch;
+  const sleeve = new Sleeve(hand as unknown as Hand, { material, place: () => [0, 0] }, tube);
   /** Where a place on her skin is, by the way round from the back of her hand and along her arm. */
   const skin = (angle: number, z: number) => {
-    const at = new THREE.Vector3(-Math.sin(angle) * THICK, MIDDLE + Math.cos(angle) * THICK, z);
-    const bent = at.clone().sub(palm.position).applyQuaternion(palm.quaternion).add(palm.position);
-    return at.lerp(bent, 1 - THREE.MathUtils.smoothstep(z, -0.033, 0.003));
+    const at = new THREE.Vector3(-Math.sin(angle) * THICK, MIDDLE + Math.cos(angle) * THICK, z), shares = wristShares(z);
+    const bent = (part: number) => at.clone().sub(palm.position).applyQuaternion(new THREE.Quaternion().slerp(palm.quaternion, part)).add(palm.position);
+    return bent(0).multiplyScalar(shares.arm).addScaledVector(bent(0.5), shares.heel).addScaledVector(bent(1), shares.palm);
   };
   const point = (i: number, name = 'position') => new THREE.Vector3().fromBufferAttribute(sleeve.mesh.geometry.getAttribute(name), i);
   return { palm, sleeve, skin, point };

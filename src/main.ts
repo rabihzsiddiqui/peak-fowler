@@ -14,6 +14,7 @@ import { inProgress, setupChoices, setupGraphics, setupPages, showMenu } from '.
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
 import { loadSkies } from './render/sky';
+import { loadTuskHand } from './render/tuskHand';
 import { loadStone } from './render/stonework';
 import { View } from './render/view';
 import { loadSettings, saveSettings } from './settings';
@@ -36,7 +37,7 @@ await showLoading(0);
 sound.prepare();
 void music.prepare('menu').then(() => music.prepare('match'));
 const stone = loadStone();
-await Promise.all([loadHand(), loadSkies()]);
+await Promise.all([loadHand(), loadTuskHand(), loadSkies()]);
 await showLoading(0.2);
 const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera, settings.graphics);

@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import type { SpellId } from '../sim/arsenal';
 import type { Player } from '../sim/game';
 import type { Shine } from './change';
+import { CROOKED } from './crackle';
 import { gathered, type Motion } from './figure';
 import { noise } from './fire';
 import { Flame } from './flame';
 import type { Gathering } from './gathering';
 import { magicColour, OVERCHARGED } from './palette';
+import { Fits } from './unruly';
 
 /*
  * The spell that a hunter holds, as everyone else sees it. Whoever faces them has to know from across the arena what is about
  * to come their way, so each spell has its own shape and its own way to move as well as its colour: Bolt is a ball of light
  * with sparks flying around it, Ember a flame, and Ray a small sun. It also lights up the arm and the body beside it.
+ * Nothing about Tusk's is as smooth. Small flashes snap off his ball instead of sparks, and the rays of his sun jump.
  *
  * It is one thing to draw for each hunter, and the graphics card moves its parts by itself.
  */
@@ -39,6 +42,9 @@ attribute vec4 part; // 0 for the light itself. For a spark 1, where it starts, 
 uniform float size, clock, ball;
 varying vec2 at;
 flat varying float spark;
+#ifdef WILD
+${CROOKED}
+#endif
 void main() {
   at = position.xy;
   spark = part.x;
@@ -46,6 +52,16 @@ void main() {
   // Drawn a little nearer, so that the hand doesn't cut into it. From afar, no finger does either.
   seen.xyz *= 1.0 - (0.09 + 0.15 * smoothstep(3.0, 7.0, -seen.z)) / max(0.4, -seen.z);
   if (spark > 0.5) {
+#ifdef WILD
+    // A flash snaps off the ball, crooked, and a moment later another one somewhere else.
+    float seed = part.y * 640.0 + mod(floor(clock * (7.0 + 5.0 * part.w) + part.z * 9.0), 128.0);
+    vec4 d = dice4(seed);
+    float lean = d.x * 6.2832, u = position.y, far = 0.4 + 0.45 * d.y;
+    vec2 out1 = vec2(cos(lean), sin(lean)), aside = vec2(out1.y, -out1.x), way = out1 * far + aside * (crooked(u * 3.0 + 0.4, seed) - crooked(u * 3.0, seed)) * 1.5;
+    seen.xy += (out1 * (0.12 + far * u) + aside * crooked(u * 3.0, seed) * 0.6 * u) * size;
+    seen.z += (d.z - 0.3) * size * u;
+    float wide = max(size * 0.045 * (1.0 - 0.8 * u), -seen.z * 0.0011) * step(d.w, 0.8);
+#else
     // A spark is drawn out along its way, from its head at 1 to the end of its tail at 0.
     float turn = clock * (2.6 + 2.2 * part.w) + part.y * 6.2832 - (1.0 - position.y) * 1.5, lean = part.z * 6.2832;
     mat2 leaning = mat2(cos(lean), sin(lean), -sin(lean), cos(lean));
@@ -53,6 +69,7 @@ void main() {
     seen.xyz += vec3(leaning * vec2(cos(turn), sin(turn) * 0.45), sin(turn) * 0.9) * size * (0.5 + 0.09 * sin(clock * 1.9 + part.y * 40.0));
     // Round at its head and pointed at the end of its tail, but never thinner than a pixel or so, or it would flicker.
     float wide = max(size * 0.04 * position.y * sqrt(1.0 - pow(position.y, 9.0)), -seen.z * 0.0011);
+#endif
     seen.xy += normalize(vec2(way.y, -way.x) + 1e-5) * position.x * wide * ball;
   } else {
     seen.xy += position.xy * size;
@@ -66,9 +83,16 @@ uniform vec3 color;
 uniform float clock, lit, ball, sun, veil, deep, pale;
 varying vec2 at;
 flat varying float spark;
+#ifdef WILD
+${CROOKED}
+#endif
 /** Bright threads that wind around the middle, faster there than further out. */
 float threads(float far, float speed, float fine) {
+#ifdef WILD
+  float turn = floor(clock * 12.0) * 1.9 * speed + 4.0 * far;
+#else
   float turn = clock * speed + 4.0 * far;
+#endif
   vec2 p = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * at;
   float line = 1.0 - abs(2.0 * texture2D(stir, p * fine + speed * 0.13).r - 1.0);
   line *= line;
@@ -77,9 +101,14 @@ float threads(float far, float speed, float fine) {
 void main() {
   float light, cover;
   if (spark > 0.5) {
-    light = (1.0 - at.x * at.x) * at.y * at.y * lit;
+#ifdef WILD
+    float head = 1.0 - 0.7 * at.y;
+#else
+    float head = at.y;
+#endif
+    light = (1.0 - at.x * at.x) * head * head * lit;
     cover = light * 0.6;
-    gl_FragColor = vec4(mix(color, vec3(1.0), 0.8 * at.y * at.y * at.y), 1.0);
+    gl_FragColor = vec4(mix(color, vec3(1.0), 0.8 * head * head * head), 1.0);
   } else {
     float far = length(at), soft = fwidth(at.x);
     if (far > 1.0) discard;
@@ -95,8 +124,16 @@ void main() {
     }
     if (sun > 0.0) {
       // Ray: a small sun that turns slowly. Its rays taper to a point, and no two in a row are the same length.
+#ifdef WILD
+      // Tusk's spits. Every ray is thrown somewhere else again and again, so they never stand evenly around it.
+      float slot = atan(at.y, at.x + 1e-5) * 1.7507, near = floor(slot + 0.5), own = mod(near + 11.0, 11.0);
+      vec4 d = dice4(own * 17.0 + mod(floor(clock * 12.0), 256.0) * 211.0);
+      float tip = 0.3 + 0.6 * d.x * d.x;
+      near += (d.y - 0.5) * 0.7;
+#else
       float slot = (atan(at.y, at.x + 1e-5) + clock * 0.3) * 1.7507, near = floor(slot + 0.5), own = mod(near, 11.0);
       float tip = 0.52 + 0.3 * fract(own * 0.618) + 0.04 * sin(clock * 1.7 + own * 2.4);
+#endif
       float wide = 0.075 * (1.0 - far / tip), aside = abs(slot - near) * far / 1.7507;
       float disc = smoothstep(0.33 + soft, 0.22 - soft, far);
       solid = max(disc, smoothstep(-soft, 0.05 + soft, wide - aside) * (1.4 - 0.9 * far / tip)) * sun;
@@ -149,7 +186,9 @@ export interface Hold {
 export class Held {
   /** Belongs where spells leave the hand. */
   readonly group = new THREE.Group();
-  readonly flame = new Flame();
+  readonly flame: Flame;
+  /** When Tusk's fire lashes out. */
+  private fits?: Fits;
   private light: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private color = { value: new THREE.Color() };
   private spell?: SpellId;
@@ -159,11 +198,13 @@ export class Held {
   /** The flame while it is being fed. Only then is it hot enough to bend the light behind it. */
   hot?: Flame;
 
-  /** `size` is how large it is up close, to fit the hand. */
-  constructor(private shine: Shine, private size: number) {
+  /** `size` is how large it is up close, to fit the hand, and `wild` whether it is Tusk's. */
+  constructor(private shine: Shine, private size: number, wild = false) {
+    this.flame = new Flame(false, wild);
+    if (wild) this.fits = new Fits();
     this.light = new THREE.Mesh(lightShape(), new THREE.ShaderMaterial({
       uniforms: { stir: { value: noise() }, color: this.color, clock: { value: 0 }, size: { value: 0 }, lit: { value: 0 }, ball: { value: 0 }, sun: { value: 0 }, veil: { value: 0 }, deep: { value: 0 }, pale: { value: 1 } },
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
+      defines: wild ? { WILD: 1 } : {}, vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     }));
     this.light.frustumCulled = false;
     this.group.add(this.light, this.flame.mesh);
@@ -181,6 +222,12 @@ export class Held {
     const larger = visible(tall, LEAST.tall, span) / tall;
     // From afar there is more colour and less white in it, or every small light would look the same.
     const away = smoothstep(span, 5, 14);
+    if (this.fits) {
+      this.fits.update(Math.max(fed, blaze), dt);
+      this.flame.flare = this.fits.flare;
+      // It may lash out any way but at him.
+      this.group.getWorldPosition(this.flame.wild!.away).sub(p.pos).setY(0).normalize();
+    }
     this.flame.update(dt, ember ? wide * larger * much : 0, ember ? tall * larger * much : 0, Math.max(fed * 0.6, blaze) - 1.4 * away * (1 - fed));
     // Fingers stand out before the fire up close. From afar they would only darken the brightest part of it.
     this.flame.mesh.material.uniforms.nearer!.value = 0.2 * away;

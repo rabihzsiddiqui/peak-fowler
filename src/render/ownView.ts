@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { HunterId } from '../sim/arsenal';
 import type { Body } from './body';
 
 /*
@@ -7,8 +6,8 @@ import type { Body } from './body';
  * is folded away into its shoulder, and so is the head, which the view is inside of. Shadows are drawn by other shaders and stay whole.
  */
 
-/** All angles are in degrees below the horizon. However a hunter moves, none of the body gets into a view that reaches no further down than this. Tusk swings his arms further ahead. */
-const SEEN: Record<HunterId, number> = { kestrel: 60, tusk: 50 };
+/** All angles are in degrees below the horizon. However a hunter moves, none of the body gets into a view that reaches no further down than this. */
+const SEEN = 60;
 const LOOK = {
   /** In a view that reaches this far down, the body shows only right at the lower edge. */
   from: 50,
@@ -21,7 +20,7 @@ const LOOK = {
 const CLOSE = { gone: 0.1, whole: 0.2 };
 
 /** Whether any of your body can be in a view that reaches so many degrees down. */
-export const looksDown = (reach: number, hunter: HunterId) => reach > SEEN[hunter];
+export const looksDown = (reach: number) => reach > SEEN;
 
 export const OWN_VERTEX_PARS = /* glsl */ `
 #ifdef USE_SKINNING
@@ -29,11 +28,14 @@ uniform float uOwn;
 uniform uvec2 uFolded;
 uniform vec4 uNeck, uShoulder;
 uniform int uHead;
+bool among(uvec2 bones, float bone) {
+  int i = int(bone);
+  return (((i < 32 ? bones.x : bones.y) >> uint(i & 31)) & 1u) == 1u;
+}
 /** Draws the bones of the head and the casting arm in to where they begin. */
 mat4 folded(float bone, mat4 place) {
-  int i = int(bone);
-  if ((((i < 32 ? uFolded.x : uFolded.y) >> uint(i & 31)) & 1u) == 0u) return place;
-  vec4 joint = i == uHead ? uNeck : uShoulder;
+  if (!among(uFolded, bone)) return place;
+  vec4 joint = int(bone) == uHead ? uNeck : uShoulder;
   vec3 at = (getBoneMatrix(joint.w) * vec4(joint.xyz, 1.0)).xyz;
   // A trace of its size is left, so that every point still faces some way.
   return mat4(place[0] * 0.001, place[1] * 0.001, place[2] * 0.001, vec4(at, 1.0));
@@ -51,7 +53,8 @@ export const OWN_VERTEX = /* glsl */ `
 #endif`;
 
 export const OWN_FRAGMENT_PARS = /* glsl */ `
-uniform float uOwn, uOwnEdge;`;
+uniform float uOwn, uOwnEdge;
+uniform vec3 uOwnTint;`;
 
 /** Goes at the start, before anything is worked out for what is not drawn. `vMeltSeen` is the place as seen from the eye. */
 export const OWN_FRAGMENT = /* glsl */ `
@@ -59,6 +62,7 @@ if (uOwn > 0.0) {
   float far = length(vMeltSeen), down = -asin(clamp(dot(vMeltSeen / far, viewMatrix[1].xyz), -1.0, 1.0));
   float shows = min((down - uOwnEdge) * ${(180 / Math.PI / LOOK.soft).toFixed(3)}, (far - ${CLOSE.gone.toFixed(3)}) * ${(1 / (CLOSE.whole - CLOSE.gone)).toFixed(3)});
   if (shows < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+  diffuseColor.rgb *= uOwnTint;
 }`;
 
 /** Goes where it is worked out what a surface gives off by itself. */
@@ -67,6 +71,11 @@ if (uOwn > 0.0) totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFact
 
 /** For cloth, of which nothing is folded away. */
 const NONE = { value: new THREE.Vector2() };
+/** One bit for each of these bones. */
+const bits = (bones: Iterable<number>, out: THREE.Vector2) => {
+  out.set(0, 0);
+  for (const i of bones) out.setComponent(i >> 5, out.getComponent(i >> 5) + 2 ** (i & 31));
+};
 
 export class OwnView {
   readonly uniforms = {
@@ -78,7 +87,10 @@ export class OwnView {
     uNeck: { value: new THREE.Vector4() },
     uShoulder: { value: new THREE.Vector4() },
     uHead: { value: 0 },
+    /** What the colour of a part is multiplied by. */
+    uOwnTint: { value: new THREE.Color(1, 1, 1) },
   };
+  private tints = new Map<unknown, OwnView['uniforms']['uOwnTint']>();
   /** What is left out as a whole. */
   private hidden = new Set<THREE.Object3D>();
 
@@ -91,8 +103,7 @@ export class OwnView {
         else this.hidden.add(part);
       });
     }
-    const bits = (from: number) => [...folded].filter((i) => i >= from && i < from + 32).reduce((sum, i) => sum + 2 ** (i - from), 0);
-    uFolded.value.set(bits(0), bits(32));
+    bits(folded, uFolded.value);
     uHead.value = body.number('head');
     for (const [joint, name] of [[uNeck, 'head'], [uShoulder, 'upperarm_r']] as const) {
       const { x, y, z } = body.rest.get(name)!.start;
@@ -108,7 +119,14 @@ export class OwnView {
   /** What a part of the body is drawn with. Cloth stays whole: it hangs from threads, whose numbers are not those of the bones. */
   drawing(part: THREE.Object3D): OwnView['uniforms'] {
     const cloth = part instanceof THREE.SkinnedMesh && !this.body.moves(part);
-    return cloth ? { ...this.uniforms, uFolded: NONE } : this.uniforms;
+    if (cloth) return { ...this.uniforms, uFolded: NONE };
+    const tint = this.tints.get((part as THREE.Mesh).material);
+    return tint ? { ...this.uniforms, uOwnTint: tint } : this.uniforms;
+  }
+
+  /** Gives a part, such as the hands, the colour of what you have in front of your eyes. Only you see it. Call it before `drawing`. */
+  tint(part: THREE.Mesh, tint: THREE.ColorRepresentation): void {
+    this.tints.set(part.material, { value: new THREE.Color(tint) });
   }
 
   /** Something else that would be in the way. */

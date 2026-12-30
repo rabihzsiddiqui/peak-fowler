@@ -9,12 +9,16 @@ import { AWAY, faceNear, NOISE, roomOn, scattered } from './eruption';
  * Where a Bolt lands. The light it was made of breaks: a star flashes and is gone, splinters fly back off whatever was
  * struck, and what is left runs out over the surface in forked threads. On a hunter, or in the air, a ring opens instead
  * of the threads. It only shows how strong the shot was. Bolt hurts nobody but the one it hits.
+ *
+ * Tusk's light doesn't break in one go. It crackles: rays and threads leap from one shape to the next as they spread.
  */
 
 /** How many can be seen at once, and the splinters of each. Quick ones land so often that they have their own, and are over sooner. */
 const FULL = { pool: 8, splinters: 26, pace: 1 }, QUICK = { pool: 16, splinters: 11, pace: 1.9 };
 /** Seconds until the last of it has faded. */
 const LIFE = 0.75;
+/** For how much of that Tusk's leaps about, and the seconds between two leaps. */
+const WILD = { until: 0.4, every: 0.045 };
 
 const STAR_VERTEX = `
   uniform float radius;
@@ -122,6 +126,15 @@ interface One {
   threads: THREE.Mesh;
   uniforms: Record<string, THREE.IUniform>;
   age: number;
+  /** Seconds until it leaps into another shape. */
+  leaps: number;
+}
+
+/** Whether a shot had no charge, whether its light runs out over what it struck, and whether it is Tusk's. */
+interface Landing {
+  quick?: boolean;
+  spills?: boolean;
+  wild?: boolean;
 }
 
 /** Draws every Bolt that has just landed. */
@@ -155,18 +168,22 @@ export class Splashes {
       place(star, STAR_VERTEX, STAR_FRAGMENT);
       group.visible = false;
       this.group.add(group);
-      return { group, threads, uniforms, age: Infinity };
+      return { group, threads, uniforms, age: Infinity, leaps: Infinity };
     });
   }
 
-  /** `from` is where the shot came from, `body` whether it struck someone, `size` how far the light flies in metres, and `quick` whether it had no charge. */
-  burst(pos: Vec3, from: Vec3, size: number, color: THREE.ColorRepresentation, body: boolean, quick = false): void {
+  /**
+   * `from` is where the shot came from, `body` whether it struck someone, and `size` how far the light flies in metres.
+   * With `spills` off nothing is left of the light but its flash and its splinters.
+   */
+  burst(pos: Vec3, from: Vec3, size: number, color: THREE.ColorRepresentation, body: boolean, { quick = false, spills = true, wild = false }: Landing = {}): void {
     const one = (quick ? this.quick : this.full).reduce((a, b) => (b.age > a.age ? b : a)), { group, threads, uniforms } = one;
     const { radius, turn, ringed, normal2, deep, pale } = uniforms;
     group.position.copy(pos);
     // Rapid ones on the same spot make way for each other, or they would pile up into a glare.
     if (quick) for (const other of this.quick) if (other.group.position.distanceTo(group.position) < size) other.age = Math.max(other.age, LIFE * 0.42);
     one.age = 0;
+    one.leaps = wild ? WILD.every : Infinity;
     radius!.value = size;
     turn!.value = Math.random() * Math.PI * 2;
     (deep!.value as THREE.Color).set(color);
@@ -177,19 +194,23 @@ export class Splashes {
     if (near) back.copy(near.normal);
     else back.copy(from).sub(group.position).normalize();
     let room = 0;
-    if (near) {
+    if (near && spills) {
       TURN.setFromUnitVectors(AHEAD, near.normal);
       room = roomOn(near, TURN, size * 1.15, this.solids);
       drape(threads, near, Math.max(0.01, room), 0.03, this.solids);
       threads.position.sub(group.position);
     }
     threads.visible = room > 0;
-    ringed!.value = room > 0 ? 0 : 1;
+    ringed!.value = room > 0 || !spills ? 0 : 1;
   }
 
   update(dt: number): void {
     for (const [all, { pace }] of [[this.full, FULL], [this.quick, QUICK]] as const) for (const one of all) {
       one.age += dt * pace;
+      if ((one.leaps -= dt) < 0 && one.age < WILD.until * LIFE) {
+        one.leaps = WILD.every;
+        one.uniforms.turn!.value = Math.random() * Math.PI * 2;
+      }
       one.group.visible = one.age < LIFE;
       one.uniforms.age!.value = Math.min(1, one.age / LIFE);
     }

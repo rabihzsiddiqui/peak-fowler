@@ -11,6 +11,7 @@ import { FINGERS, type HandPose, turn, type ArmPose } from './limbs';
 import { follow, type Keys, kindle, LOB, lobArm, lobDrawn, lobKindled, lobPush } from './lob';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { mix, type Stance } from './stance';
+import { type Arc, reach, type Swing, swung } from './swing';
 import { gradeOf, Sole } from './treads';
 import { type Wind, windOf, type Windup, woundUp } from './windup';
 
@@ -52,13 +53,14 @@ export interface Style {
   feet: { wide: number; lead: number; out: number };
   /** How the legs move running ahead, sideways and backwards. */
   gaits: Record<Way, Gait>;
-  /** Running: half the distance between the feet, how far they lean into it, and how much the body and arms move. */
-  run: { narrow: number; lean: number; bounce: number; roll: number; pump: number };
+  /** Running: half the distance between the feet, how far they lean into it, how much the body moves, and how the arms swing. */
+  run: { narrow: number; lean: number; bounce: number; roll: number; arms: Swing };
   /** Breathing and shifting weight while standing. */
   restless: { pace: number; sway: number; bob: number };
-  sprint: Stance;
-  /** The free arm as they see it themselves when they look down: hanging a little out from their side. */
-  hanging: Stance['left'];
+  /** How the body is held on the run. The numbers mean the same as in a stance. */
+  sprint: Stance['body'];
+  /** The free arm as they see it themselves when they look down: hanging a little out from their side, and how it swings on a run. */
+  own: { hanging: Stance['left']; arms: Arc };
   /** A second jump in the air: where the arms are thrown up to, and where they beat down to. */
   beat: { up: Stance['right']; down: Stance['right'] };
   casts: Record<SpellId, Cast>;
@@ -66,7 +68,7 @@ export interface Style {
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 /** How low the hips sink on the run. */
-const runningSink = (style: Style) => style.sprint.body[3] * 0.4 + 0.04;
+const runningSink = (style: Style) => style.sprint[3] * 0.4 + 0.04;
 const facing = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
 const frame = (along: THREE.Vector3, ahead: THREE.Vector3) => {
   const a = along.clone().normalize(), b = ahead.clone().addScaledVector(a, -ahead.dot(a)).normalize();
@@ -94,9 +96,10 @@ const AIR_JUMP_ENDS = AIR_JUMP.at(-1)![0]!;
 /**
  * Someone who looks down at themselves sees most of their body when they stand upright and straight: how much is left then of each turn,
  * of one foot leading the other and of the lean into a run, how far the chest leans, how low the hips are, and how much lower the foot
- * that leads in a jump.
+ * that leads in a jump. Eyes go along with the chest they are above, so on a run no more than `sways` is left of how it moves below them,
+ * and the feet are so many times further apart that both legs can be told from each other.
  */
-const UPRIGHT = { turns: 0.15, lead: 0.4, into: 0.25, lean: -0.1, low: 0.02, knee: 0.16 };
+const UPRIGHT = { turns: 0.15, lead: 0.4, into: 0.25, lean: -0.1, low: 0.02, knee: 0.16, sways: 0.45, wide: 1.8 };
 /** Seconds of standing still before they play with the spell in hand, and between one time and the next. */
 const REST = { first: 6, every: 9 };
 /** How far each finger bends, from the thumb on, when Ray has burst the hand open. */
@@ -118,7 +121,9 @@ export class Fighter {
   /** How far they are into a run ahead on the ground, with their arms swinging, from 0 to 1. */
   sprinting = 0;
   /** Where each arm should be, left then right. The first person to change it is the hunter, when turning into an animal. */
-  readonly arms: { pose: ArmPose; base: THREE.Quaternion }[] = [-1, 1].map(() => ({ pose: { swing: 0, splay: 0, twist: 0, elbow: 0 }, base: new THREE.Quaternion() }));
+  readonly arms: { pose: ArmPose; base: THREE.Quaternion; shoulder: [number, number] }[] = [-1, 1].map(() => ({ pose: { swing: 0, splay: 0, twist: 0, elbow: 0 }, base: new THREE.Quaternion(), shoulder: [0, 0] }));
+  /** How far each hand trails behind its arm on the run, at the wrist. */
+  private trailing = [0, 0];
   private hold = 0;
   private strike = 0;
   private sinceCast = 9;
@@ -215,6 +220,10 @@ export class Fighter {
     if (spell === 'bolt') this.bolt.start(force === 'quick' ? 1 - openHand(charge) * 0.5 : 1, force);
   }
 
+  /** Where their legs are in two steps, in radians: at 0 the right knee is furthest ahead, at half a turn the left one. */
+  get inStep(): number {
+    return (this.phase + LEAD) * Math.PI * 2;
+  }
   /** How much they move like someone with fire on the palm, from 0 to 1. */
   get fiery(): number {
     return this.grasp ?? 0;
@@ -229,7 +238,7 @@ export class Fighter {
   }
   /** How much of Ember's flame is in the hand, from 0 to 1. A new one grows after every throw. */
   get held(): number {
-    return this.thrown < LOB.release ? 1 : Math.max(0, kindle(lobKindled(this.thrown)).flame);
+    return this.thrown < LOB.release ? 1 : Math.max(0, kindle(lobKindled(this.thrown), this.hunter === 'tusk').flame);
   }
   /** The charge of an Ember that has been cast and is still in the hand. */
   get leaving(): number {
@@ -244,7 +253,7 @@ export class Fighter {
     if (!this.resting) return free;
     const hand = { ...free }, { hand: [roll, wrist, grip], left } = this.resting;
     hand.roll += roll * 0.3;
-    hand.wrist += wrist * 0.4 + left[3] * 0.5;
+    hand.wrist += wrist * 0.4 + left[3] * 0.5 - this.trailing[0]!;
     // One finger after another, from the little one on.
     FINGERS.forEach((name, i) => (hand[name] += (Math.sin(this.wave - i * 0.6) * 0.1 - 0.02 * i) * this.idle.calm + grip * 0.25));
     return this.fingered(hand, this.heaving * (1 - this.sprinting), this.hurler?.now.free);
@@ -284,7 +293,7 @@ export class Fighter {
     if (!this.resting) return held;
     const hand = { ...held }, { hand: [roll, wrist, grip] } = this.resting;
     hand.roll += roll;
-    hand.wrist += wrist;
+    hand.wrist += wrist - this.trailing[1]!;
     // Fingers that are closed open the furthest.
     FINGERS.forEach((name, i) => (hand[name] += grip * Math.min(1, held[name]) + Math.sin(this.wave - i * 0.6) * 0.05 * this.idle.calm));
     return hand;
@@ -397,6 +406,22 @@ export class Fighter {
     this.wave = time * style.restless.pace * 0.55;
     const idle = (this.resting = bodyIdle(this.idle, this.hunter, time, style.restless.pace));
 
+    // ---- Their steps ----
+    // Slower movement takes shorter steps, so that a foot on the ground still stays where it is.
+    const cycle = blend((s) => s.gait.cycle), contact = blend((s) => s.contact);
+    this.phase += this.walked === undefined ? stride / cycle : (stride - this.walked) / (cycle * Math.max(0.4, moving));
+    this.phase %= 1;
+    this.walked = stride;
+    const beat = this.phase * Math.PI * 2, middleOfStep = contact * Math.PI;
+    // The knee is furthest ahead well before its foot lands. The arms and shoulders turn with it, not with the landing.
+    // The hips turn to bring that leg forwards, and the chest turns the other way, to bring the opposite arm forwards.
+    // In a leap they stay as far apart as they get, and come together again on the way down.
+    const { falling } = this;
+    const knees = lerp(this.stepAt(this.phase), this.lead * lerp(1.2, 0.5, falling), air) * forwards, passing = this.stepAt(this.phase + 0.25) * forwards * (1 - air);
+    const step = knees * moving;
+    /** An arm that swings with the legs, or only part of the way. The left one goes with the right knee. */
+    const swinging = (arms: Arc, side: number, much = 1) => swung(arms, -side * knees * much, -side * passing * much);
+
     // ---- The pose from the hips up ----
     const spell = style.casts[p.spell];
     this.guard = this.guard ? mix(this.guard, spell.idle, near(10)) : spell.idle;
@@ -428,23 +453,17 @@ export class Fighter {
     else if (carry) casting = mix(casting, { ...casting, right: carry.right }, this.carrying);
     // The free arm balances a cast made standing. On the run it swings with the legs instead, cast or no cast.
     // With fire to throw it stays on the target for as long as they face that way.
-    const swung = hurler ? lerp(moving, sprint, this.fiery) : moving;
-    casting.left = mix(casting, style.sprint, swung).left;
-    const going = carry ? mix(style.sprint, { ...style.sprint, right: carry.right }, this.fiery) : style.sprint;
+    const { arms } = style.run, loosely = hurler ? lerp(moving, sprint, this.fiery) : moving;
+    casting.left = mix(casting, { ...casting, left: swinging(arms, -1, free) }, loosely).left;
+    const freely: Stance = { right: swinging(arms, 1), left: swinging(arms, -1), body: style.sprint };
+    const going = carry ? mix(freely, { ...freely, right: carry.right }, this.fiery) : freely;
     const seen = mix(mix(this.guard, going, sprint), casting, raised), [turned, twisted] = seen.body;
-    const upright: Stance = { right: seen.right, left: mix({ ...seen, left: style.hanging }, style.sprint, sprint * 0.35).left, body: [turned * UPRIGHT.turns, twisted * UPRIGHT.turns, UPRIGHT.lean, UPRIGHT.low] };
+    const upright: Stance = {
+      right: seen.right,
+      left: mix({ ...seen, left: style.own.hanging }, { ...seen, left: swinging(style.own.arms, -1) }, sprint).left,
+      body: [turned * UPRIGHT.turns, twisted * UPRIGHT.turns, UPRIGHT.lean, UPRIGHT.low],
+    };
     const { right, left, body } = within ? mix(seen, upright, within) : seen;
-    // Slower movement takes shorter steps, so that a foot on the ground still stays where it is.
-    const cycle = blend((s) => s.gait.cycle), contact = blend((s) => s.contact);
-    this.phase += this.walked === undefined ? stride / cycle : (stride - this.walked) / (cycle * Math.max(0.4, moving));
-    this.phase %= 1;
-    this.walked = stride;
-    const beat = this.phase * Math.PI * 2, middleOfStep = contact * Math.PI;
-    // The knee is furthest ahead well before its foot lands. The arms and shoulders turn with it, not with the landing.
-    // The hips turn to bring that leg forwards, and the chest turns the other way, to bring the opposite arm forwards.
-    // In a leap they stay as far apart as they get, and come together again on the way down.
-    const { falling } = this;
-    const step = lerp(this.stepAt(this.phase), this.lead * lerp(1.2, 0.5, falling), air) * moving * forwards;
     // Weight goes over to one leg, rests there a while and comes back.
     const breath = Math.sin(time * style.restless.pace) + Math.sin(time * 6.2) * strain * effort.heave, wander = Math.sin(time * style.restless.pace * 0.45), shift = lerp(wander, Math.tanh(wander * 1.9), this.idle.calm);
 
@@ -453,12 +472,12 @@ export class Fighter {
     // Backing away they still lean towards the opponent, not away from them. On stairs they lean towards the higher steps.
     const onward = Math.max(0, -way.y) * into - way.y * this.grade * UPHILL.lean;
     const hips = lerp(body[0], face * lerp(0.6, 0.36, aside), moving) + step * 0.2 + idle.body[0];
-    const chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * (1 - raised * 0.6) + idle.body[1];
+    const steady = lerp(1, UPRIGHT.sways, within), chest = lerp(body[1], body[1] * 0.75 + face * 0.18, moving) - step * 0.26 * (1 - raised * 0.6) * steady + idle.body[1];
     const pelvis = turn(-lean * 0.35 - onward * 0.5, hips, -way.x * into * 0.35 + Math.cos(beat - middleOfStep) * style.run.roll * running + shift * (0.03 + this.idle.calm * 0.035) * still);
-    const upper = turn(-lean - onward + breath * 0.012 + pitch * 0.3 * (this.hug + (heavy ? heavy.drawn * heaving : 0)), chest, -way.x * into * 0.5 - Math.cos(beat - middleOfStep) * style.run.roll * 0.6 * running - shift * 0.04 * this.idle.calm);
+    const upper = turn(-lean - onward + breath * 0.012 + pitch * 0.3 * (this.hug + (heavy ? heavy.drawn * heaving : 0)), chest, -way.x * into * 0.5 - Math.cos(beat - middleOfStep) * style.run.roll * 0.6 * running * steady - shift * 0.04 * this.idle.calm);
     const sink = lerp(body[3], runningSink(style) + blend((s) => s.gait.low ?? 0), moving) + this.squash + breath * style.restless.bob * still + idle.body[3];
     // The body is lowest over a foot on the ground, and highest in the air between steps.
-    const bounce = -Math.cos((beat - middleOfStep) * 2) * style.run.bounce * running;
+    const bounce = -Math.cos((beat - middleOfStep) * 2) * style.run.bounce * running * steady;
     const middle = rest('pelvis').clone().add(new THREE.Vector3(shift * style.restless.sway * (1 + this.idle.calm * 0.6) * still, -sink * (1 - air * 0.6) + bounce + this.dip * (1 - air), (lean * 0.12 - lunge * 0.1 + this.braced * effort.brace * 0.8) * still - weight));
     bone('pelvis').position.copy(middle);
     bone('pelvis').quaternion.copy(pelvis);
@@ -491,7 +510,7 @@ export class Fighter {
       for (const [steps, share] of shares) if (share > 0.001) steps.add(this.phase + (side > 0 ? 0 : 0.5), share, foot);
       // Uphill their steps reach further ahead, and downhill less far.
       foot.along += this.grade * UPHILL.reach * forwards;
-      const beside = facing(face).cross(new THREE.Vector3(0, 1, 0)).multiplyScalar(side * run.narrow);
+      const beside = facing(face).cross(new THREE.Vector3(0, 1, 0)).multiplyScalar(side * run.narrow * lerp(1, UPRIGHT.wide, within));
       const stepping = new THREE.Vector3(middle.x + beside.x + way.x * foot.along * forwards, ankle.y + foot.up, middle.z + hipBack + beside.z + way.y * foot.along * forwards);
       at.lerp(stepping, moving);
       toes = lerp(toes, face * lerp(0.75, 0.5, aside), moving);
@@ -520,20 +539,25 @@ export class Fighter {
     this.dip += (lerp(lowest, -Math.abs(this.grade) * UPHILL.low, moving) - this.dip) * near(16);
 
     // ---- Arms ----
-    const pump = step * run.pump * free, leaping = air * sprint;
+    const leaping = air * sprint;
     for (const [i, [swing, splay, twist, elbow]] of [left, right].entries()) {
-      // Seen by themselves, the free arm swings less, or its hand would keep coming up in front of their eyes.
-      const loose = i ? 1 - raised * 0.9 : 1 - within * 0.6, steady = i && carry ? this.fiery : 0, pumping = (i ? -pump : pump) * loose * lerp(1, carry?.pump ?? 1, steady);
+      const loose = i ? 1 - raised * 0.9 : 1 - within * 0.6, fire = i && carry ? this.fiery : 0, side = i ? 1 : -1;
       const arm = this.arms[i]!, rest = i ? idle.right : idle.left;
-      arm.pose.swing = swing + rest[0] + pumping + breath * 0.02;
+      // An arm that casts or carries fire still sways a little with the steps.
+      const sway = i ? -step * free * reach(arms) * lerp(raised * 0.1, (carry?.pump ?? 1) * loose, fire) : 0;
+      // The shoulder goes ahead of its arm.
+      const much = sprint * loose * lerp(1, carry?.pump ?? 1, fire), at = -side * (knees * 0.95 + passing * 0.3);
+      arm.shoulder = [arms.shoulder.ahead * at * much, (arms.shoulder.up * (at * at - at) * much) / 2];
+      this.trailing[i] = -side * passing * arms.trails * much;
+      arm.pose.swing = swing + rest[0] + sway + breath * 0.02;
       // In a leap the arms open, and spread out for balance on the way down.
       arm.pose.splay = splay + rest[1] + breath * 0.015 + lerp(0.12, 0.5, falling) * leaping * loose;
       arm.pose.twist = twist + rest[2];
       const tremble = Math.sin(time * 71 + i * 2) * strain * effort.shake;
       arm.pose.swing += tremble;
-      arm.pose.elbow = elbow + rest[3] - tremble * 1.3 + pumping * 0.55 - lerp(0.25, 0.55, falling) * leaping * loose;
+      arm.pose.elbow = elbow + rest[3] - tremble * 1.3 + sway * 0.55 - lerp(0.25, 0.55, falling) * leaping * loose;
       if (jumping) {
-        const { beat: beats } = style, beaten = down * loose * lerp(1, carry?.beat ?? 1, steady);
+        const { beat: beats } = style, beaten = down * loose * lerp(1, carry?.beat ?? 1, fire);
         (['swing', 'splay', 'twist', 'elbow'] as const).forEach((part, k) => {
           arm.pose[part] = lerp(lerp(arm.pose[part], beats.up[k]!, up * loose), beats.down[k]!, beaten);
         });
@@ -541,7 +565,7 @@ export class Fighter {
       // The casting arm points where they aim, however the chest is turned, unless it holds light close to the body, or fire.
       let aimed = i ? lerp(raised, 1, ready * WATCH) * (1 - this.hug) : 0;
       if (i && carry) aimed = lerp(aimed, lerp(WARY, hurler?.now.aim[0] ?? 1, raised), this.fiery);
-      else if (hurler) aimed = hurler.now.aim[1] * this.heaving * (1 - swung);
+      else if (hurler) aimed = hurler.now.aim[1] * this.heaving * (1 - loosely);
       arm.base.identity().slerp(level.clone().multiply(turn(pitch)), aimed * (1 - Math.max(up, down) * loose));
     }
   }

@@ -3,7 +3,7 @@ import { DIGITS, type Hand } from './hand';
 import { HERO, shaded, surface } from './palette';
 import { grid } from './shape';
 import type { Sleeve } from './sleeve';
-import type { Ray } from './surfaceRay';
+import type { Ray, Touch } from './surfaceRay';
 
 // The gold hand chain: a bangle at the wrist, chains wrapping to a gem on the back of the hand,
 // and more chains from the gem down to a ring. Lengths are in metres, in the hand's own space.
@@ -12,11 +12,9 @@ const BANGLE = 0.03;
 const GEM = new THREE.Vector2(0.001, -0.046);
 const LINK = 0.0021;
 
-/** A place on the skin that moves with it. `worn` is how much of it goes with the sleeve that it lies on. */
-interface Spot {
+/** A place on the skin that moves with it, as the three corners around it do. `worn` is how much of it goes with the sleeve that it lies on. */
+interface Spot extends Pick<Touch, 'corners' | 'shares' | 'normal'> {
   rest: THREE.Vector3;
-  vertex: number;
-  normal: THREE.Vector3;
   worn?: number;
 }
 
@@ -59,8 +57,9 @@ export class HandChain {
     const along = new THREE.Vector3(), up = new THREE.Vector3(), out = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     const from = new THREE.Vector3(), to = new THREE.Vector3(), middle = new THREE.Vector3();
     for (const { spots, links } of this.chains) {
-      const points = spots.map(({ rest, vertex, worn = 0 }) => {
-        const at = this.hand.skin.applyBoneTransform(vertex, rest.clone());
+      const points = spots.map(({ rest, corners, shares, worn = 0 }) => {
+        const at = new THREE.Vector3();
+        corners.forEach((corner, i) => at.addScaledVector(this.hand.skin.applyBoneTransform(corner, middle.copy(rest)), shares[i]!));
         return worn ? at.lerp(this.sleeve!.carry(middle.copy(rest)), worn) : at;
       });
       const lengths = [0];
@@ -92,9 +91,9 @@ export class HandChain {
 
   private hit(origin: THREE.Vector3, direction: THREE.Vector3, lift = 0.0006): Spot {
     const touch = this.ray(origin, direction);
-    if (!touch) return { rest: origin.clone(), vertex: 0, normal: new THREE.Vector3(0, 1, 0) };
-    const { point, normal, vertex } = touch;
-    return { rest: point.addScaledVector(normal, lift), vertex, normal };
+    if (!touch) return { rest: origin.clone(), corners: [0, 0, 0], shares: [1, 0, 0], normal: new THREE.Vector3(0, 1, 0) };
+    const { point, normal, corners, shares } = touch;
+    return { rest: point.addScaledVector(normal, lift), corners, shares, normal };
   }
 
   /** The skin, or the cloth on it, around the hand's long axis. A quarter turn is the back of the hand. */
@@ -160,6 +159,9 @@ export class HandChain {
 
   private addGem(): void {
     const { rest, normal } = this.above(GEM.x, GEM.y, 0.0006);
+    // It lies against a sinew, so it leans the way that all the skin under it does.
+    for (const [x, z] of [[-1, 0], [1, 0], [0, -1.6], [0, 1.6]] as const) normal.add(this.above(GEM.x + x * 0.004, GEM.y + z * 0.004).normal);
+    normal.normalize();
     const setting = new THREE.Group();
     // A diamond outline with its long side towards the fingers.
     const diamond = (scale: number, height: number) => {
@@ -187,23 +189,22 @@ export class HandChain {
     const joint = (i: number) => new THREE.Vector3().setFromMatrixPosition(this.hand.restWorld[i]!);
     const start = joint(bone), end = joint(bone + 1);
     const ring = new THREE.Object3D();
-    ring.position.lerpVectors(start, end, 0.56);
+    ring.position.lerpVectors(start, end, 0.6);
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), end.clone().sub(start).normalize());
-    ring.updateMatrix();
-    const radii = Array.from({ length: 24 }, (_, i) => {
-      const angle = (i / 24) * Math.PI * 2;
-      const direction = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0).applyQuaternion(ring.quaternion);
-      return this.hit(ring.position, direction, 0).rest.distanceTo(ring.position);
+    // A finger is no even tube, but a ring is one: the smallest oval that goes round this one.
+    const around = Array.from({ length: 48 }, (_, i) => {
+      const angle = (i / 48) * Math.PI * 2, way = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0);
+      return way.multiplyScalar(this.hit(ring.position, way.clone().applyQuaternion(ring.quaternion), 0).rest.distanceTo(ring.position));
     });
-    const smooth = (angle: number) => {
-      const at = (angle / (Math.PI * 2)) * 24;
-      let sum = 0;
-      for (let k = -2; k <= 2; k++) sum += radii[(Math.round(at) + k + 48) % 24]!;
-      return sum / 5 + 0.0002;
-    };
-    ring.add(this.band(smooth, 0.0026, 0.0009));
+    const [left, right] = [Math.min, Math.max].map((most) => most(...around.map(({ x }) => x))) as [number, number], [low, high] = [Math.min, Math.max].map((most) => most(...around.map(({ y }) => y))) as [number, number];
+    const middle = new THREE.Vector3((left + right) / 2, (low + high) / 2, 0), across = (right - left) / 2, tall = (high - low) / 2;
+    const size = Math.max(...around.map(({ x, y }) => Math.hypot((x - middle.x) / across, (y - middle.y) / tall)));
+    const inside = (a: number) => (size * across * tall) / Math.hypot(tall * Math.cos(a), across * Math.sin(a));
+    ring.position.add(middle.applyQuaternion(ring.quaternion));
+    ring.updateMatrix();
+    ring.add(this.band(inside, 0.0026, 0.0009));
     const stud = shaded(new THREE.Mesh(new THREE.OctahedronGeometry(0.0026).scale(1.1, 0.7, 1.1), surface(HERO.gold, { metalness: 0.9, roughness: 0.25, flat: true })));
-    stud.position.y = smooth(Math.PI / 2) + 0.0011;
+    stud.position.y = inside(Math.PI / 2) + 0.0011;
     ring.add(stud);
     const top = new THREE.Vector3(0, stud.position.y, 0.0014).applyMatrix4(ring.matrix);
     this.attach(ring, bone);

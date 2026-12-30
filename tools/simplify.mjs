@@ -32,7 +32,7 @@ class Heap {
 
 /**
  * Simplifies a mesh until the next step would move its surface by more than `off` metres. `care` says how much more a
- * place matters than others. A change of colour from black to white counts as much as `tint` metres.
+ * place matters than others, and points that are `fixed` stay. A change of colour from black to white counts as much as `tint` metres.
  */
 export function simplify({ verts, faces }, off, care = () => 1, tint = 0.012) {
   const triangles = faces.flatMap((f) => Array.from({ length: f.length - 2 }, (_, k) => [f[0], f[k + 1], f[k + 2]])).filter(([a, b, c]) => a !== b && b !== c && a !== c);
@@ -76,6 +76,7 @@ export function simplify({ verts, faces }, off, care = () => 1, tint = 0.012) {
   const heap = new Heap();
   const near = (v) => { const out = new Set(); for (const t of around[v]) for (const u of triangles[t]) if (u !== v) out.add(u); return out; };
   const offer = (v) => {
+    if (verts[v].fixed) return;
     let best, least = Infinity;
     for (const u of near(v)) {
       if (rim[v] && !(rim[u] && isRim(v, u))) continue;
