@@ -43,7 +43,7 @@
  * The game is played sideways, so on a phone held upright the page lies on its side, with its top along the right edge of
  * the phone. That is what the phone shows once it is turned, too. More about it in screen.ts.
  */
-@media (orientation: portrait) and (pointer: coarse) {
+@media (max-aspect-ratio: 9/10) and (pointer: coarse) {
   html:not(.upright) {
     --left: env(safe-area-inset-top, 0px);
     --right: env(safe-area-inset-bottom, 0px);
@@ -240,7 +240,7 @@ body {
 }
 
 /* On a phone's side there is no room for the words below the wing, so they go next to it. */
-@container (max-height: 480px) and (orientation: landscape) {
+@container (max-height: 480px) and (min-aspect-ratio: 9/10) {
   #loading {
     grid-template-columns: auto auto;
     column-gap: 36px;
@@ -274,6 +274,10 @@ body {
 
   #loading :is(.actions, .note) {
     margin-top: 12px;
+  }
+
+  #loading .actions {
+    justify-content: start;
   }
 
   #loading #enter {
@@ -1846,6 +1850,10 @@ dl {
   margin: 14px 0 0;
 }
 
+dl div {
+  display: contents;
+}
+
 dt {
   color: #cbb284;
 }
@@ -1894,24 +1902,11 @@ body:not(.touch) .touch-help {
   }
 }
 
-/* Phones and tablets on their side: what is short goes side by side. */
-@container (max-height: 800px) and (orientation: landscape) {
-  .touch :is(#controls-page, #settings-page) > div {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 28px;
-  }
-
-  .touch :is(.slider, #controls-page .actions, #debug-note) {
-    grid-column: 1 / -1;
-  }
-}
-
 /*
  * Small screens. Every page is made to fit without scrolling, and only a page itself scrolls if it does not, so the
  * tabs and the way into the game never leave the screen.
  */
-@container (orientation: portrait) or (max-height: 560px) {
+@container (max-aspect-ratio: 9/10) or (max-height: 560px) or (max-width: 1200px) {
   #menu {
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     overflow: hidden;
@@ -2096,15 +2091,42 @@ body:not(.touch) .touch-help {
   }
 }
 
-/* A phone on its side: the tabs in a line with the title, and the hunter beside the page, above the way into the game. */
-@container (max-height: 560px) and (orientation: landscape) {
+/*
+ * Phones on their side, foldables and tablets, from very long to square: the tabs in a line with the title, and the hunter
+ * beside the page, above the way into the game. Heights are counted in rows. `--rows` is how many of them a page needs, so
+ * they grow until the page fills a tall screen, and shrink until it fits a low one.
+ */
+@container (min-aspect-ratio: 9/10) and ((max-height: 560px) or (max-width: 1200px)) {
   #menu {
+    --high: calc(100cqh - 16px - var(--top) - var(--bottom));
+    --bar: clamp(40px, var(--high) / 7, 60px);
+    --row: clamp(40px, (var(--high) - var(--bar)) / var(--rows), 68px);
+    --rows: 5.9;
+    --text: clamp(15px, min(var(--bar) * 0.36, 2.9cqw), 21px);
+    --small: max(14px, var(--text) * 0.88);
     background: linear-gradient(90deg, rgb(6 7 18 / 0.92) 55%, rgb(6 7 18 / 0.1) 85%);
   }
 
+  #menu[data-page='controls'] {
+    --rows: 6.4;
+  }
+
+  #menu[data-page='settings'] {
+    --rows: 5.8;
+  }
+
+  #menu[data-page='settings']:has(#debug-note:not([hidden])) {
+    --rows: 6.8;
+  }
+
+  #menu[data-page='graphics'] {
+    --rows: 7.8;
+    --row: clamp(32px, (var(--high) - var(--bar)) / var(--rows), 68px);
+  }
+
   .panel {
-    grid-template: 'title tabs version' 44px 'page page side' minmax(0, 1fr) / auto minmax(0, 1fr) clamp(150px, 24cqw, 260px);
-    gap: 4px 20px;
+    grid-template: 'title tabs version' var(--bar) 'page page side' minmax(0, 1fr) / auto minmax(0, 1fr) clamp(150px, max(24cqw, 44cqh), 30cqw);
+    gap: 0 20px;
     width: 100%;
   }
 
@@ -2115,7 +2137,8 @@ body:not(.touch) .touch-help {
 
   h1 {
     grid-area: title;
-    font-size: 28px;
+    font-size: clamp(22px, min(var(--bar) * 0.62, 4.6cqw), 38px);
+    line-height: var(--bar);
   }
 
   #version {
@@ -2131,8 +2154,33 @@ body:not(.touch) .touch-help {
     margin-right: 96px;
   }
 
+  #tabs button {
+    height: var(--bar);
+    font-size: clamp(16px, min(var(--bar) * 0.42, 2.9cqw), 24px);
+  }
+
   #pages {
     grid-area: page;
+    font-size: var(--text);
+  }
+
+  /* What a page leaves over goes between its parts, up to a point. */
+  section:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: space-between;
+    gap: calc(var(--row) * 0.1) 24px;
+    min-height: min(100%, var(--row) * var(--rows) * 1.12);
+    padding-block: calc(var(--row) * 0.14) 3px;
+  }
+
+  #pages > section > *,
+  .notes p {
+    margin: 0;
+  }
+
+  section h2 {
+    font-size: var(--small);
   }
 
   .panel > .stage {
@@ -2152,48 +2200,163 @@ body:not(.touch) .touch-help {
     --point: 15px;
     width: 100%;
     min-width: 0;
-    height: 44px;
+    height: var(--bar);
     padding: 0;
-    font-size: 20px;
+    font-size: calc(var(--bar) * 0.42);
   }
 
   #start #play {
     min-width: 0;
-    height: 54px;
-    font-size: 27px;
+    height: calc(var(--bar) * 1.18);
+    font-size: calc(var(--bar) * 0.56);
+  }
+
+  .choices button {
+    min-height: var(--row);
+  }
+
+  .option {
+    grid-template-columns: calc(var(--text) * 4.8) minmax(0, 1fr);
+  }
+
+  #hunter button {
+    grid-template-columns: calc(var(--row) * 0.72) 1fr;
+    align-content: center;
+    height: calc(var(--row) * 1.35);
+    padding: 0 calc(var(--row) * 0.2);
+  }
+
+  #hunter button > .glyph {
+    width: 100%;
+  }
+
+  #hunter strong {
+    font-size: calc(var(--text) * 1.35);
+  }
+
+  :is(#hunter span, #hunter-summary, .notes, #debug-note, #ranking th) {
+    font-size: var(--small);
   }
 
   #hunter-summary {
     display: none;
   }
 
-  #hunter {
-    margin-top: 6px;
+  #ranking tr {
+    height: calc(var(--row) * 0.95);
+  }
+
+  /* What is short goes side by side. */
+  :is(#controls-page, #settings-page):not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :is(#controls-page, #settings-page) > div {
+    display: contents;
+  }
+
+  :is(.slider, #controls-page .actions, #debug-note, section > dl) {
+    grid-column: 1 / -1;
+  }
+
+  section label {
+    min-height: var(--row);
+    line-height: 1.15;
+  }
+
+  .slider {
+    grid-template: 'name slide value' var(--row) / calc(var(--text) * 6.8) minmax(0, 1fr) calc(var(--text) * 3.2);
+  }
+
+  section .touch-help.actions {
+    margin: 0;
+  }
+
+  section .touch-help.actions button {
+    height: var(--row);
+    font-size: calc(var(--text) * 1.15);
   }
 
   dl {
     grid-template-columns: repeat(2, auto minmax(0, 1fr));
-    margin-top: 6px;
-    font-size: 15px;
+    font-size: var(--small);
   }
 
-  #graphics-page {
-    grid-template-columns: repeat(auto-fit, minmax(134px, 1fr));
-    column-gap: 12px;
+  body:not(.touch) #controls-page {
+    align-content: start;
+  }
+
+  /* Every control with its name above it. */
+  dl.touch-help {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--row) * 0.12) 24px;
+    line-height: 1.2;
+
+    div {
+      display: block;
+    }
+  }
+
+  #graphics-page:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
   }
 
   .setting:not(:first-child) {
-    grid-template-columns: 38px minmax(0, 1fr) 38px;
-    font-size: 16px;
+    grid-template: 'name name name' calc(var(--row) * 0.5) 'less choice more' var(--row) / minmax(32px, 0.42fr) minmax(0, 1fr) minmax(32px, 0.42fr);
+  }
+
+  .setting:not(:first-child) .arrow {
+    font-size: calc(var(--row) * 0.6);
   }
 
   .setting:first-child {
-    margin-top: 6px;
+    grid-template: 'name choice' var(--row) / calc(var(--text) * 4.8) minmax(0, 1fr);
+    margin: 0;
   }
 }
 
-/* The smallest ones need all of the line for the tabs. */
-@container (max-height: 560px) and (max-width: 620px) and (orientation: landscape) {
+/* Long and low: three columns make up for the height. */
+@container (min-aspect-ratio: 9/10) and (max-height: 440px) and (min-width: 640px) {
+  #menu[data-page='controls'] {
+    --rows: 5.9;
+  }
+
+  #menu[data-page='graphics'] {
+    --rows: 6.2;
+  }
+
+  dl.touch-help,
+  #graphics-page:not([hidden]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 14px;
+  }
+}
+
+/* The lowest, such as a small foldable with the browser's bars around the page. */
+@container (min-aspect-ratio: 9/10) and (max-height: 330px) {
+  #menu:is([data-page='match'], [data-page='standings']) {
+    --rows: 5.4;
+  }
+
+  #auto-note {
+    display: none;
+  }
+}
+
+/* High enough to say more about the hunters. */
+@container (min-aspect-ratio: 9/10) and (max-width: 1200px) and (((min-height: 490px) and (min-width: 800px)) or ((min-height: 560px) and (min-width: 700px))) {
+  #menu:is([data-page='match'], [data-page='standings']) {
+    --rows: 6.9;
+  }
+
+  #hunter-summary {
+    display: block;
+  }
+}
+
+/* The narrow ones need all of the line for the tabs. */
+@container (min-aspect-ratio: 9/10) and (max-width: 620px) {
   #version {
     display: none;
   }
@@ -2201,10 +2364,14 @@ body:not(.touch) .touch-help {
   #tabs {
     margin-right: 0;
   }
+
+  .panel {
+    column-gap: 14px;
+  }
 }
 
 /* A phone held upright: the hunter in the middle, the choices below them, and the way into the game under your thumb. */
-@container (orientation: portrait) {
+@container (max-aspect-ratio: 9/10) {
   #menu {
     background: linear-gradient(rgb(6 7 18 / 0.85), rgb(6 7 18 / 0.1) 20%, rgb(6 7 18 / 0.1) 34%, rgb(6 7 18 / 0.92) 58%);
   }
@@ -2294,7 +2461,7 @@ body:not(.touch) .touch-help {
 }
 
 /* Upright and low, like a small phone with the browser's bars around the page. */
-@container (orientation: portrait) and (max-height: 640px) {
+@container (max-aspect-ratio: 9/10) and (max-height: 640px) {
   #hunter-summary {
     display: none;
   }

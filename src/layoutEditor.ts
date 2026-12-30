@@ -1,5 +1,5 @@
 import { $ } from './dom';
-import { boxOf, screenSize, spotOf } from './screen';
+import { boxOf, spotOf, upright } from './screen';
 import { CLUSTER, moveCluster, movePiece, PIECES, placeControls, plainLayout, resize, type Area, type Layout, type Piece, type Spot, type Way } from './input/layout';
 
 const NAMES: Record<Piece, string> = { fire: 'Cast', jump: 'Jump', form: 'Animal form', next: 'Switch spell', camera: 'Camera', stick: 'Movement stick' };
@@ -93,8 +93,7 @@ export class LayoutEditor {
   }
 
   private get way(): Way {
-    const { width, height } = screenSize();
-    return width > height ? 'landscape' : 'portrait';
+    return upright() ? 'portrait' : 'landscape';
   }
 
   private get layout(): Layout {

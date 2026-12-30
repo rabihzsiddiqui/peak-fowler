@@ -52,6 +52,7 @@ import { WARD_LIGHT, wardOf } from './ward';
 import { World } from './world';
 
 const VERTICAL_FOV = 68;
+const TALLEST_FOV = 85; // on narrow screens, which get it to see 90 degrees from side to side for as long as they can
 const RAY_POOL = 4;
 const PUFF_POOL = 24;
 const PUFF_TIME = 0.24;
@@ -442,8 +443,9 @@ export class View {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * SHARPNESS[this.graphics.resolution] * SCALES[this.scale]!);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = this.armCamera.aspect = width / height;
-    // Upright phones would otherwise see a very narrow slice of the arena.
-    this.fov = this.camera.fov = this.posing ? PORTRAIT_FOV : width < height ? 85 : VERTICAL_FOV;
+    // Square foldables and upright phones would otherwise see a narrow slice of the arena.
+    const wide = 2 * THREE.MathUtils.radToDeg(Math.atan(height / width));
+    this.fov = this.camera.fov = this.posing ? PORTRAIT_FOV : THREE.MathUtils.clamp(wide, VERTICAL_FOV, TALLEST_FOV);
     this.compose();
     this.camera.updateProjectionMatrix();
     this.armCamera.updateProjectionMatrix();
