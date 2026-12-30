@@ -10,13 +10,13 @@ import type { Player } from '../src/sim/game';
 
 /** How many metres fit on the screen from top to bottom: up close, ten metres away as in most fights, and across the longest view. */
 const NEAR = 3, FIGHT = 15, FAR = 48;
-const player = (spell: SpellId, more: Partial<Player> = {}) => ({ hunter: 'kestrel', spell, health: 100, charge: 0, over: 0, cooldown: 0, ...more }) as Player;
+const player = (spell: SpellId, more: Partial<Player> = {}) => ({ hunter: 'kestrel', spell, health: 100, charge: 0, over: 0, cooldown: 0, pos: { x: 0, y: 0, z: 0 }, ...more }) as Player;
 
-/** A hand, and the light that it shines on its owner. */
-function hand() {
+/** A hand, Tusk's if it is `wild`, and the light that it shines on its owner. */
+function hand(wild = false) {
   const lamp = { color: new THREE.Color(), strength: 0 };
   const shine = { lamp: (_: THREE.Object3D, color: THREE.Color, strength: number) => void (lamp.color.copy(color), (lamp.strength = strength)) } as unknown as Shine;
-  const held = new Held(shine, 1), gathering = new Gathering('air');
+  const held = new Held(shine, 1, wild), gathering = new Gathering('air');
   const [light, flame] = held.group.children as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
   const read = (mesh: typeof light, name: string) => mesh!.material.uniforms[name]!.value;
   return {
@@ -69,12 +69,14 @@ describe('how large a spell in the hand looks from afar', () => {
   });
 
   it.each([NEAR, FIGHT, FAR])('grows with a charge, with %d metres on the screen', (span) => {
-    const bolt = hand(), ember = hand();
+    const bolt = hand(), ember = hand(true);
     bolt.hold(player('bolt'), 0.5, span), ember.hold(player('ember', { hunter: 'tusk' }), 0.5, span);
     const [ball, flame] = [bolt.of('size'), ember.tall()];
     bolt.hold(player('bolt', { charge: 1 }), 0, span, { hug: 1 }), ember.hold(player('ember', { hunter: 'tusk', charge: 1 }), 0, span, { fed: 1, blaze: 1 });
     expect(bolt.of('size')).toBeGreaterThan(ball * 1.7);
-    expect(ember.tall()).toBeGreaterThan(flame + 0.45);
+    expect(ember.tall()).toBeGreaterThan(flame * (span === FAR ? 1.15 : 1.6));
+    // As he sees it himself, it is no more than about twice as tall as his hand is wide, or it would hide him.
+    if (span === NEAR) expect(ember.tall()).toBeLessThan(0.75);
   });
 });
 
@@ -155,13 +157,13 @@ describe('the spell in the hand of a hunter seen from outside', () => {
   });
 
   it('is only hot enough to bend the light behind it while Tusk feeds it', () => {
-    const { hold, held, tall } = hand();
+    const { hold, held, tall } = hand(true);
     hold(player('ember', { hunter: 'tusk' }));
     expect(held.hot).toBeUndefined();
     const low = tall();
     hold(player('ember', { hunter: 'tusk', charge: 1 }), 0, NEAR, { fed: 1, blaze: 1 });
     expect(held.hot).toBe(held.flame);
-    expect(tall()).toBeGreaterThan(low + 0.6);
+    expect(tall()).toBeGreaterThan(low * 1.8);
     hold(player('bolt', { hunter: 'tusk' }));
     expect(held.hot).toBeUndefined();
   });

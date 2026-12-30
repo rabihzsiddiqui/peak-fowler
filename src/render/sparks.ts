@@ -21,6 +21,8 @@ export interface Spray {
   life: number;
   size: number;
   weight: number;
+  /** How fast whoever they come from is moving, in metres per second. They start out with that, or they would be left behind. */
+  along?: { x: number; y: number; z: number };
 }
 
 /** Points of light: the trail and burst of an overcharged Bolt, and the flames of a charged Ember. */
@@ -68,7 +70,7 @@ export class Sparks {
   }
 
   /** Adds sparks around a point, or anywhere between it and the point `trail` away. */
-  spray(count: number, from: { x: number; y: number; z: number }, { color, spread, speed, life, size, weight }: Spray, trail?: THREE.Vector3): void {
+  spray(count: number, from: { x: number; y: number; z: number }, { color, spread, speed, life, size, weight, along }: Spray, trail?: THREE.Vector3): void {
     const out = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
       const spark = this.sparks[this.next]!;
@@ -77,6 +79,7 @@ export class Sparks {
       spark.place.copy(from).addScaledVector(out, spread * (0.5 + Math.random() * 0.5));
       if (trail) spark.place.addScaledVector(trail, Math.random());
       spark.speed.copy(out).multiplyScalar(speed * (0.4 + Math.random() * 0.6));
+      if (along) spark.speed.add(along);
       spark.age = 0;
       spark.life = life * (0.6 + Math.random() * 0.4);
       spark.size = size * (0.6 + Math.random() * 0.4);

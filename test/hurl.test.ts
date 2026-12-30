@@ -137,6 +137,15 @@ describe('how Tusk charges and hurls Ember, seen from outside', () => {
     expect(faces.y).toBeGreaterThan(0.9);
   });
 
+  it.each(MOVES)('keeps his elbow bent and his chest towards the target as he charges %s', (_, doing) => {
+    const tusk = start(), frames = [...tusk.charge(1, doing), ...Array.from({ length: 60 }, () => tusk.step({ ...doing, charge: 1 }))];
+    frames.forEach(({ at }, i) => {
+      const bent = Math.PI - at.upperarm_r.clone().sub(at.lowerarm_r).angleTo(at.hand_r.clone().sub(at.lowerarm_r)), across = at.upperarm_r.clone().sub(at.upperarm_l);
+      expect(bent).toBeGreaterThan(i < 60 ? 0.9 : 1.55);
+      expect(Math.abs(Math.atan2(across.z, across.x))).toBeLessThan(0.75);
+    });
+  });
+
   it.each([-0.6, 0, 0.6])('points his other claw at the target, %f radians up', (pitch) => {
     const { free, at } = start().charge(1, { pitch }).at(-1)!;
     const arm = free.clone().sub(at.upperarm_l).normalize();

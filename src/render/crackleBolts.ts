@@ -47,10 +47,11 @@ vec2 crook(float along, float seed) {
 /** Where a crack is, so many metres from where it began. */
 vec3 course(float far, float seed) {
   float back = clamp((from.w - far) / trail.x, 0.0, 1.0);
-  // Behind your own hand it leaves the palm as one with the light, and opens on the way.
-  float open = mix(large(far), smoothstep(0.0, 0.3, far / joins) * (0.5 + 0.5 * min(1.0, far / joins)), own.w);
-  // From behind you look along it, and see all of its corners at once.
-  vec2 off = crook(far / trail.y, seed) * trail.z * open * (0.5 + 1.5 * smoothstep(0.0, 0.35, back) + back) * (1.0 - 0.35 * own.w);
+  // It leaves the palm as one with the light, and opens on the way.
+  float open = mix(min(1.0, 0.12 + far * 0.22), smoothstep(0.0, 0.3, far / joins) * (0.5 + 0.5 * min(1.0, far / joins)), own.w);
+  // It runs wild for all who see it from the side. From behind you look along it and see all of its corners at once.
+  float wild = mix(1.45 + 2.25 * smoothstep(0.0, 0.3, back) + 1.1 * back, 0.33 + smoothstep(0.0, 0.35, back) + 0.65 * back, own.w);
+  vec2 off = crook(far / trail.y, seed) * trail.z * open * wild;
   return path(far) + side * off.x + up * off.y;
 }
 void main() {
@@ -104,7 +105,7 @@ void main() {
       back = (from.w - far) / trail.x;
       seed = own.x * 9.0;
       vec4 d = dice4(corner * 7.7 + seed * 5.3 + 23.0 * floor(from.w * 0.3 + corner * 0.41));
-      float turn = d.x * 6.2832, long1 = trail.y * (0.7 + 1.4 * d.z) * (0.75 + 0.6 * own.z) * large(max(0.0, far)) * (1.0 - 0.3 * own.w);
+      float turn = d.x * 6.2832, long1 = trail.y * (0.7 + 1.4 * d.z) * (0.75 + 0.6 * own.z) * large(max(0.0, far)) * mix(1.4, 0.7, own.w);
       vec3 dir = normalize(way.xyz * 0.9 + (side * cos(turn) + up * sin(turn)) * (0.6 + 0.8 * d.y)) * long1, root = course(max(0.0, far), seed);
       #define TINE(u) root + dir * (u) + (side * crooked((u) * 3.0, seed + corner * 13.0) + up * crooked((u) * 3.0, seed + corner * 13.0 + 57.0)) * long1 * 0.5 * (u)
       place = TINE(u);

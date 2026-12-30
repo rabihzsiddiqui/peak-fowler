@@ -65,9 +65,9 @@ describe("Tusk's claws", () => {
     for (const finger of FINGERS) {
       const { start, end } = flat.bone(`${finger}_03`), along = end.clone().sub(start).normalize();
       const aside = (v: THREE.Vector3) => v.addScaledVector(along, -v.dot(along));
-      // The claw is what goes on past the flesh.
+      // The claw is what goes on past the flesh. Its very point is chipped, so a few points there don't tell which way it goes.
       const claw = flat.points('hands', `${finger}_03`).filter((p) => p.dot(along) > end.dot(along)).sort((a, b) => a.dot(along) - b.dot(along)), middle = (list: THREE.Vector3[]) => list.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(list.length);
-      const hooks = aside(middle(claw.slice(-8)).sub(middle(claw.slice(0, 8)))), bends = aside(hold(tuskData, side, { [finger]: 0.1 }).bone(`${finger}_03`).end.sub(end));
+      const hooks = aside(middle(claw.slice(-16)).sub(middle(claw.slice(0, 16)))), bends = aside(hold(tuskData, side, { [finger]: 0.1 }).bone(`${finger}_03`).end.sub(end));
       expect(hooks.length()).toBeGreaterThan(0.01);
       expect(hooks.angleTo(bends)).toBeLessThan(0.3);
     }

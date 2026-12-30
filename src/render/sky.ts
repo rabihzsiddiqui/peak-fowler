@@ -31,6 +31,8 @@ export interface Sky {
   haze: { color: number; thickness: number };
   /** The banks of fog beyond the walls: their colour, and where the sun or moon shines into them. */
   bank: { low: number; lit: number };
+  /** How strong the light of a spell in someone's hand has to be to show under it. */
+  spells: number;
 }
 
 export const SKIES: Record<Theme, Sky> = {
@@ -45,6 +47,7 @@ export const SKIES: Record<Theme, Sky> = {
     glint: 0x7a55ff,
     haze: { color: 0x12142b, thickness: 0.016 },
     bank: { low: 0x3b478c, lit: 0x9fb0f4 },
+    spells: 1.5,
   },
   mews: {
     picture: duskPicture,
@@ -57,6 +60,7 @@ export const SKIES: Record<Theme, Sky> = {
     glint: 0xc4604a,
     haze: { color: 0x5a3c1c, thickness: 0.017 },
     bank: { low: 0xa87443, lit: 0xffd088 },
+    spells: 1,
   },
 };
 

@@ -42,7 +42,7 @@ float turned(float metre) { return (pow(1.0 + metre / 1.2, 0.35) - 1.0) / 0.35; 
 vec3 course(float metre, float seed) {
   vec2 off = crook(turned(metre) / 0.17, seed);
   // Whoever casts it looks along it, and corners that lie further out would hide the mark.
-  float reach = min(mix(0.4, 0.11, yours), 0.075 * metre) * min(1.0, (far - metre) / (0.12 * far + 0.2)) * (0.75 + 0.8 * age);
+  float reach = min(mix(0.54, 0.11, yours), mix(0.1, 0.075, yours) * metre) * min(1.0, (far - metre) / (0.12 * far + 0.2)) * (0.75 + 0.8 * age);
   return from + way * metre + (side * off.x + up * off.y) * reach;
 }
 void main() {
@@ -81,7 +81,7 @@ void main() {
     vec4 d = dice4(own * 57.0 + part.y * 13.7 + then * 29.0);
     turns = min(end, corner * 0.17);
     along = runs ? far : metres(turns);
-    float turn = d.x * 6.2832, long1 = runs ? (0.25 + 0.5 * d.z) * (0.6 + 0.03 * far) : min(1.6, 0.2 + 0.24 * along) * (0.6 + 0.9 * d.z);
+    float turn = d.x * 6.2832, long1 = runs ? (0.25 + 0.5 * d.z) * (0.6 + 0.03 * far) : min(1.6, 0.2 + 0.24 * along) * (0.6 + 0.9 * d.z) * mix(1.3, 1.0, yours);
     vec3 root = runs ? to : course(along, own * 31.0), dir = normalize(way * (runs ? -0.25 : 1.0) + (side * cos(turn) + up * sin(turn)) * (runs ? 1.0 : 0.45 + 0.6 * d.y)) * long1;
     #define TINE(u) root + dir * (u) + (side * crooked((u) * 3.0, seed + then * 7.0) + up * crooked((u) * 3.0, seed + then * 7.0 + 57.0)) * long1 * 0.5 * (u)
     place = TINE(u);

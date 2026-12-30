@@ -27,7 +27,7 @@ import { Flurry } from './flurry';
 import { Bird } from './bird';
 import { Boar } from './boar';
 import { Hero } from './hero';
-import { GOLD, magicColour, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
+import { FIRELIGHT, GOLD, magicColour, OVERCHARGED, RIM, skinOf, SPELL_COLOURS } from './palette';
 import { forceOf, RELEASE, releaseOf } from './flick';
 import { LOB } from './lob';
 import { NightAir } from './mist';
@@ -40,7 +40,7 @@ import { Shimmer } from './shimmer';
 import { LAYERS, reveal, Sight, watch } from './sight';
 import { reflections, SKIES } from './sky';
 import { Sparks, type Spray } from './sparks';
-import { chargeLight, flightLight, landingLight, RAY_LIGHT, seedBurst, seedLight, SpellLights } from './spellLight';
+import { chargeLight, flightLight, heldLight, landingLight, RAY_LIGHT, seedBurst, seedLight, type Shine, SpellLights, YOURS } from './spellLight';
 import { Splashes } from './splash';
 import { Stirring } from './stirring';
 import { stairsBy } from './treads';
@@ -75,8 +75,8 @@ const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.4
 const CRACKS: Spray = { color: SPELL_COLOURS.bolt, spread: 0.12, speed: 2.6, life: 0.4, size: 0.055, weight: 5 };
 const BURST: Spray = { color: OVERCHARGED, spread: 0.2, speed: 9, life: 0.6, size: 0.2, weight: 5 };
 const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.27, weight: -6 };
-/** Embers thrown off by the fire in Tusk's hand. */
-const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
+/** Embers that fly off as the fire in Tusk's hand is ready. The ones that it spits all the while are part of the flame. */
+const CINDER: Spray = { color: FIRE, spread: 0.06, speed: 3, life: 0.6, size: 0.04, weight: 3 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
 /** Where a Bolt or a Ray lands: how far its light flies in metres for a quick one on a wall and on a hunter, from no charge to a full one and for a gold one, and for a Ray, and the motes it leaves. */
 const SPLASH = { quick: 0.36, struck: 0.24, least: 0.35, full: 1.15, gold: 1.6, ray: 0.7 };
@@ -125,8 +125,8 @@ interface Avatar {
   /** A charged Bolt that has been cast but is still in the hand, as it winds up. `left` is in seconds. */
   loosing: { left: number; charge: number; over: number };
   change: Change;
-  /** The light that their hand casts on the arena as they charge. It follows the charge a moment late, so it never jumps. */
-  gleam: { strength: number; reach: number; color: THREE.Color };
+  /** The light that the spell in their hand casts on the arena, and how much of it your own hand gets. It follows the spell a moment late, so it never jumps. */
+  gleam: { light: Required<Shine>; hand: number; color: THREE.Color };
   /** Set from the final blow until they come back. */
   fall?: Fall;
 }
@@ -339,7 +339,7 @@ export class View {
       const [hunter, form]: [Figure, Figure] = p.hunter === 'tusk' ? [new Tusk(skin), new Boar(skin)] : [new Hero(skin.dye), new Bird(skin.dye)];
       add(hunter.group);
       add(form.group);
-      return { hunter, form, shield: 0, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, gleam: { strength: 0, reach: 1, color: new THREE.Color() }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
+      return { hunter, form, shield: 0, stride: 0, lobbed: Infinity, loosing: { left: 0, charge: 0, over: 0 }, gleam: { light: { strength: 0, reach: 1, soft: 1 }, hand: 0, color: new THREE.Color() }, change: { ...newChange(), amount: p.inForm ? 1 : 0 } };
     });
     this.targets = game.targets.map((target) => {
       const mesh = add(buildTarget(TARGET_RADIUS));
@@ -523,11 +523,11 @@ export class View {
       if (e.type === 'shock') this.shock(e, game);
       // What sends out his shockwave has stopped him dead, and the wind with him.
       if (e.type === 'shock' && e.by === 0) this.gust = 0;
-      // From outside, a flash tells everyone that Tusk's fire is ready.
+      // From outside, a flash tells everyone that Tusk's fire is ready. It goes along with him, so that he never runs through it.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
-        const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
-        this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
-        this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
+        const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3()), along = game.players[e.by]!.vel;
+        this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 1.6, along });
+        this.sparks.spray(24, hand, { ...CINDER, along });
       }
       if (e.type === 'burst') this.bolts[game.players[e.by]!.hunter].land(e.pos);
       if (e.type === 'burst') this.spellLights.flash(e.body ? e.pos : this.clearOf(e.pos, game, eyeOf(game.players[e.by]!)), e.over ? OVERCHARGED : SPELL_COLOURS.bolt, landingLight(e));
@@ -720,7 +720,7 @@ export class View {
     this.arm.group.position.y -= this.lowered * 0.3;
     for (const { by, to, struck } of this.rayCasts.splice(0)) this.showRay(game, game.players[by]!, to, struck);
     this.updateShots(game, alpha, step);
-    if (!this.showcase) for (const p of game.players) this.gleam(p, step);
+    if (!this.showcase) for (const p of game.players) this.gleam(game, p, step);
     for (const target of game.targets) if (target.burn) this.sparks.spray(often(50, step), target.pos, FLAME);
     const focal = this.focalLength * this.renderer.getPixelRatio();
     this.sparks.update(step, focal);
@@ -737,13 +737,14 @@ export class View {
       puff.mesh.material.opacity = 0.85 * (1 - t);
     }
 
-    this.spellLights.update(this.camera, step);
+    this.spellLights.update(this.camera, step, game.room.solids);
 
     const handed = !this.outside && this.inside && you.health > 0;
     this.waver(handed);
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     if (handed) {
+      this.spellLights.onHand();
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
@@ -797,6 +798,7 @@ export class View {
     for (const { hunter, form } of this.avatars) hunter.group.visible = form.group.visible = false;
     const still: Player = { ...you, pos, vel: vec(), health: MAX_HEALTH, shield: 0, inForm: false, grounded: true, charge: 0, over: 0, burn: null, spell: HUNTERS[you.hunter].spell };
     this.updateAvatar(game, still, new THREE.Vector3().copy(pos), PORTRAIT_TURN, 0, dt);
+    this.gleam(game, still, dt);
   }
 
   /** First person as a hunter, swinging out behind the body as an animal, and rising above it when defeated. */
@@ -902,9 +904,6 @@ export class View {
       gap.z += Math.cos(yaw) * BACK[p.hunter] * deep;
       hunter.group.position.addScaledVector(gap, (1 - ease(this.away, 0.8, 3)) * (1 - ease(change.amount, 0.1, 0.4)));
     }
-    if (alive && !inside && hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
-      this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);
-    }
     this.ward(p, avatar, pos, dt, inside);
   }
 
@@ -926,18 +925,27 @@ export class View {
     }
   }
 
-  /** A spell that is being charged lights up the place around the hand. */
-  private gleam(p: Player, dt: number): void {
-    const { gleam } = this.avatars[p.id]!, seen = this.seenAs(p), light = p.health > 0 && !p.inForm ? chargeLight(seen) : undefined;
-    const soon = 1 - Math.exp(-dt * 14);
-    gleam.strength += ((light?.strength ?? 0) - gleam.strength) * soon;
-    if (light) {
-      gleam.reach = light.reach;
-      magicColour(seen, gleam.color);
-    }
-    if (gleam.strength < 0.1) return;
-    const alive = 1 + 0.07 * Math.sin(this.time * 19 + p.id * 2) + 0.05 * Math.sin(this.time * 31 + p.id);
-    this.spellLights.shine(this.handOf(p), gleam.color, { strength: gleam.strength * alive, reach: gleam.reach });
+  /** The spell in a hand lights up the place around it: a little while it waits there, and much more as it is charged. */
+  private gleam(game: Game, p: Player, dt: number): void {
+    const { gleam, hunter } = this.avatars[p.id]!, { light, color } = gleam, seen = this.seenAs(p), lit = p.health > 0 && !p.inForm;
+    // Through your own eyes it is the spell in your own hand that you see, and not the one in the hand of your body.
+    const own = !p.id && this.inside && !this.outside, glow = lit ? (own ? this.arm.glow * (1 - this.lowered) * YOURS : hunter.glow ?? 0) : 0;
+    const { strength, reach, soft } = heldLight(seen), soon = 1 - Math.exp(-dt * 14), before = light.strength;
+    light.strength += (strength * glow * SKIES[this.theme].spells - before) * soon;
+    light.reach += (reach - light.reach) * soon;
+    light.soft += (soft - light.soft) * soon;
+    gleam.hand += (chargeLight(seen) * Math.min(1, glow) - gleam.hand) * soon;
+    color.lerp(seen.spell === 'ember' ? GLEAM.set(FIRELIGHT) : magicColour(seen, GLEAM), before < 0.1 ? 1 : soon);
+    if (light.strength < 0.1) return;
+
+    const hand = own ? this.handOf(p) : hunter.focus!.getWorldPosition(new THREE.Vector3());
+    // Someone who stands right in front of a wall can have their hand in it, but the light has to stay out.
+    const from = own ? this.camera.position : hunter.group.position.clone().setY(hand.y), wall = firstSolidHit(from, hand, game.room.solids);
+    if (wall !== null) hand.lerpVectors(from, hand, Math.max(0, wall - 0.2 / from.distanceTo(hand)));
+    // Fire and all of Tusk's magic are restless, and so is any charge. Kestrel's only breathes as it waits.
+    const { time } = this, restless = this.still.matches ? 0 : seen.spell === 'ember' || p.hunter === 'tusk' ? 1 : seen.charge;
+    const alive = 1 + restless * (0.07 * Math.sin(time * 19 + p.id * 2) + 0.05 * Math.sin(time * 31 + p.id)) + (1 - restless) * 0.05 * Math.sin(time * 2.3 + p.id);
+    this.spellLights.shine(hand, color, { ...light, strength: light.strength * alive }, own ? gleam.hand * alive : undefined);
   }
 
   /** Seconds that a shot stays out of sight at first, because the hand hasn't let go of it yet. */
@@ -995,3 +1003,4 @@ const often = (rate: number, dt: number) => Math.floor(rate * dt + Math.random()
 
 const UP = new THREE.Vector3(0, 1, 0);
 const EYES = new THREE.Vector3();
+const GLEAM = new THREE.Color();

@@ -141,6 +141,16 @@ describe('the wild fire in the hand of Tusk', () => {
     expect(reach(0.5)).toBeLessThan(reach(0) * 0.65);
   });
 
+  it('lashes out in short, broad licks for others, and further in his own hand', () => {
+    const [own, others] = [true, false].map((close) => new Flame(close, true).mesh.material.defines as Record<string, string>);
+    const long = Number(others!.LONG), wide = Number(others!.WIDE);
+    expect(long).toBeLessThan(Number(own!.LONG) * 0.6);
+    // No more than three times as long as it is broad.
+    expect(1 / (2 * wide)).toBeLessThan(3);
+    // Nor any thinner for being short.
+    expect(long * wide).toBeGreaterThan(Number(own!.LONG) * Number(own!.WIDE));
+  });
+
   it('is calmer for those who asked for less motion', async () => {
     const sways = async (matches: boolean) => {
       vi.resetModules();
@@ -191,16 +201,12 @@ describe('Ember in the air', () => {
     expect(balls.show(1, { ...ball, place: far }).distanceTo(far)).toBeCloseTo(0);
   });
 
-  it('strays around its true path if it is one of the wild ones of Tusk, but never far', () => {
-    const balls = new Fireballs(16, 9), start = at(), aside = at(), seen: number[] = [];
+  it('flies as straight for Tusk as for Kestrel, however wild it burns', () => {
+    const balls = new Fireballs(16, 9), start = at(), aside = at();
     for (let age = 0; age < 1; age += 1 / 60) {
-      const place = at(0, 0, -20 - age * 24), shown = { ...ball, place, start, aside, age };
-      expect(balls.show(7, shown).distanceTo(place)).toBe(0);
-      seen.push(balls.show(7, { ...shown, wild: true }).distanceTo(place));
+      const place = at(0, 0, -20 - age * 24);
+      expect(balls.show(7, { ...ball, place, start, aside, age, wild: true }).distanceTo(place)).toBe(0);
     }
-    expect(seen[0]).toBe(0);
-    expect(Math.max(...seen)).toBeGreaterThan(ball.radius * 0.8);
-    expect(Math.max(...seen)).toBeLessThan(ball.radius * 2);
   });
 
   it('leaves its embers behind for a moment after it bursts', () => {

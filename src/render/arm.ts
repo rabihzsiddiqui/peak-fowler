@@ -149,13 +149,16 @@ const HEAVY_CUP: Gesture = {
   focus: [0.008, -0.068, -0.05],
 };
 
-/** Tusk's Ray: a fist with one claw out, and the thick thumb straight beside it, low enough that the pointing finger stands clear. */
+/**
+ * Tusk's Ray: he points down at his prey from a raised wrist. The other claws hang open like talons, turned far enough to
+ * be seen past the hand, and the thumb hooks away from it, well clear of the rest.
+ */
 const HEAVY_POINT: Gesture = {
   ...GESTURES.ray,
-  arm: [0.36, 0.26],
-  wrist: [0.26, 0.08],
-  roll: -0.05,
-  digits: [finger(0.2, 0.3, 0.35, -0.1, 0.1), finger(0.12, 0.06, 0.02, 0.06), finger(1, 1.35, 0.75, 0.02), finger(1.08, 1.4, 0.75, -0.04), finger(1.12, 1.4, 0.75, -0.1)],
+  arm: [0.4, 0.28],
+  wrist: [-0.09, 0.27],
+  roll: -0.58,
+  digits: [finger(0.05, 0.06, 0.46, 0.63, 0.6), finger(-0.02, 0.13, 0.17, 0.1), finger(0.26, 0.98, 0.85, 0.02), finger(0.42, 1.03, 0.85, -0.12), finger(0.56, 1.03, 0.85, -0.31)],
 };
 
 /**
@@ -164,7 +167,7 @@ const HEAVY_POINT: Gesture = {
  */
 const HANDS: Record<HunterId, { size: number; place: Record<SpellId, [number, number, number]>; gestures: Record<SpellId, Gesture>; charged: Gesture }> = {
   kestrel: { size: 0.9, place: { bolt: [0.015, -0.025, -0.035], ember: [0.015, -0.03, -0.035], ray: [0.015, -0.02, -0.035] }, gestures: GESTURES, charged: CHARGED },
-  tusk: { size: 1.2, place: { bolt: [0.092, -0.085, -0.115], ember: [0.13, -0.155, -0.175], ray: [0.075, -0.045, -0.115] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
+  tusk: { size: 1.2, place: { bolt: [0.092, -0.085, -0.115], ember: [0.13, -0.155, -0.175], ray: [0.1, -0.022, -0.12] }, gestures: { bolt: HEAVY, ember: HEAVY_CUP, ray: HEAVY_POINT }, charged: HEAVY_CHARGED },
 };
 
 /** The spells that Tusk casts with movements of his own. */
@@ -176,8 +179,8 @@ const CLAWS: Record<Rammed, Record<'open' | 'shut', Gesture['digits']>> = {
     shut: [finger(0.05, 0.5, 0.65, -0.05, 0.35), finger(0.28, 0.92, 0.5, 0.14), finger(0.3, 0.98, 0.5, 0.03), finger(0.34, 1.02, 0.52, -0.08), finger(0.4, 1.04, 0.52, -0.22)],
   },
   ray: {
-    open: [finger(-0.3, 0.1, 0.55, 0.05, 0.25), finger(-0.2, 0.42, 0.42, 0.28), finger(-0.14, 0.5, 0.46, 0.07), finger(-0.06, 0.54, 0.48, -0.15), finger(0.02, 0.58, 0.5, -0.38)],
-    shut: [finger(0.2, 0.3, 0.35, -0.1, 0.1), finger(0.4, 0.6, 0.4, 0.06), finger(1, 1.35, 0.75, 0.02), finger(1.08, 1.4, 0.75, -0.04), finger(1.12, 1.4, 0.75, -0.1)],
+    open: [finger(-0.22, 0, 0.45, 0.42, 0.45), finger(-0.2, 0.42, 0.42, 0.28), finger(-0.14, 0.5, 0.46, 0.07), finger(-0.06, 0.54, 0.48, -0.15), finger(0.02, 0.58, 0.5, -0.38)],
+    shut: [finger(0.22, 0.28, 0.7, 0.5, 0.45), finger(0.3, 0.55, 0.45, 0.08), finger(0.6, 1.2, 0.95, 0.02), finger(0.72, 1.25, 0.95, -0.08), finger(0.82, 1.25, 0.95, -0.2)],
   },
 };
 
@@ -370,6 +373,11 @@ export class CastingArm {
     return (this.held === 'ember' ? this.magic : this[this.held].mesh).getWorldPosition(out);
   }
 
+  /** How much there is of the light in the hand, around 1. It leaves with a throw, sinks after a Ray, and Tusk's is never steady. */
+  get glow(): number {
+    return this.firelight.glow * (this.held === 'ember' ? this.flame.light : 0.5 + 0.5 * this[this.held].surge);
+  }
+
   /** Whether they stand there with nothing to do, looking the same way. */
   private rests(p: Player, walking: boolean, ready: boolean): boolean {
     const { aim } = this, turned = Math.abs(p.yaw - aim.yaw) + Math.abs(p.pitch - aim.pitch);
@@ -542,7 +550,7 @@ export class CastingArm {
       // Ray's shot bursts all of them open. The little finger is the first to close again, and the pointing one the last.
       const { curl, spread, twist } = mixed(f, BURST[i]!, burst(struck, i)), hurt = pain(struck, i * 1.3) * 0.05;
       // Cupped fingers give way as Ember's flame grows between them.
-      const open = (1 - idle.loose[i]! * (i === 1 ? 0 : 0.85)) * (1 - Math.max(lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + closing);
+      const open = 1 - Math.max(lob.open, p.spell === 'ember' ? p.charge * 0.6 : 0) * 0.8 + closing;
       // The fingertips hook in around a charge. An overcharge pushes them out straight, trembling.
       const hook = this.clench * [0.5, 1.1, 1, 0.75, 0.7][i]! + this.swell * (Math.random() - 0.5) * 0.12;
       const cast = this.flick.finger(i), wide = cast.open * thrust, bent = open * (1 - wide * OPENED.bend);
@@ -551,7 +559,7 @@ export class CastingArm {
         curl[0] * open + knuckle + trailing - wide * OPENED.knuckle + hold[0]!,
         curl[1] * bent + middle + hook * 0.26 + hold[1]! + hurt,
         curl[2] * bent + middle * 0.6 + hook * 0.48 + hold[2]! + hurt,
-      ], spread + lean + OPENED.fan[i]! * (cast.fan * thrust + idle.loose[i]!), twist);
+      ], spread + lean + OPENED.fan[i]! * cast.fan * thrust, twist);
     });
   }
 
@@ -591,8 +599,8 @@ export class CastingArm {
     const { open, shut } = CLAWS[spell];
     digits.forEach((_, i) => {
       const [knuckle, middle, side] = idle.fingers[i]!, own = joints.slice(i * 5, i * 5 + 5);
-      // Cupped fingers give way as Ember's flame grows between them. All but the pointing one can shake loose.
-      const give = (1 - idle.loose[i]! * (i === 1 ? 0 : 0.85)) * (1 - Math.max(lob.open, ember ? p.charge * 0.6 : 0) * 0.8 + closing), more = [knuckle + carried.fingers[i]!, middle, middle * 0.6];
+      // Cupped fingers give way as Ember's flame grows between them.
+      const give = 1 - Math.max(lob.open, ember ? p.charge * 0.6 : 0) * 0.8 + closing, more = [knuckle + carried.fingers[i]!, middle, middle * 0.6];
       const burstBy = (from: number, joint: number, to: (digit: Finger) => number) => {
         const [opened, closed] = cast.claw(i, joint), held = from + (to(shut[i]!) - from) * closed;
         return held + (to(open[i]!) - held) * opened;
@@ -600,7 +608,7 @@ export class CastingArm {
       this.hand.bend(
         i,
         own.slice(0, 3).map((curl, joint) => burstBy(curl * give + more[joint]!, joint, (digit) => digit.curl[joint]!) + trailing.bends(i, joint) * loose + unruly.claw(i) * JERKED[joint]! + shake(i * 1.3 + joint * 0.6) * TREMBLES[joint]!),
-        burstBy(own[3]!, 0, (digit) => digit.spread) + side + trailing.leans * loose + OPENED.fan[i]! * (idle.loose[i]! - unruly.claw(i) * 1.5),
+        burstBy(own[3]!, 0, (digit) => digit.spread) + side + trailing.leans * loose + OPENED.fan[i]! * unruly.claw(i) * -1.5,
         burstBy(own[4]!, 0, (digit) => digit.twist),
       );
     });
