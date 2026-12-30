@@ -43,7 +43,7 @@ export interface Figure {
   focus?: THREE.Object3D;
   /** The fire in its hand, while it is hot enough to bend the light behind it. */
   flame?: Flame;
-  /** How much there is of the light in its hand, from 0 to 1. */
+  /** How much there is of the light in its hand, around 1. */
   glow?: number;
   /** Between a hunter's eyes, for your view to leave from and return to. */
   eyes?: THREE.Object3D;

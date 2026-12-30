@@ -60,6 +60,15 @@ describe('your own body', () => {
     expect(skirt.uOwn.value).toBe(1);
   });
 
+  it.each(HUNTERS)('gives both hands of %s, and only those, another colour where it is asked to', (_, data, away, kept) => {
+    const { group, body, worn } = wear(data, [...away, ...kept]), own = new OwnView(body, group), [bare, other] = kept.map((name) => worn[name]!);
+    own.tintHands(bare!, new THREE.Color(0.5, 0.4, 0.3));
+    expect(own.drawing(bare!).uHandTint.value.toArray()).toEqual([0.5, 0.4, 0.3]);
+    expect(own.drawing(other!).uHandTint.value.toArray()).toEqual([1, 1, 1]);
+    const { x, y } = own.uniforms.uHands.value, hands = [...body.bones.keys()].filter((name) => Math.floor((body.number(name) < 32 ? x : y) / 2 ** (body.number(name) % 32)) % 2 === 1);
+    expect(hands.sort()).toEqual([...body.bones.keys()].filter((name) => /^(hand|thumb|index|middle|ring|pinky)/.test(name)).sort());
+  });
+
   it('comes into view from the ground up as you look further down', () => {
     const { group, body } = wear(kestrelData, []), own = new OwnView(body, group), { uOwn, uOwnEdge } = own.uniforms;
     // Looking straight ahead, a view of 68 degrees reaches 34 below the horizon, and 42.5 on an upright phone.

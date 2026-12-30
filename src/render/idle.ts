@@ -5,7 +5,8 @@ import { follow, type Keys } from './lob';
  * What hands and bodies do while nothing else is going on. They always breathe and drift a little, and the wrist and the
  * fingers follow the arm a moment later. After a while without moving, aiming or casting they play with the spell in
  * hand: Bolt's light hops onto the fingertips and rolls along them and back, Ember is tossed up and caught, and Ray
- * draws a loop of light in the air. Tusk shakes his fist loose instead of drawing. Anything they do cuts this short.
+ * draws a loop of light in the air. Tusk plays rougher. He turns his palm up and weighs Bolt's light in it, and
+ * closes his claws on empty air instead of drawing. Anything they do cuts this short.
  */
 
 /** Seconds that playing with each spell takes. Tusk takes longer. */
@@ -75,10 +76,10 @@ export interface HandIdle {
   wrist: [number, number];
   /** For each finger, how much further its first and its middle joint bend, and how far it leans towards the thumb. */
   fingers: [number, number, number][];
-  /** How far a closed fist has opened, finger by finger, from 0 to 1. */
-  loose: number[];
   /** Where the light has gone, in metres: across the palm, off it, and towards the fingertips. */
   light: [number, number, number];
+  /** How much nearer to the eye the light is drawn, in metres, for a palm that has turned up. */
+  nearer: number;
   /** How bright a line the light draws behind it, from 0 to 1. */
   trail: number;
 }
@@ -93,6 +94,8 @@ const aloft = (t: number) => {
 };
 /** How far along the fingers the rolling light has come: from the thumb, over to the little finger, and back. */
 const ROLL: Keys = [[0, 0], [0.16, 0.08], [0.46, 1], [0.56, 1], [0.84, 0.08], [1, 0]];
+/** Tusk weighs a light: the time, how far his palm has turned up, how far the hand is up, and how far the light has hopped off it. */
+const WEIGH: Keys = [[0, 0, 0, 0], [0.1, 0.2, -0.008, 0], [0.24, 0.96, 0.004, 0.2], [0.33, 1.03, -0.012, 0.1], [0.4, 1, 0.02, 0.6], [0.47, 0.98, 0.008, 1], [0.55, 1, -0.012, 0.15], [0.62, 1, 0.012, 0.5], [0.68, 0.98, 0.004, 0.65], [0.75, 0.96, -0.008, 0.1], [0.9, 0.1, -0.004, 0], [1, 0, 0, 0]];
 /** The loop that Ray draws lies on its side. This is the way round it, from 0 to 1. */
 const drawn = (t: number) => rise(t, 0.08, 0.92);
 
@@ -100,19 +103,20 @@ export function handIdle({ calm, at, spell: played, shown }: Idle, hunter: Hunte
   const heavy = hunter === 'tusk', slow = heavy ? 0.8 : 1;
   const t = time * slow, breath = (late: number) => sin(t * 1.7 - late), drift = (late: number) => sin(t * 0.83 - late) + 0.5 * sin(t * 0.47 + 1.3 - late);
   // Every part follows the one before it a little later.
+  const deep = heavy ? 1.35 : 1;
   const now: HandIdle = {
-    place: [drift(0) * 0.0032 * calm, breath(0) * (0.0025 + 0.003 * calm), breath(0.6) * 0.003 * calm],
-    arm: [breath(0.4) * 0.011 * calm, drift(0.4) * 0.011 * calm],
+    place: [drift(0) * 0.0032 * calm * deep, breath(0) * (0.0025 + 0.003 * calm) * deep, breath(0.6) * 0.003 * calm * deep],
+    arm: [breath(0.4) * 0.011 * calm * deep, drift(0.4) * 0.011 * calm * deep],
     roll: drift(0.8) * 0.028 * calm,
     wrist: [breath(1) * 0.032 * calm, drift(1.1) * 0.026 * calm],
     fingers: Array.from({ length: 5 }, (_, i) => [sin(t * 1.25 - i * 0.62) * (0.02 + 0.035 * calm), sin(t * 1.25 - i * 0.62 - 0.7) * 0.05 * calm, sin(t * 0.7 + i) * 0.018 * calm]),
-    loose: [0, 0, 0, 0, 0],
     light: [0, 0, 0],
+    nearer: 0,
     trail: 0,
   };
   if (spell === 'ray') {
-    // The other fingers stay closed. The one that points sways as if it felt for something in the air.
-    for (const [i, finger] of now.fingers.entries()) if (i > 1) finger[0] *= 0.5, finger[1] *= 0.4;
+    // Kestrel's other fingers stay closed, while Tusk's claws keep working. The one that points sways as if it felt for something in the air.
+    for (const [i, finger] of now.fingers.entries()) if (i > 1 && !heavy) finger[0] *= 0.5, finger[1] *= 0.4;
     now.fingers[1] = [sin(t * 1.35) * 0.045 * calm, sin(t * 1.35 - 0.5) * 0.03 * calm, cos(t * 1.35) * 0.035 * calm];
   }
   if (shown < 0.001) return now;
@@ -126,6 +130,16 @@ export function handIdle({ calm, at, spell: played, shown }: Idle, hunter: Hunte
     add(now.wrist, [tip * 1.4, 0]);
     for (const finger of now.fingers) add(finger, [-open * 0.3, -open * 0.25, 0]);
     now.light[1] = aloft(at) * 0.085 * shown;
+  } else if (played === 'bolt' && heavy) {
+    // His claws come up round it as the palm turns, and give way whenever it lands.
+    const [over, up, off] = follow(WEIGH, at) as [number, number, number], [late] = follow(WEIGH, at - 0.03) as [number];
+    now.roll -= over * 2.35 * shown;
+    add(now.place, [over * 0.02, up - over * 0.02, 0]);
+    add(now.arm, [up * 1.5 - over * 0.12, over * 0.06]);
+    add(now.wrist, [late * -0.72 - up * 1.4, late * -0.1]);
+    for (const [i, finger] of now.fingers.entries()) add(finger, i ? [late * (0.2 + i * 0.05) - up * 2, late * 0.06, 0] : [late * 0.12, 0, 0]);
+    now.light = [0.018 * late * shown, (late * 0.006 + off * 0.04) * shown, -0.012 * late * shown];
+    now.nearer = late * 0.16 * shown;
   } else if (played === 'bolt') {
     // The light hops up onto the fingertips. The hand tips, so that it rolls along them, and each gives way as it passes.
     const [along] = follow(ROLL, at) as [number], [ahead] = follow(ROLL, min(1, at + 0.09)) as [number];
@@ -139,14 +153,15 @@ export function handIdle({ calm, at, spell: played, shown }: Idle, hunter: Hunte
     });
     now.light = [along * 0.07 * shown, over * -0.035 * shown, over * (0.06 - along * 0.022) * shown];
   } else if (heavy) {
-    // He opens his fist, shakes the hand loose and closes it again from the little finger on.
-    const shake = sin(at * PI * 2 * 4) * rise(at, 0.24, 0.32) * (1 - rise(at, 0.46, 0.58));
-    now.loose = now.loose.map((_, i) => rise(at, 0.04 + (4 - i) * 0.025, 0.26 + (4 - i) * 0.025) * (1 - rise(at, 0.54 + (4 - i) * 0.055, 0.74 + (4 - i) * 0.055)) * shown);
-    const open = rise(at, 0.05, 0.3) * (1 - rise(at, 0.6, 0.95));
-    now.roll += (open * 0.3 + shake * 0.16) * shown;
-    add(now.wrist, [open * 0.16, shake * 0.14]);
-    add(now.place, [0, open * 0.012, open * 0.02]);
-    now.fingers[1]![0] += open * 0.12 * shown;
+    // He holds the finger on his prey and closes his other claws slowly, as if round a throat, until they shake. Then they spring open again.
+    const grip = (i: number) => rise(at, 0.06 + i * 0.03, 0.4 + i * 0.03) * (1 - rise(at, 0.64 + (4 - i) * 0.02, 0.86 + (4 - i) * 0.02)), firm = grip(2), strain = sin(at * PI * 2 * 17) * firm ** 4;
+    now.fingers.forEach((finger, i) => {
+      const held = grip(i ? i - 1 : 3), shaking = strain * (i % 2 ? 0.02 : -0.02);
+      if (i !== 1) add(finger, i ? [held * 0.4 + shaking, held * 0.24, held * (3 - i) * -0.05] : [held * 0.1 + shaking, held * 0.22, held * -0.05]);
+    });
+    add(now.place, [firm * -0.004, firm * -0.004, firm * -0.022]);
+    add(now.wrist, [firm * -0.07 + strain * 0.006, firm * 0.03]);
+    now.roll -= firm * 0.1 * shown;
   } else {
     const turn = drawn(at) * PI * 2, late = max(0, drawn(at - 0.05)) * PI * 2, width = rise(at, 0.02, 0.2) * (1 - rise(at, 0.82, 0.98));
     add(now.wrist, [sin(turn * 2) * 0.13 * width, sin(turn) * 0.27 * width]);

@@ -5,6 +5,7 @@ import { STILL } from '../src/render/carry';
 import { Conjured, type Conjuring } from '../src/render/conjure';
 import { loadHand } from '../src/render/hand';
 import { Streak } from '../src/render/streak';
+import { loadTuskHand } from '../src/render/tuskHand';
 import type { HunterId, SpellId } from '../src/sim/arsenal';
 import type { Player } from '../src/sim/game';
 
@@ -51,7 +52,7 @@ describe('where the light of a spell is on the hand', () => {
     const brush: unknown = new Proxy(() => brush, { get: (_, name) => (name === 'data' ? new Uint8ClampedArray(4 * 512 * 512) : brush), set: () => true });
     vi.stubGlobal('Image', class { decode = () => Promise.resolve(); });
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => brush }) });
-    await loadHand();
+    await Promise.all([loadHand(), loadTuskHand()]);
   });
 
   const player = (hunter: HunterId, spell: SpellId) => ({ hunter, spell, charge: 0, over: 0, cooldown: 0, shield: 0, health: 100, inForm: false, grounded: true, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 }) as unknown as Player;
@@ -120,7 +121,8 @@ describe('where the light of a spell is on the hand', () => {
       holds('tusk', spell, 0, ({ mesh, ends }, bones) => joints.forEach((joint, i) => {
         const far = mesh.localToWorld(ends[i]!.clone()).distanceTo(bones[joint]!.getWorldPosition(new THREE.Vector3()));
         expect(far).toBeGreaterThan(0.004);
-        expect(far).toBeLessThan(0.06);
+        // As far as the last joint of his thumb and its long claw reach.
+        expect(far).toBeLessThan(0.09);
       }));
     }
   });

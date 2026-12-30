@@ -8,6 +8,7 @@ import { noise } from './fire';
 import { Flame } from './flame';
 import type { Gathering } from './gathering';
 import { magicColour, OVERCHARGED } from './palette';
+import { Fits } from './unruly';
 
 /*
  * The spell that a hunter holds, as everyone else sees it. Whoever faces them has to know from across the arena what is about
@@ -20,6 +21,8 @@ import { magicColour, OVERCHARGED } from './palette';
 
 /** How far the glow of the ball and the sun reaches, in metres, and how large a flame is that isn't being fed. They fit in the hand. */
 const REACH = 0.1, FLAME = { wide: 0.08, tall: 0.15 };
+/** Tusk's flame is the one that he sees in his own hand, as large against his hand: at rest, with all that a charge adds, once it is ready, and as it leaves. */
+const WILD = { rest: { wide: 0.115, tall: 0.145 }, fed: { wide: 0.12, tall: 0.19 }, blaze: { wide: 0.05, tall: 0.07 }, flash: { wide: 0.06, tall: 0.12 } };
 /** The least that each of those reaches takes up of the screen's height, so that its colour can be told from across the arena. */
 const LEAST = { reach: 0.009, tall: 0.0095 };
 /** How bright it shines on whoever holds it. */
@@ -185,7 +188,9 @@ export interface Hold {
 export class Held {
   /** Belongs where spells leave the hand. */
   readonly group = new THREE.Group();
-  readonly flame = new Flame();
+  readonly flame: Flame;
+  /** When Tusk's fire lashes out. */
+  private fits?: Fits;
   private light: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private color = { value: new THREE.Color() };
   private spell?: SpellId;
@@ -194,11 +199,13 @@ export class Held {
   private clock = Math.random() * 50;
   /** The flame while it is being fed. Only then is it hot enough to bend the light behind it. */
   hot?: Flame;
-  /** How much of its light there is, from 0 to 1. */
+  /** How much of its light there is, around 1. */
   glow = 0;
 
   /** `size` is how large it is up close, to fit the hand, and `wild` whether it is Tusk's. */
   constructor(private shine: Shine, private size: number, wild = false) {
+    this.flame = new Flame(false, wild);
+    if (wild) this.fits = new Fits();
     this.light = new THREE.Mesh(lightShape(), new THREE.ShaderMaterial({
       uniforms: { stir: { value: noise() }, color: this.color, clock: { value: 0 }, size: { value: 0 }, lit: { value: 0 }, ball: { value: 0 }, sun: { value: 0 }, veil: { value: 0 }, deep: { value: 0 }, pale: { value: 1 } },
       defines: wild ? { WILD: 1 } : {}, vertexShader: VERTEX, fragmentShader: FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
@@ -215,10 +222,16 @@ export class Held {
     this.clock = (this.clock + dt) % 1000;
     const much = lit * smoothstep(this.up, 0, 1), ember = spell === 'ember';
 
-    const wide = FLAME.wide * this.size + fed * 0.17 + blaze * 0.08 + (fed ? flash * 0.15 : 0), tall = FLAME.tall * this.size + fed * 0.57 + blaze * 0.25 + (fed ? flash * 0.35 : 0);
+    const [wide, tall] = (['wide', 'tall'] as const).map((way) => this.fits ? WILD.rest[way] + fed * WILD.fed[way] + blaze * WILD.blaze[way] + (fed ? flash * WILD.flash[way] : 0) : FLAME[way] * this.size) as [number, number];
     const larger = visible(tall, LEAST.tall, span) / tall;
     // From afar there is more colour and less white in it, or every small light would look the same.
     const away = smoothstep(span, 5, 14);
+    if (this.fits) {
+      this.fits.update(Math.max(fed, blaze), dt);
+      this.flame.flare = this.fits.flare;
+      // It may lash out any way but at him.
+      this.group.getWorldPosition(this.flame.wild!.away).sub(p.pos).setY(0).normalize();
+    }
     this.flame.update(dt, ember ? wide * larger * much : 0, ember ? tall * larger * much : 0, Math.max(fed * 0.6, blaze) - 1.4 * away * (1 - fed));
     // Fingers stand out before the fire up close. From afar they would only darken the brightest part of it.
     this.flame.mesh.material.uniforms.nearer!.value = 0.2 * away;
@@ -227,7 +240,8 @@ export class Held {
     const { uniforms } = this.light.material;
     // Ray's light sinks after a shot, and calmly comes back.
     const ready = gathered(p) ** 2, golden = Math.max(gilt, smoothstep(p.over, 0.75, 1));
-    this.glow = much * (0.4 + 0.6 * ready);
+    const bright = much * (0.4 + 0.6 * ready);
+    this.glow = bright * (ember ? this.flame.light : 1);
     // A flame has a light of its own, so this one only shows while it is fed, and as it leaves the hand.
     const shown = (ember ? Math.max(smoothstep(fed, 0, 0.3), Math.min(1, flash * 2)) : 1) * much;
     this.light.visible = shown > 0.01;
@@ -242,7 +256,7 @@ export class Held {
     uniforms.veil!.value = 0.6 * (1 - hug);
     uniforms.size!.value = visible(REACH * this.size, LEAST.reach, span) * (0.6 + 0.4 * much) * (0.65 + 0.35 * ready) * (1 + p.charge * 0.8 + (p.over >= 1 ? 0.5 : 0) + blaze * 0.6 + flash);
 
-    const flicker = ember ? 1 + Math.sin(this.clock * 23) * 0.06 + Math.sin(this.clock * 37) * 0.05 : 1, own = LAMP[spell] * this.glow * flicker * (1 + fed + flash);
+    const flicker = ember ? 1 + Math.sin(this.clock * 23) * 0.06 + Math.sin(this.clock * 37) * 0.05 : 1, own = LAMP[spell] * bright * flicker * (1 + fed + flash);
     if (gathering.light > own) this.shine.lamp(this.group, gathering.color.value, gathering.light);
     else this.shine.lamp(this.group, color, own);
   }

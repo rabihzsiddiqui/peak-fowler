@@ -207,6 +207,9 @@ export class Ember {
   }
 }
 
+/** Through his own eyes his hands are browner and their claws darker than from outside, like the one that he holds up in tuskHand.ts. */
+const HIS_VIEW = [['flesh', new THREE.Color(0.65, 0.525, 0.17)], ['horn', new THREE.Color(0.42, 0.4, 0.4)]] as const;
+
 /** Tusk: a boar-headed brute with stone on his shoulders and an ember on his chest. */
 export class Tusk implements Figure {
   readonly group = new THREE.Group();
@@ -248,6 +251,7 @@ export class Tusk implements Figure {
     this.body.anchor('head').add(this.eyes, this.lids.mesh);
     this.body.bones.get('hand_r')!.add(this.focus);
     this.own = new OwnView(this.body, this.figure);
+    if (!skin.pale) for (const [name, tint] of HIS_VIEW) this.own.tintHands(worn.get(name)!, tint);
     this.shine = new Shine(this.figure, skin.pale ? skin.light.getHex() : BRUTE.ember, this.own);
     this.held = new Held(this.shine, 1.1, true);
     this.focus.add(this.held.group);
