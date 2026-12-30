@@ -88,8 +88,9 @@ const LINING = [0, 0.03], OUTSIDE = [0.036, 0.94], BAND = [0.95, 1], FIRST = -48
 /** The leather is drawn finest at the wrist, which is nearest to the middle of the screen. */
 const rowOf = (z) => lerp(...OUTSIDE, (Math.atan(z / BEND) - first) / whole), zOf = (v) => Math.tan(first + whole * ((v - OUTSIDE[0]) / (OUTSIDE[1] - OUTSIDE[0]))) * BEND;
 
-/** The bracer. `arm` says how far the skin reaches from the middle of the arm: one way round it, so far along it, with the middle so low, all in metres. */
-export function bracer(arm) {
+/** The bracer. `arm` says how far the skin reaches from the middle of the arm: one way round it, so far along it, with the middle so low, all in metres. A `plain` one has the same shape with few triangles, and no rivets. */
+export function bracer(arm, plain = false) {
+  const MANY = plain ? 32 : 96, HALF = MANY / 2;
   /** Half the arm's width and height, and how low its middle lies. */
   const girth = (z) => { const s = smoothstep(z, -30, 240), slim = 1 - smoothstep(z, -46, 8); return [46 + 46 * s - 4 * slim, 37 + 48 * s - 7 * slim, 1.5 * (1 - smoothstep(z, 0, 100))]; };
   const oval = (round, z) => { const [a, b] = girth(z); return 1 / Math.hypot(Math.cos(round) / a, Math.sin(round) / b); };
@@ -141,8 +142,9 @@ export function bracer(arm) {
   /** Whether a place on the strap `i` can be seen, and is not under another one. */
   const bare = (i) => (round, z) => { const { top } = lie(round, z, undefined, false); return top <= i || STRAPS[top].half - Math.abs(z - middle(top, round)) < 1; };
   // The cuff: from deep inside it, where the lining closes round the wrist, round its edge, and back over the outside.
-  const inside = [[24, -20], [14, -4.2], [6, -2.9], [1.5, -2.5], [0.45, -2.2], [0, -1.4], [0.2, -0.6]], outside = [0.8, 1.9, 3.2, 5, 8, 12, 17, 23, 30], under = [40, 52, 64, 78, 92, 108, 124, 142, 160, 180, 200, 225, 250, 280, 310, 340, END];
-  const cuff = rings(inside.length + outside.length + under.length, 96, (r, round, u) => {
+  const inside = plain ? [[24, -20], [6, -2.9], [0, -1.4]] : [[24, -20], [14, -4.2], [6, -2.9], [1.5, -2.5], [0.45, -2.2], [0, -1.4], [0.2, -0.6]], outside = plain ? [0.8, 5, 17, 30] : [0.8, 1.9, 3.2, 5, 8, 12, 17, 23, 30];
+  const under = plain ? [64, 108, 160, 225, END] : [40, 52, 64, 78, 92, 108, 124, 142, 160, 180, 200, 225, 250, 280, 310, 340, END];
+  const cuff = rings(inside.length + outside.length + under.length, MANY, (r, round, u) => {
     const front = edge(round);
     if (r < inside.length) {
       const [d, h] = inside[r], z = front + d;
@@ -152,20 +154,20 @@ export function bracer(arm) {
     return { p: place(round, z, lie(round, z, -1, false).h), round, z, uv: [u, rowOf(z)] };
   }, bare(-1));
   const straps = STRAPS.map(({ half, at }, i) => {
-    const across = [-half - 0.4, -half + 0.2, -half + 0.9, -half + 2, -half + 4.8, -half * 0.45, 0, half * 0.45, half - 4.8, half - 2, half - 0.9, half - 0.2, half + 0.4];
-    return rings(across.length, at > 170 ? 56 : 96, (r, round, u) => { const z = middle(i, round) + across[r]; return { p: place(round, z, lie(round, z, i, false).h), round, z, uv: [u, rowOf(z)] }; }, bare(i));
+    const across = plain ? [-half - 0.4, -half + 0.9, 0, half - 0.9, half + 0.4] : [-half - 0.4, -half + 0.2, -half + 0.9, -half + 2, -half + 4.8, -half * 0.45, 0, half * 0.45, half - 4.8, half - 2, half - 0.9, half - 0.2, half + 0.4];
+    return rings(across.length, plain ? MANY : at > 170 ? 56 : MANY, (r, round, u) => { const z = middle(i, round) + across[r]; return { p: place(round, z, lie(round, z, i, false).h), round, z, uv: [u, rowOf(z)] }; }, bare(i));
   });
 
   // The band is stiff, so it lies on the highest places and leaves the rest clear.
   const highest = Array.from({ length: 96 }, (_, c) => { const round = (c / 96) * TURN; let r = 0; for (let k = -4; k <= 4; k++) { const z = goldLine(round) + (k / 4) * GOLD_WIDE; r = Math.max(r, reach(round, z) + lie(round, z, undefined, false).h); } return r; });
   const bandRadius = highest.map((_, c) => { let sum = 0, all = 0; for (let k = -12; k <= 12; k++) { const w = bell(k, 6); all += w; sum += highest[(c + k + 96) % 96] * w; } return sum / all + 0.55; });
-  const profile = [[-1, -1.5, 0], [-1, 0.5, 0.05], [-0.93, 1.15, 0.1], [-0.76, 1.45, 0.18], [0, 1.6, 0.5], [0.76, 1.45, 0.82], [0.93, 1.15, 0.9], [1, 0.5, 0.95], [1, -1.5, 1]];
+  const profile = plain ? [[-1, -1.5, 0], [-0.97, 1, 0.08], [0, 1.6, 0.5], [0.97, 1, 0.92], [1, -1.5, 1]] : [[-1, -1.5, 0], [-1, 0.5, 0.05], [-0.93, 1.15, 0.1], [-0.76, 1.45, 0.18], [0, 1.6, 0.5], [0.76, 1.45, 0.82], [0.93, 1.15, 0.9], [1, 0.5, 0.95], [1, -1.5, 1]];
   const onBand = (round, across, h) => { const c = (round / TURN) * 96, a = Math.floor(c), r = lerp(bandRadius[((a % 96) + 96) % 96], bandRadius[(((a + 1) % 96) + 96) % 96], c - a) + h, z = goldLine(round) + across; return V(Math.cos(round) * r, girth(z)[2] + Math.sin(round) * r, z).multiplyScalar(0.001); };
   const bandUv = (round, v) => [((round / TURN) * 2) % 1, lerp(...BAND, 0.06 + 0.88 * v)];
   // Both halves of the band use the same part of the picture.
-  const band = rings(profile.length, 96, (r, round) => { const [across, h, v] = profile[r]; return { p: onBand(round, across * GOLD_WIDE, h), half: 0, uv: bandUv(round, v) }; });
-  band.faces = band.faces.map((f) => { const half = +(Math.min(...f.map((i) => i % 97)) >= 48); return f.map((i) => { const c = i % 97; return half || c === 48 ? band.points.push({ ...band.points[i], half, uv: [(c - half * 48) / 48, band.points[i].uv[1]] }) - 1 : i; }); });
-  const rivets = Array.from({ length: RIVETS }, (_, i) => {
+  const band = rings(profile.length, MANY, (r, round) => { const [across, h, v] = profile[r]; return { p: onBand(round, across * GOLD_WIDE, h), half: 0, uv: bandUv(round, v) }; });
+  band.faces = band.faces.map((f) => { const half = +(Math.min(...f.map((i) => i % (MANY + 1))) >= HALF); return f.map((i) => { const c = i % (MANY + 1); return half || c === HALF ? band.points.push({ ...band.points[i], half, uv: [(c - half * HALF) / HALF, band.points[i].uv[1]] }) - 1 : i; }); });
+  const rivets = Array.from({ length: plain ? 0 : RIVETS }, (_, i) => {
     const round = ((i + 0.5) / RIVETS) * TURN, at = onBand(round, 0, 1.4), up = onBand(round, 0, 2.4).sub(at).normalize(), side = onBand(round + 0.01, 0, 1.4).sub(at).normalize(), along = up.clone().cross(side), points = [], faces = [], MANY = 8;
     [[1.35, -0.1], [1.05, 0.62]].forEach(([r, h]) => { for (let k = 0; k < MANY; k++) { const a = (k / MANY) * TURN, n = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(along, Math.sin(a)); points.push({ p: at.clone().addScaledVector(n, r / 1000).addScaledVector(up, h / 1000), n: n.multiplyScalar(r / 1.2).addScaledVector(up, h + 0.35).normalize(), uv: bandUv(round + 0.045 + k * 0.004, 0.42 + h * 0.1) }); } });
     points.push({ p: at.clone().addScaledVector(up, 0.00092), n: up, uv: bandUv(round + 0.05, 0.45) });

@@ -64,7 +64,8 @@ export function clip({ verts, faces }, value) {
       for (const [bone, x] of verts[a].w) w.set(bone, x * (1 - t));
       for (const [bone, x] of verts[b].w) w.set(bone, (w.get(bone) ?? 0) + x * t);
       const n = verts[a].n?.clone().lerp(verts[b].n, t).normalize();
-      cuts.set(key, out.push({ p: verts[a].p.clone().lerp(verts[b].p, t), w, n }) - 1);
+      const uv = verts[a].uv && verts[a].uv.map((x, k) => x + (verts[b].uv[k] - x) * t);
+      cuts.set(key, out.push({ p: verts[a].p.clone().lerp(verts[b].p, t), w, n, ...(uv && { uv }) }) - 1);
     }
     return cuts.get(key);
   };

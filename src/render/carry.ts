@@ -44,6 +44,8 @@ export interface Moving {
   yaw: number;
   pitch: number;
   grounded: boolean;
+  /** Where your legs are in two steps, while you look down at them, in radians: at 0 your right knee is furthest ahead, at half a turn your left one. */
+  inStep?: number;
 }
 
 /** Changes to a hand at rest. The numbers mean the same as in a gesture in arm.ts. */
@@ -72,6 +74,11 @@ export const STILL: Carried = { place: [0, 0, 0], arm: [0, 0], roll: 0, wrist: [
 const HARD = 11;
 /** How far the hand can trail behind a turn, in radians, and how quickly it catches up. */
 const TRAILS = 0.3, CATCHES = 11;
+/**
+ * Looking down at yourself, you see both of your arms swing. How quickly this hand falls in step with the legs then, how far ahead of them
+ * it aims to make up for being late, and how far it goes ahead and back, in metres. It never does so together with the other hand.
+ */
+const IN_STEP = { soon: 9, early: 0.5, swing: 0.03 };
 /** How far from the eye the hand is swept through the air by a turn: to the right, up and ahead, in metres. */
 const SWEPT = [0.25, -0.15, 0.7] as const;
 
@@ -91,6 +98,8 @@ export class Carry {
   private pitched: Spring;
   private flicked: Spring;
   private knees = new Spring(17, 0.62);
+  /** How much they look down at themselves. */
+  private downcast = 0;
   private last?: { yaw: number; pitch: number; fall: number; grounded: boolean };
   private drag = { yaw: 0, pitch: 0 };
 
@@ -105,7 +114,7 @@ export class Carry {
   }
 
   /** `calm` is how much of it shows: less with a charge in hand, or for anyone who wants less motion. */
-  update({ vel, yaw, pitch, grounded }: Moving, calm: number, dt: number): Carried {
+  update({ vel, yaw, pitch, grounded, inStep }: Moving, calm: number, dt: number): Carried {
     if (!dt) return this.now;
     const { weight: w, last } = this;
     // A charge lets go in an instant, and the hand must not jump with it.
@@ -117,6 +126,10 @@ export class Carry {
     const steps = grounded ? speed : 0;
     this.running += (min(1, steps) - this.running) * (1 - exp(-dt * (steps > this.running ? 9 : 7)));
     if (grounded) this.phase = (this.phase + (speed * w.run * dt * 2 * PI) / w.cycle) % (2 * PI);
+    // A hand that keeps a slower time than the legs only looks right while they are out of view. It goes ahead with the left leg.
+    const soon = 1 - exp(-dt * IN_STEP.soon);
+    if (inStep !== undefined) this.phase += between(this.phase, inStep + PI / 2 + IN_STEP.early) * soon;
+    this.downcast += ((inStep === undefined ? 0 : max(0, -sin(pitch))) - this.downcast) * soon;
 
     // Weight.
     const across = this.across.follow(tanh(right), dt), ahead = this.ahead.follow(tanh(front), dt);
@@ -145,21 +158,23 @@ export class Carry {
     };
     // Running to the side sways more and reaches less than running ahead.
     const sideways = min(1, abs(across)), sway = 0.75 + sideways * 0.5, reach = 1 - sideways * 0.6;
+    // Seen from above, a hand that goes ahead moves up the picture and not away from the eye.
+    const above = this.downcast * max(0, ahead), level = reach * (1 - above);
     const air = max(-1, min(1, rising));
 
     this.now = {
       place: [
         (swing(0) * w.side * sway - across * 0.014 + behind * 0.075) * calm,
-        (step(0) * w.up - ahead * 0.008 - air * 0.034 - below * 0.06) * calm,
-        (swing(0.9) * w.reach * reach + step(0.5) * w.reach * 0.25 + ahead * 0.016 - abs(air) * 0.008) * calm,
+        (step(0) * w.up * (1 - above) - swing(0) * IN_STEP.swing * above - ahead * 0.008 - air * 0.034 - below * 0.06) * calm,
+        (swing(0.9) * w.reach * level + step(0.5) * w.reach * 0.25 + ahead * 0.016 - abs(air) * 0.008) * calm,
       ],
       arm: [
-        (swing(1.4) * w.nod * reach + step(0.35) * w.nod * 0.55 - air * 0.12 - below * 0.35) * calm,
+        (swing(1.4) * w.nod * level + step(0.35) * w.nod * 0.55 - air * 0.12 - below * 0.35) * calm,
         (swing(0.5) * w.turn * sway + across * 0.035 - behind * 0.32) * calm,
       ],
       roll: (swing(0.8) * w.roll * sway - across * 0.13 + behind * 0.4) * calm,
       wrist: [
-        (step(0.75) * w.wrist * 0.7 - swing(1.9) * w.wrist * 0.6 * reach + air * 0.2 - below * 0.3) * calm,
+        (step(0.75) * w.wrist * 0.7 - swing(1.9) * w.wrist * 0.6 * level + air * 0.2 - below * 0.3) * calm,
         (-swing(1.2) * w.wrist * 0.7 * sway - across * 0.05 - flicked * 0.45) * calm,
       ],
       // The fingers only trail along. They never open and close with the steps.

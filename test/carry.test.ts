@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Carried, Carry, type Moving } from '../src/render/carry';
+import { between } from '../src/render/spring';
 
 const REST: Moving = { vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true };
 const ahead = (speed: number): Moving => ({ ...REST, vel: { x: 0, y: 0, z: -speed } });
@@ -25,6 +26,21 @@ describe('the hand in first person', () => {
       for (const k of [0, 1, 2]) expect(span(k)).toBeGreaterThan(0.012);
       play(carry, 1.5, () => REST);
       for (const v of all(carry.now)) expect(Math.abs(v)).toBeLessThan(0.001);
+    }
+  });
+
+  it('swings ahead with the left leg, opposite the other arm, for someone who looks down at their own run', () => {
+    // How fast they run, and how far two steps of their legs take them.
+    for (const [hunter, speed, cycle] of [['kestrel', 8.5, 4.1], ['tusk', 7.2, 3.7]] as const) {
+      for (const start of [0, 1.5, 3, 4.5]) {
+        const carry = new Carry(hunter), legs = (t: number) => start + (t * speed * 2 * Math.PI) / cycle;
+        play(carry, 1, (t) => ({ ...ahead(speed), pitch: -1.3, inStep: legs(t) }));
+        const run = play(carry, (4 * cycle) / speed, (t) => ({ ...ahead(speed), pitch: -1.3, inStep: legs(1 + t) }));
+        // The one wave in every two steps: how high up the picture it takes the hand, and where the legs are then.
+        const [along, across] = [Math.cos, Math.sin].map((wave) => run.reduce((sum, { place }, i) => sum + (place[1] * wave(legs(1 + (i + 1) / 60)) * 2) / run.length, 0)) as [number, number];
+        expect(Math.hypot(along, across)).toBeGreaterThan(0.02);
+        expect(Math.abs(between(Math.PI, Math.atan2(across, along)))).toBeLessThan(0.35);
+      }
     }
   });
 
