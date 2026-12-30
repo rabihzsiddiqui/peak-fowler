@@ -129,6 +129,11 @@ export class Sound {
     }
   }
 
+  /** Whether the browser still waits for the player to touch the page before it lets any sound out. */
+  get silenced(): boolean {
+    return this.context?.state === 'suspended';
+  }
+
   private async unpack(context: BaseAudioContext, wanted: (path: string) => boolean): Promise<void> {
     await Promise.all(Object.entries(FILES).filter(([path]) => wanted(path)).map(async ([path, address]) => {
       const name = path.replace(/^.*\/|(-\d+)?\.wav$/g, '');

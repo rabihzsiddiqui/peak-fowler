@@ -25,12 +25,19 @@ const ELIMINATED = { lasts: 2600, most: 3 };
 export class Hud {
   private reticle = new Reticle($('crosshair'));
   private life!: LifeBar;
-  private spells!: SpellWheel;
+  private spells?: SpellWheel;
   private buttons!: TouchButtons;
   private hunter?: HunterId;
   private hurtFlash = 0;
   private attacker = 0;
   private slowTimer = 0;
+  private marks: { text?: string; shape?: string }[] = [];
+
+  /** Shows which key or button brings each spell. */
+  label(marks: { text?: string; shape?: string }[]): void {
+    this.marks = marks;
+    this.spells?.label(marks);
+  }
 
   /** `killText` is whether to name whoever you eliminate under the crosshair. */
   handle(game: Game, killText: boolean): void {
@@ -74,7 +81,7 @@ export class Hud {
     this.reticle.update(p, game.mines, focalLength, beast, onEnemy, dt);
     this.life.update(Math.max(0, p.health) / MAX_HEALTH, beast, dt);
     $('health').classList.toggle('burning', !!p.burn);
-    this.spells.update(p, beast > 0.5);
+    this.spells!.update(p, beast > 0.5);
     this.buttons.update(p, beast > 0.5, game.mines.filter((mine) => mine.owner === p.id).length);
     $('eyes').style.opacity = within.toFixed(2);
     $('sight').style.opacity = passing.toFixed(2);
@@ -112,6 +119,7 @@ export class Hud {
       this.hunter = document.body.dataset.hunter = hunter;
       this.life = new LifeBar($('health'), hunter);
       this.spells = new SpellWheel($('spells'), hunter);
+      this.spells.label(this.marks);
       this.buttons = new TouchButtons($('touch'), hunter);
     }
     this.hurtFlash = this.attacker = this.slowTimer = 0;

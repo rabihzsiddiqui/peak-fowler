@@ -95,3 +95,25 @@ describe('interactive ground fog', () => {
     expect(loadSettings(false).graphics.mist).toBe('interactive');
   });
 });
+
+describe('controller settings', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('start with a medium aim assist and every kind of it', () => {
+    stored({});
+    expect(loadSettings(false).pad).toMatchObject({ assist: 'medium', slow: true, follow: true, pull: true, invert: false, swap: false, rumble: true });
+  });
+
+  it('keep what the player chose, and ignore what makes no sense', () => {
+    stored({ pad: { speed: 1.7, deadZone: 9, assist: 'off', follow: false, rumble: 'yes' }, invertMouse: true });
+    expect(loadSettings(false)).toMatchObject({ invertMouse: true, pad: { speed: 1.7, deadZone: 0.12, assist: 'off', follow: false, rumble: true } });
+  });
+
+  it('never change the defaults', () => {
+    stored({});
+    const first = loadSettings(false);
+    first.pad.assist = 'off';
+    first.bindings.keys.jump[0] = 'KeyJ';
+    expect(loadSettings(false)).toMatchObject({ pad: { assist: 'medium' }, bindings: { keys: { jump: ['Space', ''] } } });
+  });
+});

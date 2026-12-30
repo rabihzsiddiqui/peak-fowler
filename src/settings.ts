@@ -1,4 +1,5 @@
 import { HUNTERS, type HunterId } from './sim/arsenal';
+import { plainBindings, readBinds, type Bindings } from './input/bindings';
 import { plainLayout, readLayout, type Layout, type Way } from './input/layout';
 import type { Skill } from './sim/bots';
 import { ARENAS, type ArenaId } from './sim/room';
@@ -36,8 +37,33 @@ export const PRESETS: Record<'low' | 'medium' | 'high', Graphics> = {
   high: { resolution: 'high', shadows: 'sharp', surfaces: 'deep', mist: 'full', castle: 'full', reflections: 'on', spellLight: 'on', shimmer: 'on' },
 };
 
+/** How much a controller helps with aiming. */
+export const ASSISTS = ['off', 'low', 'medium', 'high'] as const;
+
+export interface PadSettings {
+  /** Aim speed. */
+  speed: number;
+  /** How far a stick has to leave its middle to count, from 0 to 1. */
+  deadZone: number;
+  assist: (typeof ASSISTS)[number];
+  /** The kinds of help: aiming slows down on someone, moves along with them, and settles towards them. */
+  slow: boolean;
+  follow: boolean;
+  pull: boolean;
+  /** Whether pushing the stick up looks down. */
+  invert: boolean;
+  /** Whether the left stick aims and the right one moves. */
+  swap: boolean;
+  rumble: boolean;
+}
+
 export interface Settings {
   sensitivity: number;
+  /** Whether moving the mouse up looks down. */
+  invertMouse: boolean;
+  pad: PadSettings;
+  /** What the keys, the mouse and the controller's buttons do. */
+  bindings: Bindings;
   aimHelp: boolean;
   /** Auto fire: whether spells cast themselves on touchscreens while the crosshair is on someone. */
   autoCast: boolean;
@@ -64,18 +90,26 @@ export interface Settings {
   graphics: Graphics;
 }
 
-const DEFAULTS: Settings = { sensitivity: 1, aimHelp: true, autoCast: true, optimize: false, killText: true, sideways: true, debugViews: false, layouts: { landscape: plainLayout(), portrait: plainLayout() }, music: 0.5, effects: 1, voices: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
+const PAD: PadSettings = { speed: 1, deadZone: 0.12, assist: 'medium', slow: true, follow: true, pull: true, invert: false, swap: false, rumble: true };
+
+const DEFAULTS: Settings = { sensitivity: 1, invertMouse: false, pad: PAD, bindings: plainBindings(), aimHelp: true, autoCast: true, optimize: false, killText: true, sideways: true, debugViews: false, layouts: { landscape: plainLayout(), portrait: plainLayout() }, music: 0.5, effects: 1, voices: 1, hunter: 'kestrel', opponents: '3', arena: 'castle', skill: 'easy', graphics: PRESETS.high };
 
 /** `phone` starts with slightly lighter graphics. */
 export function loadSettings(phone: boolean): Settings {
-  const settings = { ...DEFAULTS, graphics: { ...PRESETS[phone ? 'medium' : 'high'] }, layouts: { ...DEFAULTS.layouts } };
+  const settings = { ...DEFAULTS, graphics: { ...PRESETS[phone ? 'medium' : 'high'] }, layouts: { ...DEFAULTS.layouts }, pad: { ...PAD }, bindings: plainBindings() };
   // Storage can be missing or blocked, for example in a private window.
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     if (saved.sensitivity >= 0.3 && saved.sensitivity <= 2.5) settings.sensitivity = saved.sensitivity;
     // Older saves have an "autoFire" from when it was off at first, which most players never chose. It is left behind.
-    for (const key of ['aimHelp', 'autoCast', 'optimize', 'killText', 'sideways', 'debugViews'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+    for (const key of ['aimHelp', 'autoCast', 'optimize', 'killText', 'sideways', 'debugViews', 'invertMouse'] as const) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
     for (const way of ['landscape', 'portrait'] as const) settings.layouts[way] = readLayout(saved.layouts?.[way]);
+    const { speed, deadZone, assist } = saved.pad ?? {};
+    if (speed >= 0.3 && speed <= 2.5) settings.pad.speed = speed;
+    if (typeof deadZone === 'number' && deadZone >= 0 && deadZone <= 0.4) settings.pad.deadZone = deadZone;
+    if (ASSISTS.includes(assist)) settings.pad.assist = assist;
+    for (const key of ['slow', 'follow', 'pull', 'invert', 'swap', 'rumble'] as const) if (typeof saved.pad?.[key] === 'boolean') settings.pad[key] = saved.pad[key];
+    for (const kit of ['keys', 'pad'] as const) settings.bindings[kit] = readBinds(kit, saved.bindings?.[kit]);
     // Older saves only had sound on or off.
     if (saved.sound === false) settings.music = settings.effects = 0;
     const read = (key: 'music' | 'effects' | 'voices') => {

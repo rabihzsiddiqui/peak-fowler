@@ -2,6 +2,10 @@
 
 Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10.91 were numbered afterwards from the project's history, counting from the first playable version.
 
+## 15
+
+- **15.00** (2026-12-30) You can play with a controller, on a computer or a phone. Connect it, press a button, and it works in the menus and in matches, with its own names for the buttons if it is from Xbox, PlayStation or Nintendo. The left stick moves, the right one aims, finely with a small push and quickly at the rim. Aim assist for controllers can be off, low, medium or high, and each part of it can be turned off by itself: slowing down on enemies, following their movement and the pull towards them. Aim speed, dead zone, up and down, the two sticks and vibration can be changed as well. Under Controls, "Change keys and controller" lets you put every action on any key, mouse button, turn of the wheel or controller button, two for each. A key that did something else trades places with the old one. The help, and the signs on the spell triangle, show what you have chosen. If a controller loses its connection, the match pauses
+
 ## 14
 
 - **14.99** (2026-12-30) The sideways menus fit every shape of phone, from very long ones to foldables that open into a square, such as both screens of the Galaxy Z Fold8. Text, buttons and spacing grow until a page fills the screen and shrink until it fits, where a tall screen used to stay half empty and a foldable's large one had to be scrolled, with your hunter behind the settings. The help under Controls is shorter. Screens that are nearly square stay the way you hold them, and see more of the arena to the left and right

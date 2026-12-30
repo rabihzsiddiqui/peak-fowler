@@ -31,7 +31,7 @@ function strap(from: number): { band: string; studs: [string, string][] } {
 /** A triangle with a spell on every corner. It turns to bring the one in use to the right, next to its name. */
 export class SpellWheel {
   private wheel: SVGGElement;
-  private sockets: { root: SVGGElement; upright: SVGGElement; ring: SVGElement }[];
+  private sockets: { root: SVGGElement; upright: SVGGElement; ring: SVGElement; tab: SVGGElement }[];
   private name = document.createElement('strong');
   private ammo = document.createElement('span');
   private turn = 0;
@@ -70,9 +70,11 @@ export class SpellWheel {
         ring = svg('circle', 'ring', socket, { r: SOCKET, 'stroke-dasharray': RING, transform: 'rotate(-90)' });
       }
       svg('path', 'glyph', socket, { d: GLYPHS[id], 'fill-rule': 'evenodd' });
-      svg('path', 'tab', socket, { d: heavy ? 'M-9-38L9-38 7-22-7-22Z' : 'M-8.5-31L0-39.5 8.5-31 0-22.5Z' });
-      svg('text', 'key', socket, { y: heavy ? -25.5 : -27 }).textContent = String(i + 1);
-      return { root: socket, upright, ring };
+      const tab = svg('g', 'tab', socket);
+      svg('path', '', tab, { d: heavy ? 'M-9-38L9-38 7-22-7-22Z' : 'M-8.5-31L0-39.5 8.5-31 0-22.5Z' });
+      svg('path', 'key', tab, { transform: `translate(0 ${heavy ? -30 : -31}) scale(0.72)` });
+      svg('text', 'key', tab, { y: heavy ? -25.5 : -27 });
+      return { root: socket, upright, ring, tab };
     });
     const middle = svg('g', 'beast', image);
     if (heavy) {
@@ -85,6 +87,17 @@ export class SpellWheel {
     const label = document.createElement('div');
     label.append(this.name, this.ammo);
     root.append(label);
+  }
+
+  /** Shows which key or button brings each spell, or nothing for those without one. */
+  label(marks: { text?: string; shape?: string }[]): void {
+    this.sockets.forEach(({ tab }, i) => {
+      const { text = '', shape = '' } = marks[i] ?? {};
+      tab.style.display = text || shape ? '' : 'none';
+      tab.querySelector('text')!.textContent = text;
+      tab.querySelector('text')!.style.fontSize = text.length > 1 ? '10px' : '';
+      tab.querySelector('path.key')!.setAttribute('d', shape);
+    });
   }
 
   /** `beast` says whether you look like your animal by now. */

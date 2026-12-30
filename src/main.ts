@@ -1,16 +1,23 @@
 import { Sound } from './audio';
 import { voiceName } from './voice';
-import { AimHelp } from './input/aimHelp';
+import { AimHelp, padHelp, TOUCH_HELP } from './input/aimHelp';
 import { AutoFire } from './input/autoFire';
+import { actionOf, FIXED, spellKeys } from './input/bindings';
 import { Controls } from './input/controls';
 import { setupDesktop } from './input/desktop';
+import { followGamepads, Gamepads } from './input/gamepads';
+import { learnKeyboard, MAKES, markOf } from './input/keycaps';
+import { Rumble, shakeOf } from './input/rumble';
+import { StickAim } from './input/stickAim';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
 import { Hud } from './hud';
 import { LayoutEditor } from './layoutEditor';
 import { enter, finishLoading, showLoading } from './loading';
 import { Music } from './music';
-import { inProgress, setupChoices, setupGraphics, setupPages, showMenu } from './menu';
+import { inProgress, setupAssist, setupChoices, setupGraphics, setupPages, showHelp, showMenu, turnPage } from './menu';
+import { PadMenu } from './padMenu';
+import { Remap } from './remap';
 import { DebugCamera } from './render/debugCamera';
 import { loadHand } from './render/hand';
 import { loadSkies } from './render/sky';
@@ -27,12 +34,80 @@ import type { Vec3 } from './sim/vec';
 const PREVIEW = 4; // seconds of music after moving its slider in a paused game
 const RESULT_DELAY = 1.5; // seconds to take in the final blow before the results
 const PATIENCE = 2500; // milliseconds that the loading screen waits for drawing to become smooth
+const NUDGE = 4; // how far the mouse has to move at once to take over from a controller
+const CAMERA_TURN = 480; // how far a controller's stick turns the view from outside in a second, as pixels of dragging
+const NOTICE = 4000; // milliseconds
 
 const canvas = $<HTMLCanvasElement>('view');
 const settings = loadSettings(matchMedia('(pointer: coarse)').matches);
 const controls = new Controls(settings);
 const sound = new Sound();
 const music = new Music();
+const debugCamera = new DebugCamera();
+const stickAim = new StickAim();
+const rumble = new Rumble();
+let playing = false;
+/** Whether a finger was used last, and not a mouse. */
+let touching = matchMedia('(pointer: coarse)').matches;
+/** Whether a controller was used after that. */
+let onPad = false;
+/** Whether the player has been told that their controller works. */
+let greeted = false;
+/** Whether everything below is there. Until then, only the loading screen listens to a controller. */
+let ready = false;
+let noticing = 0;
+
+// Controllers work from the loading screen on.
+const padMenu = new PadMenu({
+  back() {
+    if (!ready) return;
+    if (editor.active) editor.close();
+    else if (remap.active) remap.close();
+    else if (inProgress(game)) void play();
+  },
+  tab(step) {
+    if (!ready || editor.active) return;
+    if (remap.active) remap.turn(step);
+    else turnPage(step);
+  },
+  start() {
+    if (!ready) return $('enter').click();
+    if (!editor.active && !remap.active) $('play').click();
+  },
+  clear: (item) => ready && remap.clear(item),
+});
+const pads = new Gamepads((code, down) => {
+  if (down) usePad(true);
+  if (playing) {
+    const action = code === FIXED.pad ? undefined : actionOf(settings.bindings.pad, code);
+    if (down && code === FIXED.pad) pause();
+    else if (action && down) controls.press(action, code);
+    else if (action) controls.release(action, code);
+  } else if (!(ready && down && remap.button(code))) padMenu.press(code, down, pads.make);
+}, () => {
+  if (!onPad) return;
+  usePad(false);
+  notify('Controller disconnected');
+  pause();
+});
+followGamepads((all, dt) => {
+  const { make, connected } = pads;
+  pads.read(all, settings.pad.deadZone);
+  if (pads.make !== make || pads.connected !== connected) {
+    if (ready) remap.controller(pads.make, pads.connected);
+    labelKeys();
+  }
+  const [aim, move] = settings.pad.swap ? [pads.left, pads.right] : [pads.right, pads.left];
+  if (!onPad && Math.hypot(pads.left.x, pads.left.y, pads.right.x, pads.right.y) > 0.4) usePad(true);
+  if (!onPad) return;
+  if (!playing) return padMenu.update(dt, pads.left, pads.right);
+  Object.assign(controls.tilt, move);
+  const up = settings.pad.invert ? -aim.y : aim.y;
+  if (debugCamera.on && controls.holds('turn')) return debugCamera.swing(aim.x * CAMERA_TURN * dt, -up * CAMERA_TURN * dt);
+  const { yaw, pitch } = stickAim.turn({ x: aim.x, y: up }, dt, settings.pad.speed, controls.slowdown);
+  controls.turn(yaw, pitch);
+  if (aim.x || aim.y) controls.aimedByThumb();
+});
 await showLoading(0);
 // None of the sound holds up the way in. The menu's music comes first, as it is heard first.
 sound.prepare();
@@ -40,7 +115,6 @@ void music.prepare('menu').then(() => music.prepare('match'));
 const stone = loadStone();
 await Promise.all([loadHand(), loadTuskHand(), loadSkies()]);
 await showLoading(0.2);
-const debugCamera = new DebugCamera();
 const view = new View(canvas, debugCamera, settings.graphics);
 view.heard = (player) => sound.heard(player);
 const thumbHelp = new AimHelp();
@@ -67,8 +141,10 @@ function newGame(): void {
   showMenu(game);
 }
 
-let playing = false;
-let touching = matchMedia('(pointer: coarse)').matches;
+controls.pressed = (action) => {
+  if (action === 'view') debugCamera.next();
+  if (action === 'menu') pause();
+};
 const touch = setupTouch($('touch'), controls, debugCamera);
 const desktop = setupDesktop(canvas, controls, debugCamera, () => playing);
 
@@ -78,7 +154,55 @@ const useTouch = (on: boolean) => {
   document.body.classList.toggle('touch', on);
 };
 useTouch(touching);
-window.addEventListener('pointerdown', (e) => useTouch(e.pointerType !== 'mouse'), true);
+window.addEventListener('pointerdown', (e) => {
+  usePad(false);
+  useTouch(e.pointerType !== 'mouse');
+}, true);
+window.addEventListener('keydown', () => usePad(false), true);
+window.addEventListener('pointermove', (e) => {
+  if (onPad && e.pointerType === 'mouse' && Math.hypot(e.movementX, e.movementY) > NUDGE) usePad(false);
+}, true);
+
+/** Switches between a controller and whatever else the player has. Everything that names keys or buttons follows. */
+function usePad(on: boolean): void {
+  if (on === onPad) return;
+  onPad = on;
+  document.body.classList.toggle('pad', on);
+  // Nothing may stay pressed on what was just put down.
+  controls.reset();
+  stickAim.reset();
+  rumble.stop();
+  if (on && !greeted) notify(`${MAKES[pads.make]} connected`);
+  greeted ||= on;
+  labelKeys();
+  // Some browsers don't take a controller's button for a sign that sound is welcome, so try again with the first key or click.
+  if (on || !ready) return;
+  sound.start();
+  if (!playing) menuMusic();
+  else if (game.match) music.play('match');
+}
+
+function notify(text: string): void {
+  $('notice').textContent = text;
+  clearTimeout(noticing);
+  noticing = window.setTimeout(() => ($('notice').textContent = ''), NOTICE);
+}
+
+/** Names the keys or buttons that the player has chosen, on the HUD and in the help. */
+function labelKeys(): void {
+  if (!ready) return;
+  const kit = onPad ? 'pad' : 'keys';
+  hud.label(spellKeys(settings.bindings[kit]).map((code) => markOf(code, pads.make)));
+  showHelp(kit, settings, pads.make);
+  showSpeed();
+}
+
+/** With a controller in hand, the first slider under Controls is about its sticks. */
+function showSpeed(): void {
+  const speed = onPad ? settings.pad.speed : settings.sensitivity;
+  $<HTMLInputElement>('sensitivity').value = String(speed);
+  $('sensitivity-value').textContent = speed.toFixed(1);
+}
 
 // Every button and switch can be heard. This comes before what the button does, as starting a game holds up the page.
 window.addEventListener('click', (e) => {
@@ -113,7 +237,7 @@ async function play(): Promise<void> {
   else music.pause();
   document.body.classList.remove('paused');
   (document.activeElement as HTMLElement | null)?.blur();
-  if (!touching) return desktop.lock();
+  if (!touching) return onPad ? undefined : desktop.lock();
   // iPhones may refuse fullscreen, and never let a page turn the screen. Without either, the page lies on its side (screen.ts).
   try {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
@@ -135,8 +259,9 @@ function pause(): void {
   menuMusic();
   controls.reset();
   touch.reset();
-  desktop.reset();
+  rumble.stop();
   showMenu(game);
+  if (onPad) padMenu.open();
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
@@ -174,8 +299,14 @@ const editor = new LayoutEditor(settings.layouts, () => {
 });
 $('arrange-open').addEventListener('click', () => editor.start());
 
+const remap = new Remap(settings.bindings, () => {
+  saveSettings(settings);
+  labelKeys();
+}, () => $('remap-open').focus());
+$('remap-open').addEventListener('click', () => remap.open(onPad || touching ? 'pad' : 'keys'));
+
 setupPages((stage) => view.makeRoom(stage));
-followFingers($('pages'), $('menu'));
+followFingers($('pages'), $('menu'), $('remap-list'), $('remap-aim'));
 setupChoices(settings, (key) => {
   saveSettings(settings);
   newGame();
@@ -189,7 +320,17 @@ setupGraphics(settings.graphics, () => {
   draw();
 });
 
+setupAssist(settings.pad, () => {
+  applySettings();
+  saveSettings(settings);
+});
+
 const sensitivity = $<HTMLInputElement>('sensitivity');
+const invertMouse = $<HTMLInputElement>('invert-mouse');
+const padSpeed = $<HTMLInputElement>('pad-speed');
+const deadZone = $<HTMLInputElement>('dead-zone');
+const PAD_SWITCHES = ['slow', 'follow', 'pull', 'rumble', 'invert', 'swap'] as const;
+const padSwitches = PAD_SWITCHES.map((key) => $<HTMLInputElement>(`pad-${key}`));
 const aimHelp = $<HTMLInputElement>('aim-help');
 const autoFiring = $<HTMLInputElement>('auto-fire');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
@@ -200,6 +341,10 @@ const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
 const voicesVolume = $<HTMLInputElement>('voices');
 sensitivity.value = String(settings.sensitivity);
+invertMouse.checked = settings.invertMouse;
+padSpeed.value = String(settings.pad.speed);
+deadZone.value = String(settings.pad.deadZone);
+PAD_SWITCHES.forEach((key, i) => (padSwitches[i]!.checked = settings.pad[key]));
 aimHelp.checked = settings.aimHelp;
 autoFiring.checked = settings.autoCast;
 optimizeAlways.checked = settings.optimize;
@@ -210,7 +355,15 @@ musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
 voicesVolume.value = String(settings.voices);
 function applySettings(): void {
-  settings.sensitivity = Number(sensitivity.value);
+  if (!onPad) settings.sensitivity = Number(sensitivity.value);
+  settings.invertMouse = invertMouse.checked;
+  settings.pad.speed = Number(padSpeed.value);
+  settings.pad.deadZone = Number(deadZone.value);
+  PAD_SWITCHES.forEach((key, i) => {
+    settings.pad[key] = padSwitches[i]!.checked;
+    // Without aim assist there are no kinds of it to choose from.
+    if (i < 3) padSwitches[i]!.disabled = settings.pad.assist === 'off';
+  });
   settings.aimHelp = aimHelp.checked;
   settings.autoCast = autoFiring.checked;
   $('auto-note').hidden = !settings.autoCast;
@@ -225,14 +378,20 @@ function applySettings(): void {
   settings.voices = Number(voicesVolume.value);
   music.setVolume(settings.music);
   sound.setVolume(settings.effects, settings.voices);
-  $('sensitivity-value').textContent = settings.sensitivity.toFixed(1);
+  showSpeed();
+  $('pad-speed-value').textContent = settings.pad.speed.toFixed(1);
+  $('dead-zone-value').textContent = settings.pad.deadZone ? `${Math.round(settings.pad.deadZone * 100)}%` : 'Off';
   for (const key of ['music', 'effects', 'voices'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, killText, sideways, debugViews, musicVolume, effectsVolume, voicesVolume]) {
+sensitivity.addEventListener('input', () => {
+  if (onPad) padSpeed.value = sensitivity.value;
+});
+for (const input of [sensitivity, invertMouse, padSpeed, deadZone, ...padSwitches, aimHelp, autoFiring, optimizeAlways, killText, sideways, debugViews, musicVolume, effectsVolume, voicesVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
+    if (padSwitches.includes(input)) labelKeys();
   });
 }
 // To everything that follows the size of the screen, this is a phone being turned.
@@ -254,11 +413,12 @@ voicesVolume.addEventListener('change', () => void sound.sample(voiceName(settin
 
 function tick(): void {
   previous = game.players.map((p) => ({ ...p.pos }));
-  if (touching && settings.aimHelp && !game.players[0]!.inForm && game.players[0]!.health > 0) thumbHelp.guide(game, controls, controls.thumbs(), game.players[0]!.spell);
+  const help = onPad ? padHelp(settings.pad) : touching && settings.aimHelp ? TOUCH_HELP : undefined;
+  if (help && !game.players[0]!.inForm && game.players[0]!.health > 0) thumbHelp.guide(game, controls, controls.thumbs(), game.players[0]!.spell, help);
   else thumbHelp.reset();
-  controls.touchSlowdown = thumbHelp.slowdown;
+  controls.slowdown = thumbHelp.slowdown;
   const command = controls.take();
-  if (touching && settings.autoCast) autoFire.guide(game, command);
+  if (touching && !onPad && settings.autoCast) autoFire.guide(game, command);
   else autoFire.onEnemy = false;
   const respawning = game.players[0]!.health <= 0;
   stepGame(game, [respawning ? IDLE : command, ...bots.map((bot) => bot.think(game))]);
@@ -275,6 +435,8 @@ function tick(): void {
   view.handle(game);
   sound.handle(game);
   hud.handle(game, settings.killText);
+  const shake = onPad && settings.pad.rumble ? shakeOf(game) : undefined;
+  if (shake) rumble.play(shake);
 }
 
 let last = performance.now();
@@ -310,9 +472,18 @@ await enter(settings.optimize ? undefined : async () => {
   applySettings();
   saveSettings(settings);
 });
+ready = true;
+remap.controller(pads.make, pads.connected);
+labelKeys();
+void learnKeyboard().then(labelKeys);
 sound.start();
 menuMusic();
 finishLoading();
+if (onPad) {
+  padMenu.open();
+  notify(`${MAKES[pads.make]} connected`);
+  setTimeout(() => sound.silenced && notify('Press a key or click once to turn on the sound'), 800);
+}
 last = performance.now();
 requestAnimationFrame(frame);
 

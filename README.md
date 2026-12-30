@@ -17,17 +17,22 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 
 ## Controls
 
-| | Computer | Phone |
-| --- | --- | --- |
-| Move | W A S D | Drag on the left half |
-| Aim | Mouse | Drag on the right half, or on a button |
-| Cast Bolt | Tap the left button. Hold to charge, let go to cast | The large button, tapped or held |
-| Cast Ember as Tusk | The same, held for a bigger blast that burns | The same |
-| Other spells, or attack as an animal | Left button | The large button |
-| Animal form | Shift or F | The button with your animal on it |
-| Switch spell | 1, 2, 3 or the wheel | The button with two arrows around it, or tap the triangle on the left |
-| Jump, twice to go higher, or three times as the bird | Space | The button with the arrows |
-| See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | Turn on Third person views in Settings. Tap the camera button for the same views, hold it to turn it into a stick that swings the camera, and pinch on the right half to zoom |
+| | Computer | Controller | Phone |
+| --- | --- | --- | --- |
+| Move | W A S D, or the arrows | Left stick | Drag on the left half |
+| Aim | Mouse | Right stick | Drag on the right half, or on a button |
+| Cast Bolt | Tap the left button. Hold to charge, let go to cast | RT, tapped or held | The large button, tapped or held |
+| Cast Ember as Tusk | The same, held for a bigger blast that burns | The same | The same |
+| Other spells, or attack as an animal | Left button | RT | The large button |
+| Animal form | Shift or F | B or LT | The button with your animal on it |
+| Switch spell | 1, 2, 3 or the wheel | RB or Y for the next one, X for the one before, or left, up and right on the D-pad | The button with two arrows around it, or tap the triangle on the left |
+| Jump, twice to go higher, or three times as the bird | Space | A or LB | The button with the arrows |
+| See yourself, for checking the character | V: from behind, from the front, off. Hold C to swing the camera with the mouse, or zoom with the wheel | View for the same views. Hold the right stick down to swing the camera with it | Turn on Third person views in Settings. Tap the camera button for the same views, hold it to turn it into a stick that swings the camera, and pinch on the right half to zoom |
+| Menu | Esc | Menu | The pause sign |
+
+Every key and button can be changed in the menu, under Controls. Each action has two places, for a key, a mouse button, a turn of the wheel or a controller button. Esc and the controller's Menu button always lead to the menu. Ctrl, Alt and a few others can't be used, because the browser acts on them itself: Ctrl+W would close the game.
+
+The buttons above are those of an Xbox controller. The game shows the names on yours if it is from PlayStation or Nintendo. Connect it and press any button, as browsers only tell of a controller after that. In the menus, the stick or the D-pad moves, A selects, B goes back, and LB and RB turn the pages. Aim assist for controllers has four strengths, and slowing down on enemies, following them and the pull towards them can each be turned off. The same page has aim speed, dead zone, vibration and more.
 
 On a touchscreen, Auto fire is on until you turn it off under Controls in the menu. Your spell casts itself whenever your crosshair is on someone, and the crosshair turns red to show it. Hold the large button to charge instead: the charge casts once it is full and on someone, or when you let go. You can keep aiming with the thumb that holds it.
 
@@ -47,11 +52,15 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
     - `arsenal.ts` has every spell and hunter number, for easy tuning.
     - `room.ts` has the arena layouts: the Castle, the Mews and the practice room. Bots work out their own routes from them. A pickup marked `crowd` only appears with that many players or more.
     - `collision.ts` moves bodies and finds what is in the way. On stairs everyone follows the even slope through the middle of the steps, so that no view or aim jolts on the way up. Shots, blasts and shockwaves meet the steps themselves.
-- `src/input` turns touch, mouse and keyboard into the same set of actions. `aimHelp.ts` is the slight aim assist for touch, and `autoFire.ts` casts while the crosshair is on someone, unless Auto fire is turned off in the settings.
+- `src/input` turns touch, mouse, keyboard and controllers into the same set of actions.
+    - `bindings.ts` says what every key and button does: the defaults, what players may change and how a save is read. To add an action, add it to `ACTIONS` there. `keycaps.ts` has the names and pictures of keys and buttons, which depend on the make of the controller.
+    - `gamepads.ts` follows the controllers, `stickAim.ts` turns the view with a stick, and `rumble.ts` decides what makes them shake.
+    - `aimHelp.ts` is the aim assist for touch and controllers, with the strengths at the top, and `autoFire.ts` casts while the crosshair is on someone, unless Auto fire is turned off in the settings.
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Four gold blades spring out of it when you hit someone, and four larger red ones when you defeat them. A line under it names whoever you eliminate, unless that is turned off in the settings. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk. All of it reshapes while you are an animal: the bird's crosshair counts her seeds and the jumps she has left. A soft dark edge frames the view through your hunter's eyes, and lifts while you follow the animal.
 - `src/touchButtons.ts` draws the phone controls, a set for each hunter. Every button has its own shape, and the large one shows the spell in hand, its charge, and what casting does as an animal.
 - `src/input/layout.ts` says where the phone controls are and how large, with what the player changed, and `src/layoutEditor.ts` is the editor for that.
 - `src/screen.ts` and the start of `src/style.css` lay the page on its side on a phone held upright, because browsers rarely let a page turn the screen. Everything that needs the size of the screen, or where a finger or a box is, asks `screen.ts`, and the styles use container queries and units (`cqw`) in place of those of the window.
+- `src/remap.ts` is the screen for changing keys and buttons. `src/padMenu.ts` finds the way around the menus with a controller, and `src/ahead.ts` picks what lies ahead.
 - `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it, or wherever a small screen leaves room for them. Every page should fit a phone without scrolling, on its side from 580 x 320 to 960 x 330 and up to square foldables (750 x 750), and upright (390 x 664). On their side the heights are counted in rows that grow and shrink with the screen, and `--rows` in `src/style.css` says how many each page needs.
 - `src/version.ts` has the version number that the menu shows, and the rule for raising it with every update. `CHANGELOG.md` lists every version since the first.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, the hunters' voices, and the rest built by `tools/bake-sounds.mjs`. `src/voice.ts` decides when the hunters use their voices.
