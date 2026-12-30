@@ -1,4 +1,4 @@
-import { BOLT, EMBER } from './sim/arsenal';
+import { buildupOf, Pulse } from './buildups';
 import { chargeable, type Game, type Player } from './sim/game';
 import { jumpTimes } from './render/change';
 import type { Heard } from './render/expression';
@@ -13,17 +13,6 @@ const VOLUMES: Record<string, number> = { 'ember-charged': 0.72, 'bolt-overcharg
 const HEAVY = 0.5;
 /** Seconds into the recording of the boar at which his weight comes down. */
 const BLOW = 0.26;
-/** A held spell is heard from this much charge, so that quick taps stay clean. */
-const GATHERING = 0.15;
-/**
- * The build-up of each spell that charges, and the hum of a gold Bolt that is held. It rises for `rise` seconds, which is how long the
- * spell takes to fill, and its last `hold` seconds repeat while it is held. `ease` is how gradually it comes in.
- */
-const BUILDUPS = {
-  bolt: { name: 'bolt-charge', rise: BOLT.chargeTime, hold: 1, ease: 0.04 },
-  gold: { name: 'gold-charge', rise: 0, hold: 3, ease: 0.1 },
-  ember: { name: 'ember-charge', rise: EMBER.chargeTime, hold: 2, ease: 0.04 },
-};
 /** Hawk and Ivory are as good as twins of Kestrel and Tusk, so a slightly deeper voice tells them apart. */
 const TWIN = 0.93;
 /** The sounds of the menu's buttons. */
@@ -71,6 +60,7 @@ export class Sound {
   private signals = new Map<number, Playing>();
   /** Each player's last quick Bolt. Its rumble is long, so the next one fades it out, or rapid fire would blur into a roar. */
   private bolts = new Map<number, Playing>();
+  private pulses = new Map<string, Pulse>();
   /** Each player's spell while it charges, and which of the build-ups it is. */
   private charges = new Map<number, Playing & { name: string }>();
   /** What each player is saying, and when they may speak again. */
@@ -253,8 +243,9 @@ export class Sound {
     // Whatever ends a charge cuts its ready signal short.
     if (!held) this.fade(this.signals, p.id, 0.02);
     this.strain(p, held, loudness);
-    if (!held || p.charge <= GATHERING) return this.fade(this.charges, p.id, 0.015);
-    const { name, rise, hold, ease } = BUILDUPS[p.spell !== 'bolt' ? 'ember' : p.over >= 1 ? 'gold' : 'bolt'];
+    const buildup = buildupOf(p);
+    if (!buildup) return this.fade(this.charges, p.id, 0.015);
+    const { name, rise, hold, ease } = buildup;
     const playing = this.charges.get(p.id);
     if (playing?.name === name) return void playing.gain.gain.setTargetAtTime(loudness, this.context!.currentTime, Math.max(ease, 0.05));
     // One flows into the other.
@@ -270,7 +261,22 @@ export class Sound {
     gain.gain.setTargetAtTime(loudness, this.context!.currentTime, ease);
     source.connect(gain).connect(this.out!);
     source.start(0, p.charge * rise);
-    this.charges.set(p.id, { source, gain, from: this.context!.currentTime, name });
+    this.charges.set(p.id, { source, gain, from: this.context!.currentTime - p.charge * rise, name });
+  }
+
+  /** How long a player's build-up has been playing, from the start of its recording, if it is this one that can be heard. */
+  playedFor(player: number, name: string): number | undefined {
+    const playing = this.charges.get(player);
+    return this.volume && this.context?.state === 'running' && playing?.name === name ? this.context.currentTime - playing.from : undefined;
+  }
+
+  /** How a sound swells and fades, once it is there. */
+  pulseOf(name: string): Pulse | undefined {
+    const sound = this.takes.get(name)?.[0];
+    if (!sound) return undefined;
+    let pulse = this.pulses.get(name);
+    if (!pulse) this.pulses.set(name, (pulse = new Pulse(sound.getChannelData(0), sound.sampleRate)));
+    return pulse;
   }
 
   /** Has a player say something, unless they are busy saying something that matters more, or said it a moment ago. */
