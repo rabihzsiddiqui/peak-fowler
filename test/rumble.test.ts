@@ -1,46 +1,73 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChargeFeel, Rumble } from '../src/input/rumble';
+import bolt from '../src/assets/sounds/bolt-charge.wav?inline';
+import ember from '../src/assets/sounds/ember-charge.wav?inline';
+import gold from '../src/assets/sounds/gold-charge.wav?inline';
+import { Pulse } from '../src/buildups';
+import { ChargeFeel, Rumble, shakeOf, type Hum } from '../src/input/rumble';
 import { createGame, IDLE, stepGame } from '../src/sim/game';
 import { testRoom } from '../src/sim/room';
 
-/** The average shaking in each fifth of a second while a spell is held. */
-function held(hunter: 'kestrel' | 'tusk', spell: 'bolt' | 'ember', seconds: number) {
+/** The game's own recording, as the browser would unpack it. */
+function recording(address: string): Pulse {
+  const text = atob(address.slice(address.indexOf(',') + 1)), from = text.indexOf('data') + 8;
+  const file = new DataView(Uint8Array.from(text, (c) => c.charCodeAt(0)).buffer);
+  return new Pulse(Float32Array.from({ length: (text.length - from) >> 1 }, (_, i) => file.getInt16(from + i * 2, true) / 32768), file.getUint32(24, true));
+}
+const PULSES: Record<string, Pulse> = { 'bolt-charge': recording(bolt), 'gold-charge': recording(gold), 'ember-charge': recording(ember) };
+const HUM = { playedFor: () => undefined, pulseOf: (name: string) => PULSES[name] };
+
+/** What is felt in each tick while a spell is held, and what letting go feels like. */
+function held(hunter: 'kestrel' | 'tusk', spell: 'bolt' | 'ember', seconds: number, hum: Hum = HUM) {
   const game = createGame({ ...testRoom, targets: [] }, [{ name: 'You', hunter }], true);
-  const me = game.players[0]!, feel = new ChargeFeel(), parts: { strong: number; weak: number }[] = [];
+  const me = game.players[0]!, feel = new ChargeFeel(hum), felt: { strong: number; weak: number }[] = [];
   me.spell = spell;
+  me.ammo.ember = 9;
   for (let i = 0; i < seconds * 60; i++) {
     stepGame(game, [{ ...IDLE, charge: true }]);
-    const now = feel.feel(me), part = (parts[Math.floor(i / 12)] ??= { strong: 0, weak: 0 });
-    part.strong += (now?.strong ?? 0) / 12;
-    part.weak += (now?.weak ?? 0) / 12;
+    felt.push(feel.feel(me) ?? { strong: 0, weak: 0 });
   }
-  return { parts, me, feel };
+  stepGame(game, [IDLE]);
+  return { felt, release: shakeOf(game), after: feel.feel(me) };
 }
+const CHARGES = [['kestrel', 'bolt'], ['tusk', 'ember'], ['tusk', 'bolt']] as const;
+const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
 describe('the feel of a charge', () => {
-  it('grows until the spell is ready, then calms down but stays', () => {
-    for (const [hunter, spell, full] of [['kestrel', 'bolt', 1.3], ['tusk', 'ember', 1], ['tusk', 'bolt', 0.9]] as const) {
-      const { parts } = held(hunter, spell, 2.4), sum = parts.map((p) => p.strong + p.weak);
-      const last = Math.floor(full * 5) - 1;
-      expect(sum[last]!, `${hunter} ${spell}`).toBeGreaterThan(sum[1]! * 2);
-      // One whole throb, as it goes up and down slowly.
-      const after = sum.slice(-3).reduce((a, b) => a + b) / 3;
-      expect(after).toBeLessThan(sum[last]!);
-      expect(after).toBeGreaterThan(0.1);
+  it('grows with the sound and keeps a low baseline', () => {
+    for (const [hunter, spell] of CHARGES) {
+      const sum = held(hunter, spell, 4).felt.map((f) => f.strong + f.weak);
+      expect(mean(sum.slice(40, 54)), `${hunter} ${spell}`).toBeGreaterThan(mean(sum.slice(10, 24)) * 2);
+      expect(mean(sum.slice(90))).toBeLessThan(0.45);
+      expect(mean(sum.slice(90))).toBeGreaterThan(0.1);
     }
   });
 
-  it('is heavier for Ember than for Bolt', () => {
-    const bolt = held('tusk', 'bolt', 0.8).parts[3]!, ember = held('tusk', 'ember', 0.8).parts[3]!;
-    expect(ember.strong).toBeGreaterThan(ember.weak);
-    expect(bolt.weak).toBeGreaterThan(bolt.strong);
+  it("beats with Tusk's fire, twice a second", () => {
+    const strong = held('tusk', 'ember', 5).felt.slice(60).map((f) => f.strong);
+    // How much it is like itself a beat later, and half a beat later.
+    const level = mean(strong), alike = (lag: number) => mean(strong.slice(lag).map((v, i) => (v - level) * (strong[i]! - level)));
+    expect(alike(30)).toBeGreaterThan(0);
+    expect(alike(15)).toBeLessThan(0);
+    expect(Math.max(...strong)).toBeGreaterThan(Math.min(...strong) * 4);
   });
 
-  it('leaves quick taps and spells that are not charged alone', () => {
-    expect(held('kestrel', 'bolt', 0.1).parts[0]).toEqual({ strong: 0, weak: 0 });
-    const { me, feel } = held('kestrel', 'bolt', 0.8);
-    me.charge = 0;
-    expect(feel.feel(me)).toBeUndefined();
+  it('follows the clock of the sound while it plays', () => {
+    const feel = held('tusk', 'ember', 2, { ...HUM, playedFor: () => 1.15 }).felt, { low } = PULSES['ember-charge']!.at(1.15, 2);
+    expect(feel.at(-1)!.strong).toBeCloseTo(0.48 * low ** 1.8);
+  });
+
+  it('is weaker than letting go, for any charge', () => {
+    for (const [hunter, spell] of CHARGES) for (const seconds of [0.4, 0.7, 3]) {
+      const { felt, release } = held(hunter, spell, seconds);
+      expect(release!.strong, `${hunter} ${spell} ${seconds}`).toBeGreaterThan(Math.max(...felt.map((f) => f.strong)) * 1.2);
+      expect(release!.weak).toBeGreaterThan(Math.max(...felt.map((f) => f.weak)) * 1.2);
+    }
+  });
+
+  it('leaves quick taps alone, ends with the charge, and works without the sound', () => {
+    expect(held('kestrel', 'bolt', 0.1).felt.every((f) => !f.strong && !f.weak)).toBe(true);
+    expect(held('kestrel', 'bolt', 0.8).after).toBeUndefined();
+    expect(held('kestrel', 'bolt', 1, { playedFor: () => undefined, pulseOf: () => undefined }).felt.at(-1)!.weak).toBeGreaterThan(0);
   });
 });
 

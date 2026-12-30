@@ -46,7 +46,7 @@ const music = new Music();
 const debugCamera = new DebugCamera();
 const stickAim = new StickAim();
 const rumble = new Rumble();
-const chargeFeel = new ChargeFeel();
+const chargeFeel = new ChargeFeel(sound);
 let playing = false;
 /** Whether a finger was used last, and not a mouse. */
 let touching = matchMedia('(pointer: coarse)').matches;

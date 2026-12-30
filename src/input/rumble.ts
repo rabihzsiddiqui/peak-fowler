@@ -1,4 +1,5 @@
-import { chargeable, fullyCharged, TICK, type Game, type GameEvent, type Player } from '../sim/game';
+import { buildupOf, type Pulse } from '../buildups';
+import { TICK, type Game, type GameEvent, type Player } from '../sim/game';
 import { readings } from './gamepads';
 
 /** A shake of the controller. `strong` is the slow, heavy motor and `weak` the quick, light one, both from 0 to 1. */
@@ -16,11 +17,13 @@ function feel(e: GameEvent): Shake | undefined {
   if (e.by !== 0) return undefined;
   if (e.type === 'fire') {
     if (e.spell === 'ray') return { strong: 0.6, weak: 0.8, time: 0.18 };
-    if (e.spell === 'ember') return { strong: 0.3 + 0.4 * e.charge, weak: 0.3, time: 0.14 };
+    // Letting go of a charge is always a harder blow than anything felt while it was held.
+    if (e.over) return { strong: 1, weak: 1, time: 0.4 };
+    if (e.charge) return { strong: 0.55 + 0.45 * e.charge, weak: 0.45 + 0.35 * e.charge, time: 0.16 + 0.18 * e.charge };
     // Quick Bolts come so fast that each one is only a tick.
-    return e.charge ? { strong: 0.3 + 0.4 * e.charge, weak: 0.5, time: e.over ? 0.24 : 0.16 } : { strong: 0, weak: 0.22, time: 0.04 };
+    return e.spell === 'ember' ? { strong: 0.3, weak: 0.3, time: 0.14 } : { strong: 0, weak: 0.22, time: 0.04 };
   }
-  if (e.type === 'charged') return { strong: 0.5, weak: 0.9, time: 0.12 };
+  if (e.type === 'charged') return { strong: 0.4, weak: 0.4, time: 0.1 };
   if (e.type === 'slam') return { strong: 0.9, weak: 0.5, time: 0.2 };
   if (e.type === 'shock') return { strong: 0.4 + 0.6 * e.force, weak: 0.4, time: 0.28 };
   if (e.type === 'pad') return { strong: 0.3, weak: 0.3, time: 0.12 };
@@ -34,33 +37,51 @@ export function shakeOf(game: Game): Shake | undefined {
   return most;
 }
 
-/** A charge is felt from this much on, so that quick taps stay clean. */
-const GATHERING = 0.15;
 /** Seconds between two changes of a charge's shaking, and how long each would last by itself, so that they run together. */
-const STEP = 0.05;
+const STEP = 0.045;
 const LASTS = 0.15;
+/** How hard the motors shake at the loudest moment of each build-up. */
+const PEAKS: Record<string, { strong: number; weak: number }> = {
+  'bolt-charge': { strong: 0.22, weak: 0.32 },
+  'gold-charge': { strong: 0.3, weak: 0.3 },
+  'ember-charge': { strong: 0.48, weak: 0.2 },
+};
+/** Deepens the dips between the beats of a sound, as hands notice less of a difference than ears. */
+const DEPTH = 1.8;
+/** Beats a second while the sound can't be read. The held sounds heave at the same pace. */
+const HEAVE = 2;
+
+/** Where the feel of a charge comes from, which is the sound of it. */
+export interface Hum {
+  /** How long the player's build-up has been playing, if it can be heard. */
+  playedFor(player: number, name: string): number | undefined;
+  pulseOf(name: string): Pulse | undefined;
+}
 
 /**
- * What a charge in your hand feels like. It grows as the spell fills, in beats that come faster and faster, and once
- * nothing more can be added it calms down to a slow throb. Bolt is a fine tingle that gets weight as it turns to gold,
- * and Ember is heavy from the start.
+ * What a charge in your hand feels like: the sound of it. The heavy motor follows its low part and the light one its
+ * high part, moment by moment, so every beat that is heard is also felt. It works with the sound turned off too.
  */
 export class ChargeFeel {
-  private beat = 0;
+  private name = '';
+  private time = 0;
 
-  /** Call it once a tick. Gives nothing while no spell is being charged. */
+  constructor(private hum: Hum) {}
+
+  /** Call it once a tick, after the sounds. Gives nothing while no spell is being charged. */
   feel(p: Player): Pick<Shake, 'strong' | 'weak'> | undefined {
-    if (!chargeable(p) || p.charge <= GATHERING || p.health <= 0) {
-      this.beat = 0;
+    const buildup = buildupOf(p);
+    if (!buildup) {
+      this.name = '';
       return undefined;
     }
-    const full = fullyCharged(p), grown = (p.charge - GATHERING) / (1 - GATHERING);
-    this.beat += TICK * (full ? 1.6 : 2.5 + 3 * grown + 1.5 * p.over);
-    const wave = 0.5 - 0.5 * Math.cos(this.beat * Math.PI * 2);
-    if (full) return p.spell === 'ember' ? { strong: 0.12 + 0.2 * wave, weak: 0.1 } : { strong: 0.14 * wave, weak: 0.12 + 0.14 * wave };
-    const swell = 0.6 + 0.4 * wave;
-    if (p.spell === 'ember') return { strong: (0.16 + 0.42 * grown ** 1.5) * swell, weak: (0.05 + 0.2 * grown) * swell };
-    return { strong: (0.12 * grown ** 2 + 0.3 * p.over) * swell, weak: (0.14 + 0.33 * grown ** 1.5 + 0.15 * p.over) * swell };
+    const { name, rise, hold } = buildup;
+    this.time = this.hum.playedFor(p.id, name) ?? (this.name === name ? this.time + TICK : p.charge * rise);
+    this.name = name;
+    const wave = p.charge * (0.7 + 0.3 * Math.sin(this.time * HEAVE * Math.PI * 2));
+    const { low, high } = this.hum.pulseOf(name)?.at(this.time, hold) ?? { low: wave, high: wave };
+    const { strong, weak } = PEAKS[name]!;
+    return { strong: strong * low ** DEPTH, weak: weak * high ** DEPTH };
   }
 }
 
