@@ -75,8 +75,8 @@ const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.4
 const CRACKS: Spray = { color: SPELL_COLOURS.bolt, spread: 0.12, speed: 2.6, life: 0.4, size: 0.055, weight: 5 };
 const BURST: Spray = { color: OVERCHARGED, spread: 0.2, speed: 9, life: 0.6, size: 0.2, weight: 5 };
 const FLAME: Spray = { color: FIRE, spread: 0.5, speed: 0.4, life: 0.5, size: 0.27, weight: -6 };
-/** Embers thrown off by the fire in Tusk's hand. */
-const CINDER: Spray = { color: FIRE, spread: 0.12, speed: 0.9, life: 0.7, size: 0.1, weight: -3 };
+/** Embers that fly off as the fire in Tusk's hand is ready. The ones that it spits all the while are part of the flame. */
+const CINDER: Spray = { color: FIRE, spread: 0.06, speed: 3, life: 0.6, size: 0.04, weight: 3 };
 const FIREBALL: Spray = { color: FIRE, spread: 1.4, speed: 7, life: 0.8, size: 0.42, weight: -2 };
 /** Where a Bolt or a Ray lands: how far its light flies in metres for a quick one on a wall and on a hunter, from no charge to a full one and for a gold one, and for a Ray, and the motes it leaves. */
 const SPLASH = { quick: 0.36, struck: 0.24, least: 0.35, full: 1.15, gold: 1.6, ray: 0.7 };
@@ -525,8 +525,8 @@ export class View {
       // From outside, a flash tells everyone that Tusk's fire is ready.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
         const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
-        this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 3 });
-        this.sparks.spray(24, hand, { ...CINDER, speed: 3.5 });
+        this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 1.6 });
+        this.sparks.spray(24, hand, CINDER);
       }
       if (e.type === 'burst') this.bolts[game.players[e.by]!.hunter].land(e.pos);
       if (e.type === 'burst') this.spellLights.flash(e.body ? e.pos : this.clearOf(e.pos, game, eyeOf(game.players[e.by]!)), e.over ? OVERCHARGED : SPELL_COLOURS.bolt, landingLight(e));
@@ -899,9 +899,6 @@ export class View {
       gap.x += Math.sin(yaw) * BACK[p.hunter] * deep;
       gap.z += Math.cos(yaw) * BACK[p.hunter] * deep;
       hunter.group.position.addScaledVector(gap, (1 - ease(this.away, 0.8, 3)) * (1 - ease(change.amount, 0.1, 0.4)));
-    }
-    if (alive && !inside && hunter.group.visible && p.hunter === 'tusk' && p.spell === 'ember' && p.charge > 0) {
-      this.sparks.spray(often(25 + 70 * p.charge, dt), hunter.focus!.getWorldPosition(new THREE.Vector3()), CINDER);
     }
     this.ward(p, avatar, pos, dt, inside);
   }

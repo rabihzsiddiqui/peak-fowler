@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HOT, noise, TONGUES } from './fire';
+import { HOT, noise, SHEETS, TONGUES } from './fire';
 import type { Shimmer } from './shimmer';
 import { LASHES, Wildfire } from './wildfire';
 
@@ -127,9 +127,6 @@ varying float fade;
 varying vec3 leap;
 ${HOT}
 ${TONGUES}
-#ifdef WILD
-${LASH}
-#endif
 void main() {
   if (kind < 0.5) {
     // It takes a little of the blue away from what is behind it, or stone at night would look pink.
@@ -143,15 +140,6 @@ void main() {
     gl_FragColor.a = 0.0;
     return;
   }
-#ifdef WILD
-  if (kind > 2.5) {
-    float inside = lash(), whole = smoothstep(0.0, 0.08, inside) * lit;
-    gl_FragColor = vec4(hot(inside * 1.1 + 0.4 - leap.y * 0.3), 1.0);
-    #include <colorspace_fragment>
-    gl_FragColor = vec4(gl_FragColor.rgb * whole, whole);
-    return;
-  }
-#endif
   float back, front;
   tongues(at, clock, leap, torn, 1.0, back, front);
   float behind = smoothstep(0.0, 0.09, back), before = smoothstep(0.0, 0.1, front);
@@ -176,26 +164,7 @@ flat varying float kind;
 varying float fade;
 varying vec3 leap;
 ${TONGUES}
-/** What a fire this strong leaves on film: red where it is faint, then orange, yellow and almost white. */
-vec3 film(float much) { return 1.0 - exp(-vec3(2.5 * much, 0.5 * much * sqrt(much), 0.05 * much * much)); }
-/** How strongly one of the tongues burns here. 'rough' is how much is torn off its edge. */
-float sheet(vec2 p, float mid, float wide, float tall, float t, float own, float rough) {
-  if (p.y < 0.0 || p.y > tall) return 0.0;
-  vec2 way = course(p.y, mid, wide, tall, t, own);
-  float up = p.y / tall, across = (p.x - way.x) / max(0.004, way.y), loose = 0.1 + 0.5 * up;
-  // How far inside it this is. The seams in the noise only ever take some away.
-  float inside = 1.0 - abs(across) - max(0.0, 0.05 - way.y) * 28.0 - rough * (0.3 + 0.6 * up) + 0.45 * loose;
-  if (inside <= 0.0) return 0.0;
-  // The threads draw together towards its tip. A larger fire has more of them.
-  float many = sqrt(size.y * 8.0);
-  vec3 grain = textureLod(stir, vec2(across * (0.1 + 0.16 * way.y / wide) * many + own * 3.7, p.y * 0.34 * many - t * 0.95), 0.0).rgb;
-  inside -= grain.b * loose;
-  if (inside <= 0.0) return 0.0;
-  float thread = 1.0 - abs(2.0 * grain.r - 1.0), hair = 1.0 - abs(2.0 * grain.g - 1.0);
-  // It thins out towards its edge, squared, as a screen shows faint light so bright that it would still end in a hard line.
-  float thick = smoothstep(0.0, 0.8, inside);
-  return thick * thick * (0.7 + 0.5 * inside) * (0.08 + 0.7 * grain.r * grain.r + 1.4 * thread * thread * thread + 0.9 * hair * hair * hair) * (1.1 - 0.7 * up * up);
-}
+${SHEETS}
 #ifdef WILD
 ${LASH}
 #endif
@@ -222,24 +191,14 @@ void main() {
     return;
   }
 #endif
-  // The five tongues of fire.ts, each on its own.
-  float t = clock;
-  vec2 p = vec2(at.x, at.y * 1.04 - 0.02);
-  vec3 slow = texture2D(stir, vec2(p.x * 0.12 + 0.2, p.y * 0.3 - t * 0.5)).rgb;
-  vec3 lick = texture2D(stir, vec2(p.x * 0.3 + slow.g * 0.2, p.y * 0.36 - t * 0.95)).rgb;
 #ifdef WILD
-  // They get in each other's way.
-  p.x += ((slow.r - 0.5) * 1.5 + (lick.r - 0.5) * 0.7) * p.y;
+  // The tongues of a wild one get in each other's way.
+  vec2 stray = vec2(1.5, 0.7);
 #else
-  p.x += (slow.r - 0.5) * 0.7 * p.y;
+  vec2 stray = vec2(0.7, 0.0);
 #endif
-  float rough = max(-0.12, lick.b * 0.75 + lick.g * 0.4 - 0.4) * (1.0 + torn);
-  float back = sheet(p, -0.2, 0.56, leap.y, t * 0.9, 0.35, rough) + sheet(p, 0.26, 0.5, 0.84 * leap.z, t * 0.95, 0.8, rough);
-  float front = sheet(p, 0.04, 0.48, 0.74 * leap.x, t, 0.0, rough) + sheet(p, -0.32, 0.32, 0.5 * leap.z, t * 1.1, 0.55, rough) + sheet(p, 0.36, 0.3, 0.46 * leap.y, t * 1.15, 0.2, rough);
-  // It is hottest low down in the middle, and its foot melts into the palm.
-  float heart = exp(-p.x * p.x * 5.0 - (p.y - 0.16) * (p.y - 0.16) * 9.0);
-  float much = back * (0.3 + 0.5 * heart) * (1.0 - 0.5 * min(1.0, front)) + front * (0.4 + 0.9 * heart);
-  much *= smoothstep(0.0, 0.16, p.y) * (0.95 + 0.35 * heat);
+  // A larger fire has more threads.
+  float much = sheets(at, clock, leap, torn, sqrt(size.y * 8.0), stray) * (0.95 + 0.35 * heat);
   gl_FragColor = vec4(film(much), 1.0);
   #include <colorspace_fragment>
   // It covers more of what is behind it the stronger it burns.
@@ -306,7 +265,7 @@ export class Flame {
         ...(this.wild && { leaps: { value: this.wild.leaps }, lashes: { value: this.wild.lashes } }),
       },
       defines: this.wild ? { WILD: '', LASHES } : {},
-      vertexShader: VERTEX, fragmentShader: close ? CLOSE : FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
+      vertexShader: VERTEX, fragmentShader: close || wild ? CLOSE : FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(flameShape(wild), material);
     this.mesh.frustumCulled = false;

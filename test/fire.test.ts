@@ -191,16 +191,12 @@ describe('Ember in the air', () => {
     expect(balls.show(1, { ...ball, place: far }).distanceTo(far)).toBeCloseTo(0);
   });
 
-  it('strays around its true path if it is one of the wild ones of Tusk, but never far', () => {
-    const balls = new Fireballs(16, 9), start = at(), aside = at(), seen: number[] = [];
+  it('flies as straight for Tusk as for Kestrel, however wild it burns', () => {
+    const balls = new Fireballs(16, 9), start = at(), aside = at();
     for (let age = 0; age < 1; age += 1 / 60) {
-      const place = at(0, 0, -20 - age * 24), shown = { ...ball, place, start, aside, age };
-      expect(balls.show(7, shown).distanceTo(place)).toBe(0);
-      seen.push(balls.show(7, { ...shown, wild: true }).distanceTo(place));
+      const place = at(0, 0, -20 - age * 24);
+      expect(balls.show(7, { ...ball, place, start, aside, age, wild: true }).distanceTo(place)).toBe(0);
     }
-    expect(seen[0]).toBe(0);
-    expect(Math.max(...seen)).toBeGreaterThan(ball.radius * 0.8);
-    expect(Math.max(...seen)).toBeLessThan(ball.radius * 2);
   });
 
   it('leaves its embers behind for a moment after it bursts', () => {

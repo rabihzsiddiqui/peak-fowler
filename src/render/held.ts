@@ -21,6 +21,8 @@ import { Fits } from './unruly';
 
 /** How far the glow of the ball and the sun reaches, in metres, and how large a flame is that isn't being fed. They fit in the hand. */
 const REACH = 0.1, FLAME = { wide: 0.08, tall: 0.15 };
+/** Tusk's flame is the one that he sees in his own hand, as large against his hand: at rest, with all that a charge adds, once it is ready, and as it leaves. */
+const WILD = { rest: { wide: 0.115, tall: 0.145 }, fed: { wide: 0.12, tall: 0.19 }, blaze: { wide: 0.05, tall: 0.07 }, flash: { wide: 0.06, tall: 0.12 } };
 /** The least that each of those reaches takes up of the screen's height, so that its colour can be told from across the arena. */
 const LEAST = { reach: 0.009, tall: 0.0095 };
 /** How bright it shines on whoever holds it. */
@@ -218,7 +220,7 @@ export class Held {
     this.clock = (this.clock + dt) % 1000;
     const much = lit * smoothstep(this.up, 0, 1), ember = spell === 'ember';
 
-    const wide = FLAME.wide * this.size + fed * 0.17 + blaze * 0.08 + (fed ? flash * 0.15 : 0), tall = FLAME.tall * this.size + fed * 0.57 + blaze * 0.25 + (fed ? flash * 0.35 : 0);
+    const [wide, tall] = (['wide', 'tall'] as const).map((way) => this.fits ? WILD.rest[way] + fed * WILD.fed[way] + blaze * WILD.blaze[way] + (fed ? flash * WILD.flash[way] : 0) : FLAME[way] * this.size) as [number, number];
     const larger = visible(tall, LEAST.tall, span) / tall;
     // From afar there is more colour and less white in it, or every small light would look the same.
     const away = smoothstep(span, 5, 14);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HOT, noise, TONGUES } from './fire';
+import { HOT, noise, SHEETS, TONGUES } from './fire';
 import type { Shimmer } from './shimmer';
 
 /*
@@ -9,8 +9,8 @@ import type { Shimmer } from './shimmer';
  * The graphics card works out all of it from where each one is and how fast it goes. However many are in the air, they are
  * one thing to draw, and with none in the air there is nothing to draw.
  *
- * Tusk's are wild. They tumble along around their true path, burn unevenly, and lose scraps of fire and falling embers on the
- * way. That is only how they look: they fly, hit and hurt like any other.
+ * Tusk's are wild. They fly as straight as any other, but they are made of the ragged fire that he holds in his hand: it flares up
+ * here and there, tears into scraps that stay behind, and spits falling embers.
  */
 
 /** The most at once. Four hunters who throw as fast as they can stay well below it. */
@@ -23,8 +23,6 @@ const SPAT = 12;
 const GLOWS = 0.6, BURNS_OUT = 0.16;
 /** Seconds that the air it came through stays hot. */
 const HOT_AIR = 0.13;
-/** How far a wild one strays from its true path, against its own size, and how fast it goes round it each way. */
-const STRAY = 1.1, STRAYS = [21, 29, 25] as const;
 
 const VERTEX = /* glsl */ `
 attribute vec4 part;                       // what it belongs to, and three things about it
@@ -39,11 +37,6 @@ varying float fade, heat, beat;
 vec3 path(float ago) {
   vec3 place = here.xyz - speed.xyz * ago - vec3(0.0, 0.5 * fall * ago * ago, 0.0);
   place += aside.xyz * (1.0 - min(1.0, distance(place, start.xyz) / joins));
-  if (own.z > 0.5) {
-    // Just as in 'path' below.
-    float flown = max(0.0, here.w - ago);
-    place += sin(flown * vec3(STRAYS) + own.x * vec3(6.0, 11.0, 17.0)) * speed.w * STRAY * min(1.0, flown * 5.0);
-  }
   return place;
 }
 void main() {
@@ -102,7 +95,7 @@ void main() {
   // Drawn a little nearer, so that walls and floors don't cut it off.
   vec4 closer = projectionMatrix * (seen + vec4(0.0, 0.0, min(nearer, -seen.z * 0.4), 0.0));
   gl_Position.z = closer.z / closer.w * gl_Position.w;
-}`.replace('STRAYS', STRAYS.map((quick) => quick.toFixed(1)).join(', ')).replace('STRAY', STRAY.toFixed(2));
+}`;
 
 const FRAGMENT = /* glsl */ `
 varying vec2 at, back;
@@ -111,6 +104,30 @@ flat varying float wild;
 varying float fade, heat, beat;
 ${HOT}
 ${TONGUES}
+${SHEETS}
+/** How strongly the tail of a wild one burns here. It comes apart into scraps, which stay behind and burn out. */
+float ragged(vec2 at, float t) {
+  vec3 rip = texture2D(stir, vec2(at.x * 0.4 + at.y * 0.25, at.y * 0.8 - t * 0.2)).rgb;
+  float torn = smoothstep(0.1, 0.7, at.y) * (smoothstep(0.7, 0.36, rip.r) * 1.2 + rip.b * 0.5), much = sheets(vec2(at.x, at.y * 0.9 + 0.12), t, vec3(1.0), 0.5, 2.3, vec2(1.3, 0.6));
+  // It is round where it begins, just ahead of the ball.
+  return max(0.0, much * (1.5 - 0.8 * at.y) - torn * 0.4) * smoothstep(0.02, 0.12, at.y - at.x * at.x * 0.07);
+}
+/**
+ * And how strongly its ball does. It is a flame like the one in his hand that burns around a molten heart: up, and back along the
+ * way it came. Nothing in it ever goes around the ball, or it would seem to spin.
+ */
+float blaze(vec2 p, float t) {
+  vec2 axis = normalize(back + vec2(0.0, 0.5)), sway = textureLod(stir, p * 0.32 - axis * t * 0.2, 0.0).rg - 0.5;
+  float up = dot(p, axis), r = length(p + sway * 0.2), large = 1.0 + 0.28 * (1.0 - length(back)); // larger where the tail is hidden behind it
+  float flames = sheets(vec2((p.x * axis.y - p.y * axis.x) / (0.56 * large), (up + 0.42) / (1.62 * large)), t, 0.84 + 0.16 * sin(t * vec3(1.9, 2.3, 2.9)), 0.5, 1.6, vec2(1.4, 0.7));
+  // Short licks all around it, longer ones behind.
+  float turn = atan(p.y, p.x) * 0.15915494 + 0.5, far = r / (0.36 + 0.2 * textureLod(stir, vec2(turn * 3.0, t * 0.17), 0.0).g + 0.12 * up);
+  float grain = textureLod(stir, vec2(turn * 4.0, r * 0.6 - t * 0.35), 0.0).b, lick = smoothstep(0.0, 0.7, 1.2 - far - grain * 0.6 * far);
+  // The heart runs out into the flames.
+  vec2 h = p - axis * 0.06 + sway * 0.14;
+  float melt = textureLod(stir, p * 1.1 - axis * t * 0.3 + vec2(0.3, 0.0), 0.0).r;
+  return flames * 1.25 + lick * lick * 0.7 + exp(-dot(h, h) * 25.0) * (1.2 + 4.4 * melt);
+}
 /** Flames all around the ball. 'turn' goes from 0 to 1 around it, and 'bent' is how far the air has pushed them to one side. */
 float crown(float far, float turn, float bent, float count, float tall, float t) {
   float up = max(0.0, far - 0.3) / tall, x = turn * count + bent * up, one = mod(floor(x), count);
@@ -130,9 +147,20 @@ void main() {
     return;
   }
   if (kind == 2.0) {
-    gl_FragColor = vec4(hot(0.36 + 0.4 * fade) * max(0.0, 1.0 - dot(at, at)) * 1.5 * fade, 1.0);
+    float far = dot(at, at);
+    // Tusk's have a small, sharp core, as in his hand.
+    gl_FragColor = vec4(wild > 0.5 ? film((exp(-far * 16.0) * 5.0 + exp(-far * 4.0) * max(0.0, 1.0 - far) * 0.35) * fade) : hot(0.36 + 0.4 * fade) * max(0.0, 1.0 - far) * 1.5 * fade, 1.0);
     #include <colorspace_fragment>
     gl_FragColor.a = 0.0;
+    return;
+  }
+  if (wild > 0.5) {
+    // The same light as in his hand, see 'SHEETS'.
+    float much = (kind < 1.5 ? ragged(at, beat) : blaze(at, beat) * smoothstep(1.4, 1.1, length(at))) * (0.95 + 0.35 * heat);
+    gl_FragColor = vec4(film(much), 1.0);
+    #include <colorspace_fragment>
+    // The ball lets the tail behind it shine through, or its red rim would cut the two apart.
+    gl_FragColor = vec4(gl_FragColor.rgb, 0.95 - 0.95 * exp(-much * (kind < 1.5 ? 4.5 : 1.8))) * fade;
     return;
   }
   if (kind < 1.5) {
@@ -141,13 +169,6 @@ void main() {
     // Where it should fade the tongues shrink, as see-through ones would look like cloth.
     back2 -= 1.0 - fade;
     front -= 1.0 - fade;
-    if (wild > 0.5) {
-      // It comes apart into scraps, which stay behind and burn out.
-      vec3 rip = texture2D(stir, vec2(at.x * 0.4 + at.y * 0.25, at.y * 0.8 - beat * 0.2)).rgb;
-      float torn = smoothstep(0.08, 0.6, at.y) * (smoothstep(0.66, 0.36, rip.r) * 1.3 + rip.b * 0.5);
-      back2 -= torn;
-      front -= torn * 1.2;
-    }
     float behind = smoothstep(0.0, 0.09, back2), before = smoothstep(0.0, 0.1, front);
     color = mix(hot(back2 * 0.75 + 0.14 + heat * 0.08 - at.y * at.y * 0.28), hot(front * 0.62 + 0.5 + heat * 0.16 - at.y * 0.7), before);
     cover = max(behind, before) * (0.96 - 0.16 * at.y) / max(fade, 0.01);
@@ -158,21 +179,17 @@ void main() {
     vec2 q = p - (back * 0.65 + vec2(0.0, 0.24)) * max(0.0, r - 0.15);
     float far = length(q), turn = atan(q.y, q.x) * 0.15915494 + 0.5, along = 1.0 - 0.45 * length(back);
     vec3 rough = texture2D(stir, q * 0.24 - back * beat * 0.2 + vec2(0.0, beat * 0.05)).rgb;
-    float around = turn + (rough.r - 0.5) * (0.36 + 0.3 * wild), bent = (rough.g - 0.5) * (2.6 + 2.0 * wild), tall = along;
-    // A wild one tumbles, and flares up on one side and then on another.
-    float tumble = beat * 0.9 + sin(beat * 1.7) * 0.8, side = 0.5 + 0.5 * sin(turn * 6.2832 * 2.0 + tumble * 3.0) * sin(turn * 6.2832 - tumble * 1.9);
-    around += wild * tumble * 0.12;
-    tall *= 1.0 + wild * (1.5 * side * side * side - 0.2);
-    float red = join(crown(far, around, bent, 7.0, 0.7 * tall, beat), 1.0 - far * 2.3) - rough.b * 0.18;
-    float gold = join(crown(far, around + 0.05, bent, 6.0, 0.42 * tall, beat * 1.2 + 3.0), 1.0 - far * 2.1) - rough.b * 0.12;
+    float around = turn + (rough.r - 0.5) * 0.36, bent = (rough.g - 0.5) * 2.6;
+    float red = join(crown(far, around, bent, 7.0, 0.7 * along, beat), 1.0 - far * 2.3) - rough.b * 0.18;
+    float gold = join(crown(far, around + 0.05, bent, 6.0, 0.42 * along, beat * 1.2 + 3.0), 1.0 - far * 2.1) - rough.b * 0.12;
     // The ball: its skin is a sphere that flows back over itself, white hot in the middle.
-    float ball = r * (3.05 + wild * 0.5 * sin(turn * 12.5664 + tumble * 4.0) * (0.6 + 0.4 * sin(beat * 6.1))), deep = sqrt(max(0.0, 1.0 - ball * ball));
+    float ball = r * 3.05, deep = sqrt(max(0.0, 1.0 - ball * ball));
     vec3 melt = texture2D(stir, p * 1.1 / (1.0 + deep) - back * beat * 0.24 + vec2(0.3, beat * 0.05)).rgb;
     float dim = smoothstep(0.3, 0.75, melt.r * 0.65 + melt.g * 0.35) * smoothstep(0.1, 0.8, ball), inside = smoothstep(1.0, 0.8, ball);
     float behind = smoothstep(0.0, 0.09, red), before = smoothstep(0.0, 0.1, gold);
     color = mix(hot(red * 0.6 + 0.16 + heat * 0.08), hot(gold * 0.36 + 0.52 + heat * 0.1), before);
     color = mix(color, hot(1.1 - dim * 0.32 - ball * ball * 0.28 + heat * 0.15), inside);
-    cover = max(max(behind, before), inside) * 0.97 * smoothstep(1.0 + 0.4 * wild, 0.85 + 0.4 * wild, r);
+    cover = max(max(behind, before), inside) * 0.97 * smoothstep(1.0, 0.85, r);
   }
   gl_FragColor = vec4(color, 1.0);
   #include <colorspace_fragment>
@@ -222,7 +239,7 @@ export interface Ball {
   wild?: boolean;
 }
 
-const FROM = new THREE.Vector3(), NOW = new THREE.Vector3(), TO = new THREE.Vector3();
+const NOW = new THREE.Vector3(), TO = new THREE.Vector3();
 /** The number that makes each one differ from the others, from 0 to 1. */
 const ownOf = (id: number) => (id * 0.618) % 1;
 
@@ -256,25 +273,22 @@ export class Fireballs {
   /** Call for each one in every frame that it is in the air. Gives back where it is drawn. */
   show(id: number, ball: Ball): THREE.Vector3 {
     this.balls.set(id, { ...ball, gone: 0, seen: true });
-    return this.path(id, ball, 0, new THREE.Vector3());
+    return this.path(ball, 0, new THREE.Vector3());
   }
 
   /** Where one was drawn so many seconds ago, just as the graphics card works it out. */
-  private path(id: number, { place, speed, start, aside, age, radius, wild }: Ball, ago: number, out: THREE.Vector3): THREE.Vector3 {
+  private path({ place, speed, start, aside }: Ball, ago: number, out: THREE.Vector3): THREE.Vector3 {
     out.copy(place).addScaledVector(speed, -ago);
     out.y -= 0.5 * this.fall * ago * ago;
     out.addScaledVector(aside, 1 - Math.min(1, out.distanceTo(start) / this.joins));
-    if (!wild) return out;
-    const flown = Math.max(0, age - ago), far = radius * STRAY * Math.min(1, flown * 5), own = ownOf(id);
-    const [x, y, z] = STRAYS.map((quick, i) => Math.sin(flown * quick + own * [6, 11, 17][i]!) * far) as [number, number, number];
-    return out.add(FROM.set(x, y, z));
+    return out;
   }
 
   /** Has the hot air around them, and in their wake, bend what is behind it. */
   waver(shimmer: Shimmer, camera: THREE.PerspectiveCamera): void {
     for (const [id, ball] of this.balls) {
       const left = 1 - ball.gone / HOT_AIR, wide = ball.radius * 3;
-      if (left > 0) shimmer.add(camera, this.path(id, ball, 0, NOW), this.path(id, ball, Math.min(ball.age, HOT_AIR), TO), wide, wide * 0.12 * left, { own: (id * 0.37) % 1 });
+      if (left > 0) shimmer.add(camera, this.path(ball, 0, NOW), this.path(ball, Math.min(ball.age, HOT_AIR), TO), wide, wide * 0.12 * left, { own: (id * 0.37) % 1 });
     }
   }
 
