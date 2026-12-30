@@ -6,6 +6,8 @@ export const GOLD = 0xb98a45;
 export const LEATHER = 0x4a3230;
 
 export const SPELL_COLOURS: Record<SpellId, number> = { bolt: 0x5fa8ff, ember: 0xff7a35, ray: 0xffe552 };
+/** The light of a held flame on what is around it. More golden than the flame itself, or blue stone would look pink in it. */
+export const FIRELIGHT = 0xffa83f;
 /** What Kestrel's Bolt turns to when it overcharges. Deeper than Ray, so the two are easy to tell apart. */
 export const OVERCHARGED = 0xffb01c;
 const yellow = new THREE.Color(OVERCHARGED);

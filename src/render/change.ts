@@ -200,6 +200,13 @@ float meltNoise(vec3 p) {
     mix(mix(meltHash(i + vec3(0, 0, 1)), meltHash(i + vec3(1, 0, 1)), f.x), mix(meltHash(i + vec3(0, 1, 1)), meltHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
 
+const SPELLED = /* glsl */ `
+uniform vec4 uLamp;
+uniform vec3 uLampColor;
+uniform float uSpared;
+// How much of a spell's light they get. The soft light of a spell that waits in a hand is there all the time, so it leaves them their own colours.
+float spelled(float far, float soft) { return mix(1.0, min(1.0, 0.1 + far * 0.35), max(uSpared, soft)) * (1.0 - 0.6 * soft); }`;
+
 /** Makes everything in a group shine in one colour, whatever its own surfaces look like, and crumble away in patches. */
 export class Shine {
   private surfaces: { material: THREE.MeshStandardMaterial; color: THREE.Color; strength: number }[] = [];
@@ -230,7 +237,7 @@ export class Shine {
   private crumble(material: THREE.MeshStandardMaterial, own?: OwnView['uniforms']): void {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey();
     // What a hunter is spared from is the strong light of a spell within some 1.6 metres.
-    material.defines!['SPELL_SHADE(way)'] = 'mix(1.0, min(1.0, 0.1 + dot(way, way) * 0.35), uSpared)';
+    material.defines!['SPELL_SHADE(way, i)'] = 'spelled(dot(way, way), min(1.0, spellColor[i].w * 1.18 - 0.41))';
     material.onBeforeCompile = (shader, renderer) => {
       before.call(material, shader, renderer);
       Object.assign(shader.uniforms, this.ward, this.near);
@@ -248,7 +255,7 @@ export class Shine {
             vMelt += float(gl_InstanceID) * vec3(0.37, 0.61, 0.23);
           #endif`,
         );
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}\nuniform vec4 uLamp;\nuniform vec3 uLampColor;\nuniform float uSpared;`).replace(
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MELT}${WARD_PARS}${SPELLED}`).replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (uMelt > 0.0) {

@@ -261,6 +261,10 @@ export class Tusk implements Figure {
     return this.held.hot;
   }
 
+  get glow(): number {
+    return this.held.glow;
+  }
+
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
     // His Ember has nothing beyond a full charge.

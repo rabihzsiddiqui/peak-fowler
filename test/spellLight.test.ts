@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { shelterOf } from '../src/render/shelter';
-import { chargeLight, choose, flightLight, landingLight, MOST, seedLight, SpellLights } from '../src/render/spellLight';
-import { arena } from '../src/sim/room';
+import { chargeLight, choose, flightLight, heldLight, landingLight, MOST, seedLight, SpellLights } from '../src/render/spellLight';
+import { arena, type Solid } from '../src/sim/room';
 
 const bolt = (charge: number, over = false) => ({ kind: 'bolt' as const, charge, over, burn: 0 });
 const camera = new THREE.PerspectiveCamera();
@@ -23,13 +23,30 @@ describe('light from spells', () => {
     }
   });
 
-  it('grows in the hand with the charge, and is not there for a tap or for Ray', () => {
-    const held = (spell: 'bolt' | 'ember' | 'ray', charge: number, over = 0) => chargeLight({ spell, charge, over });
-    expect(held('bolt', 0.05)).toBeUndefined();
-    expect(held('ray', 1)).toBeUndefined();
-    for (const lights of [[held('bolt', 0.2), held('bolt', 0.9), held('bolt', 1, 0.5), held('bolt', 1, 1)], [held('ember', 0.2), held('ember', 0.9), held('ember', 1)]]) {
-      for (let i = 1; i < lights.length; i++) expect(lights[i]!.strength).toBeGreaterThan(lights[i - 1]!.strength);
+  const held = (spell: 'bolt' | 'ember' | 'ray', charge = 0, over = 0) => ({ spell, charge, over });
+
+  it('comes from every spell that waits in a hand, most of all from a flame', () => {
+    const [bolt, ember, ray] = [heldLight(held('bolt')), heldLight(held('ember')), heldLight(held('ray'))];
+    for (const other of [bolt, ray]) {
+      expect(other.strength).toBeGreaterThan(5);
+      expect(ember.strength).toBeGreaterThan(other.strength * 1.3);
+      expect(ember.reach).toBeGreaterThan(other.reach);
     }
+    // A tap doesn't change it, and Ray has no charge.
+    expect(heldLight(held('bolt', 0.05))).toEqual(bolt);
+    expect(heldLight(held('ray', 1))).toEqual(ray);
+  });
+
+  it('grows with the charge, for the place around the hand and for the hand itself', () => {
+    for (const charges of [[held('bolt'), held('bolt', 0.2), held('bolt', 0.9), held('bolt', 1, 0.5), held('bolt', 1, 1)], [held('ember'), held('ember', 0.2), held('ember', 0.9), held('ember', 1)]]) {
+      for (let i = 1; i < charges.length; i++) {
+        expect(heldLight(charges[i]!).strength).toBeGreaterThan(heldLight(charges[i - 1]!).strength);
+        expect(chargeLight(charges[i]!)).toBeGreaterThan(chargeLight(charges[i - 1]!));
+      }
+    }
+    // A spell that waits lights up its hand by itself.
+    for (const spell of ['bolt', 'ember', 'ray'] as const) expect(chargeLight(held(spell, 0.05))).toBe(0);
+    expect(chargeLight(held('ray', 1))).toBe(0);
   });
 
   it('keeps the lights that matter most to the view, also when only the middle of a beam is near', () => {
@@ -59,12 +76,44 @@ describe('light from spells', () => {
   it('goes dark as soon as it is turned off, and never holds more than there is room for', () => {
     const lights = new SpellLights();
     lights.on = true;
-    for (let i = 0; i < 30; i++) lights.flash({ x: i, y: 0, z: -3 }, 0xffffff, { strength: 10, reach: 5, seconds: 1 });
+    for (let i = 0; i < 30; i++) lights.flash({ x: 0, y: 0, z: -3 - i }, 0xffffff, { strength: 10, reach: 5, seconds: 1 });
     lights.update(camera, 0.1);
     expect(reaches().every((reach) => reach > 0)).toBe(true);
     lights.on = false;
     lights.update(camera, 0.1);
     expect(reaches()[0]).toBe(0);
+  });
+
+  it('leaves out what lights up nothing in view', () => {
+    const lights = new SpellLights();
+    lights.on = true;
+    lights.shine({ x: 0, y: 0, z: 8 }, 0xffffff, { strength: 10, reach: 5 });
+    lights.update(camera, 0.1);
+    expect(reaches()[0]).toBe(0);
+    // Behind you too, but near enough to reach what is in front of you.
+    lights.shine({ x: 0, y: 0, z: 3 }, 0xffffff, { strength: 10, reach: 5 });
+    lights.update(camera, 0.1);
+    expect(reaches()[0]).toBe(5);
+  });
+
+  it('spares your own hand from the light of the spell it holds, and from what is behind a wall', () => {
+    const lights = new SpellLights(), brightness = () => uniforms.spellColor!.value[0] as number;
+    const wall: Solid = { min: { x: -5, y: -5, z: -2.2 }, max: { x: 5, y: 5, z: -2 }, style: 'wall' };
+    lights.on = true;
+    const show = (own: number, solids: Solid[]) => {
+      lights.shine({ x: 0.2, y: -0.2, z: -0.5 }, 0xffffff, { strength: 12, reach: 6 }, own);
+      lights.shine({ x: 0, y: 0, z: -4 }, 0xffffff, { strength: 3, reach: 6 });
+      lights.update(camera, 0.1);
+      expect(reaches().slice(0, 3)).toEqual([6, 6, 0]);
+      lights.onHand(solids);
+      return reaches().indexOf(0);
+    };
+    // The other light still gets to it when it waits there, and both do once it is charged.
+    expect(show(0, [])).toBe(1);
+    expect(brightness()).toBeCloseTo(3);
+    expect(show(7, [])).toBe(2);
+    expect(brightness()).toBeCloseTo(7);
+    expect(show(0, [wall])).toBe(0);
   });
 
   it('knows walls from open air, sharply enough to shade what is behind them', () => {

@@ -200,6 +200,10 @@ export class Hero implements Figure {
   /** What her sleeves are made of, for the arm that is seen in first person. */
   sleeve = () => sleeveCloth(this.body, dyes(this.cloth));
 
+  get glow(): number {
+    return this.held.glow;
+  }
+
   cast(spell: SpellId, charge: number, force?: Force): void {
     this.fighter.cast(spell, charge, force);
     this.expression.fire(charge, force === 'gold');

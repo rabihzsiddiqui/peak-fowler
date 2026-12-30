@@ -194,6 +194,8 @@ export class Held {
   private clock = Math.random() * 50;
   /** The flame while it is being fed. Only then is it hot enough to bend the light behind it. */
   hot?: Flame;
+  /** How much of its light there is, from 0 to 1. */
+  glow = 0;
 
   /** `size` is how large it is up close, to fit the hand, and `wild` whether it is Tusk's. */
   constructor(private shine: Shine, private size: number, wild = false) {
@@ -225,6 +227,7 @@ export class Held {
     const { uniforms } = this.light.material;
     // Ray's light sinks after a shot, and calmly comes back.
     const ready = gathered(p) ** 2, golden = Math.max(gilt, smoothstep(p.over, 0.75, 1));
+    this.glow = much * (0.4 + 0.6 * ready);
     // A flame has a light of its own, so this one only shows while it is fed, and as it leaves the hand.
     const shown = (ember ? Math.max(smoothstep(fed, 0, 0.3), Math.min(1, flash * 2)) : 1) * much;
     this.light.visible = shown > 0.01;
@@ -239,7 +242,7 @@ export class Held {
     uniforms.veil!.value = 0.6 * (1 - hug);
     uniforms.size!.value = visible(REACH * this.size, LEAST.reach, span) * (0.6 + 0.4 * much) * (0.65 + 0.35 * ready) * (1 + p.charge * 0.8 + (p.over >= 1 ? 0.5 : 0) + blaze * 0.6 + flash);
 
-    const flicker = ember ? 1 + Math.sin(this.clock * 23) * 0.06 + Math.sin(this.clock * 37) * 0.05 : 1, own = LAMP[spell] * much * (0.4 + 0.6 * ready) * flicker * (1 + fed + flash);
+    const flicker = ember ? 1 + Math.sin(this.clock * 23) * 0.06 + Math.sin(this.clock * 37) * 0.05 : 1, own = LAMP[spell] * this.glow * flicker * (1 + fed + flash);
     if (gathering.light > own) this.shine.lamp(this.group, gathering.color.value, gathering.light);
     else this.shine.lamp(this.group, color, own);
   }

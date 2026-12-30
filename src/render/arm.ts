@@ -368,6 +368,11 @@ export class CastingArm {
     return (this.held === 'ember' ? this.magic : this[this.held].mesh).getWorldPosition(out);
   }
 
+  /** How much there is of the light in the hand, around 1. It leaves with a throw, sinks after a Ray, and Tusk's is never steady. */
+  get glow(): number {
+    return this.firelight.glow * (this.held === 'ember' ? 1 : 0.5 + 0.5 * this[this.held].surge);
+  }
+
   /** Whether they stand there with nothing to do, looking the same way. */
   private rests(p: Player, walking: boolean, ready: boolean): boolean {
     const { aim } = this, turned = Math.abs(p.yaw - aim.yaw) + Math.abs(p.pitch - aim.pitch);

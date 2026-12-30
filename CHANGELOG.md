@@ -4,6 +4,7 @@ Newest first. The rule for the numbers is in `src/version.ts`. Versions up to 10
 
 ## 14
 
+- **14.93** (2026-12-30) A spell lights up the place around the hand that holds it, also while it only waits there. Walls, floors and hunters nearby shine in Bolt's blue, in Ray's yellow and in the warm firelight of Ember, which is the brightest and reaches the furthest. It is the same for you in first person and from outside, for every opponent, and for your hunter in the menu. The light leaves with a throw, comes back with the next flame, and grows with a charge from there. As before, "Light from spells" in the graphics settings turns it on and off
 - **14.42** (2026-12-29) The new light of Bolt and Ray (13.80 to 13.91) comes together with the new hunters, animals and arenas of 14.00 to 14.41
 - **14.41** (2026-12-29) Kestrel's mouth is a little wider
 - **14.40** (2026-12-29) Kestrel's face follows her head sheet more closely: a slimmer nose with a round, soft end, fuller lips with a bow in a deeper coral, narrower cheeks and a rounder chin. Tusk's chest is made new after his own sheets, with heavy pectorals that hang lowest under the nipples and run on into his shoulders, soft folds at the armpits, muscles over his ribs and hair on his chest. His stone collar rests on him, and his skin no longer comes through it when he throws

@@ -63,9 +63,9 @@ export class Firelight {
   private color = { value: new THREE.Vector3() };
   private soft = { value: new THREE.Vector3() };
   private through = { value: 0 };
-  /** Whose light it is, and how much of it there is. */
+  /** Whose light it is, and how much of it there is, from 0 to 1. */
   private cast = CASTS.ember;
-  private glow = 0;
+  glow = 0;
 
   constructor(group: THREE.Object3D) {
     const seen = new Set<THREE.Material>();
