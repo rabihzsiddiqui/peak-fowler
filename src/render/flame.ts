@@ -26,6 +26,12 @@ const CARRIED = 0.4, FOLLOWS = 6;
 /** How soon each point does what the one below it did. */
 const WHIP = 62;
 
+/**
+ * How far the whips of a wild one reach, against how far wildfire.ts has them go, and how wide they are for their length. The ones
+ * that others see are short and broad. As thin as in your own hand, they look like strings from a few steps away.
+ */
+const WHIPS = { own: { long: 1, wide: 0.09 }, others: { long: 0.5, wide: 0.2 } };
+
 const VERTEX = /* glsl */ `
 #define NODES ${NODES}
 uniform vec3 spine[NODES];
@@ -39,7 +45,7 @@ uniform vec4 lashes[LASHES]; // see Wildfire
 vec3 whip(float s, vec4 lash, vec3 up) {
   vec3 way = vec3(cos(lash.x), 0.0, sin(lash.x) * 0.7), beside = vec3(-way.z, 0.0, way.x);
   float turn = s * 5.0 - clock * 11.0 + lash.w * 6.2832;
-  return (way * s * (1.0 - 0.3 * s) + up * (s * (0.3 + 0.5 * lash.w) + 0.35 * s * s + 0.24 * s * sin(turn)) + (way + beside) * 0.16 * s * cos(turn)) * lash.y * size.y;
+  return (way * s * (1.0 - 0.3 * s) + up * (s * (0.3 + 0.5 * lash.w) + 0.35 * s * s + 0.24 * s * sin(turn)) + (way + beside) * 0.16 * s * cos(turn)) * lash.y * size.y * LONG;
 }
 #endif
 varying vec2 at;
@@ -76,7 +82,7 @@ void main() {
     vec3 along = turned * (whip(s + 0.06, lash, up) - whip(s - 0.06, lash, up));
     seen.xyz += turned * (spine[2] + whip(s, lash, up));
     float wide = sin(3.1416 * pow(at.y, 0.7)) * (1.0 - 0.6 * lash.z) * step(lash.z, 0.999);
-    seen.xyz += normalize(cross(seen.xyz, along) + vec3(1e-5, 0.0, 0.0)) * position.x * wide * lash.y * size.y * 0.09;
+    seen.xyz += normalize(cross(seen.xyz, along) + vec3(1e-5, 0.0, 0.0)) * position.x * wide * lash.y * size.y * LONG * WIDE;
     // How far across it a point is only comes out even where it gets thinner if its width is passed on as well.
     at.x *= wide;
     leap = vec3(lash.w, lash.z, wide);
@@ -264,7 +270,7 @@ export class Flame {
         nearer: { value: 0 },
         ...(this.wild && { leaps: { value: this.wild.leaps }, lashes: { value: this.wild.lashes } }),
       },
-      defines: this.wild ? { WILD: '', LASHES } : {},
+      defines: this.wild ? { WILD: '', LASHES, LONG: (close ? WHIPS.own : WHIPS.others).long.toFixed(3), WIDE: (close ? WHIPS.own : WHIPS.others).wide.toFixed(3) } : {},
       vertexShader: VERTEX, fragmentShader: close || wild ? CLOSE : FRAGMENT, premultipliedAlpha: true, depthWrite: false, transparent: true, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(flameShape(wild), material);

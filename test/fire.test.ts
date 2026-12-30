@@ -141,6 +141,16 @@ describe('the wild fire in the hand of Tusk', () => {
     expect(reach(0.5)).toBeLessThan(reach(0) * 0.65);
   });
 
+  it('lashes out in short, broad licks for others, and further in his own hand', () => {
+    const [own, others] = [true, false].map((close) => new Flame(close, true).mesh.material.defines as Record<string, string>);
+    const long = Number(others!.LONG), wide = Number(others!.WIDE);
+    expect(long).toBeLessThan(Number(own!.LONG) * 0.6);
+    // No more than three times as long as it is broad.
+    expect(1 / (2 * wide)).toBeLessThan(3);
+    // Nor any thinner for being short.
+    expect(long * wide).toBeGreaterThan(Number(own!.LONG) * Number(own!.WIDE));
+  });
+
   it('is calmer for those who asked for less motion', async () => {
     const sways = async (matches: boolean) => {
       vi.resetModules();
