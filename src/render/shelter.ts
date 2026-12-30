@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { topAt } from '../sim/collision';
-import type { Room } from '../sim/room';
+import type { Room, Solid } from '../sim/room';
+import type { Vec3 } from '../sim/vec';
 
 // Corners, tunnels and the ground beside a wall get less light from the sky than open places do. How much stone is near
 // each place in a room is worked out once and kept in a small block of numbers, which surfaces look up as they are drawn.
@@ -45,20 +46,34 @@ export function shelterOf({ solids }: Pick<Room, 'solids'>): Shelter {
       }
     }
   }
-  const solid = Uint8Array.from(field, (x) => x * 255);
+  const solid = bytes(field);
   // Blurred twice along each axis, which looks around about a metre.
   for (let round = 0; round < 2; round++) {
     for (const step of [1, w, w * h]) {
       const next = new Float32Array(field.length), last = field.length - 1;
-      for (let i = 0; i <= last; i++) {
-        let sum = 0;
-        for (let k = -1; k <= 1; k++) sum += field[Math.min(last, Math.max(0, i + k * step))]!;
-        next[i] = sum / 3;
-      }
+      for (let i = 0; i <= last; i++) next[i] = (field[i < step ? 0 : i - step]! + field[i]! + field[i + step > last ? last : i + step]!) / 3;
       field = next;
     }
   }
-  return { size, from, stone: Uint8Array.from(field, (x) => x * 255), solid };
+  return { size, from, stone: bytes(field), solid };
+}
+
+/** From 0 to 1 becomes 0 to 255. A plain loop is several times faster than `Uint8Array.from`. */
+function bytes(shares: Float32Array): Uint8Array {
+  const all = new Uint8Array(shares.length);
+  for (let i = 0; i < all.length; i++) all[i] = shares[i]! * 255;
+  return all;
+}
+
+/** Metres from a place to the nearest stone. The ground doesn't count, as it is never between two places above it. */
+export function freeAround({ x, y, z }: Vec3, solids: Solid[]): number {
+  let least = Infinity;
+  for (const { min, max, style } of solids) {
+    if (style === 'floor') continue;
+    const wide = Math.max(0, min.x - x, x - max.x), high = Math.max(0, min.y - y, y - max.y), deep = Math.max(0, min.z - z, z - max.z);
+    least = Math.min(least, wide * wide + high * high + deep * deep);
+  }
+  return Math.sqrt(least);
 }
 
 const kept = new WeakMap<Room, THREE.Data3DTexture>();
@@ -96,16 +111,18 @@ float openness(vec3 place, vec3 way) {
   float stone = texture(shelterStone, (place + way * ${AHEAD.toFixed(2)} - shelterFrom) / shelterSpan).r;
   return 1.0 - 0.78 * smoothstep(0.2, 0.72, stone);
 }
-/** How much light gets to a place from a light that lies \`way\` from it: 0 behind a wall, 1 in the open. */
-float reached(vec3 place, vec3 facing, vec3 way) {
+/** How much light gets to a place from a light that lies \`way\` from it and has no stone within \`free\` metres: 0 behind a wall, 1 in the open. */
+float reached(vec3 place, vec3 facing, vec3 way, float free) {
   // It starts a little off the surface, or the stone would shade itself.
   place += facing * 0.3;
   way -= facing * 0.3;
-  float steps = floor(clamp(length(way) / 0.6, 2.0, 14.0)), blocked = 0.0;
+  float far = length(way), steps = floor(clamp(far / 0.6, 2.0, 14.0)), blocked = 0.0;
   // Neighbouring pixels look in slightly different places, which softens the edge of the shade.
   float shift = 0.2 + 0.6 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   for (float i = 0.0; i < steps; i++) {
-    vec3 at = place + way * ((i + shift) / steps) * 0.94;
+    float gone = (i + shift) / steps * 0.94;
+    if (far * (1.0 - gone) < free) break;
+    vec3 at = place + way * gone;
     blocked = max(blocked, textureLod(shelterStone, (at - shelterFrom) / shelterSpan, 0.0).g);
     if (blocked > 0.8) return 0.0;
   }

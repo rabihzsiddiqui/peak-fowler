@@ -4,6 +4,7 @@ import { firstSolidHit } from '../sim/collision';
 import type { Player } from '../sim/game';
 import type { Solid } from '../sim/room';
 import type { Vec3 } from '../sim/vec';
+import { freeAround } from './shelter';
 
 // Spells light up what is around them: walls, floors, hunters and your own hand. Three.js needs new shaders whenever the
 // number of its lights changes, and works out every light for every pixel. These lights are a short list of numbers that
@@ -16,6 +17,8 @@ export const MOST = 10;
 const FARTHEST = 60;
 /** Metres from your eyes that your own hand can be. */
 const ARM = 0.8;
+/** Metres around stone that count as stone in part, for surfaces that look for it. */
+const BLUR = 0.2;
 
 /**
  * How bright a light is, and how many metres it reaches. Ember's blast, which has a light of its own in `eruption.ts`, has 90 and 14, or 150 and 19 when charged.
@@ -112,8 +115,8 @@ export function choose<T extends Shine & Line>(lights: T[], eye: THREE.Vector3, 
 }
 
 // What the shaders receive, as seen from the camera: where each light starts and how far it reaches, the way to its other end
-// and whether walls can be in its way, and its colour and how soft it is. A reach of 0 ends the list. Three.js copies the
-// numbers of plain arrays for each material, but not of typed ones, so every material shares these.
+// and how many metres around it have no stone in them, and its colour and how soft it is. A reach of 0 ends the list. Three.js
+// copies the numbers of plain arrays for each material, but not of typed ones, so every material shares these.
 const starts = new Float32Array(MOST * 4), spans = new Float32Array(MOST * 4), colors = new Float32Array(MOST * 4);
 // It draws its standard materials with the shader called physical.
 Object.assign(THREE.ShaderLib.physical.uniforms, { spellFrom: { value: starts }, spellSpan: { value: spans }, spellColor: { value: colors } });
@@ -155,6 +158,8 @@ export class SpellLights {
   private chosen: Light[] = [];
   private eye = new THREE.Vector3();
   private view = new THREE.Matrix4();
+  /** Everything that can be in the way of light. */
+  private solids: Solid[] = [];
 
   /** Forgets everything from the last game. */
   clear(): void {
@@ -178,8 +183,9 @@ export class SpellLights {
   }
 
   /** Call once a frame, after everything that shines has said so and the camera is in place. */
-  update(camera: THREE.Camera, dt: number): void {
+  update(camera: THREE.Camera, dt: number, solids: Solid[]): void {
     const { eye } = this, lights: Light[] = this.steady;
+    this.solids = solids;
     eye.setFromMatrixPosition(camera.matrixWorld);
     this.view.copy(camera.matrixWorldInverse);
     for (const flash of this.flashes) lights.push({ ...flash, strength: flash.strength * (1 - flash.age / flash.seconds) ** 2 });
@@ -199,22 +205,22 @@ export class SpellLights {
   }
 
   /** Call before your own hand is drawn over the arena. What shines on it is only what gets there past the walls. */
-  onHand(solids: Solid[]): void {
-    const { eye } = this, near = new THREE.Vector3();
+  onHand(): void {
+    const { eye, solids } = this, near = new THREE.Vector3();
     const gets = (light: Light) => light.own !== undefined || (nearest(light, eye, near).distanceTo(eye) < light.reach + ARM && firstSolidHit(near, eye, solids) === null);
     this.give(this.chosen.filter(gets).map((light) => (light.own === undefined ? light : { ...light, strength: light.own, soft: SOFT })).filter(({ strength }) => strength > 0.05));
   }
 
   /** Hands these lights to all surfaces that are drawn from now on. */
   private give(lights: Light[]): void {
-    const { eye, view } = this, from = new THREE.Vector3(), span = new THREE.Vector3();
+    const { eye, view, solids } = this, from = new THREE.Vector3(), span = new THREE.Vector3();
     lights.forEach((light, i) => {
       from.copy(light.from).applyMatrix4(view).toArray(starts, i * 4);
       span.copy(light.to).applyMatrix4(view).sub(from).toArray(spans, i * 4);
       const left = 1 - THREE.MathUtils.smoothstep(Math.min(light.from.distanceTo(eye), light.to.distanceTo(eye)), FARTHEST * 0.7, FARTHEST);
       starts[i * 4 + 3] = light.reach;
-      // Your own light is so close to your eyes that you see whatever it gets to, and nothing that it doesn't.
-      spans[i * 4 + 3] = light.own === undefined ? 1 : 0;
+      // To look for walls takes long, so surfaces only do it outside of this. Your own light is so close to your eyes that you see whatever it gets to, and nothing that it doesn't.
+      spans[i * 4 + 3] = light.own !== undefined ? FARTHEST : light.from.equals(light.to) ? freeAround(light.from, solids) - BLUR : 0;
       light.color.clone().multiplyScalar(light.strength * left).toArray(colors, i * 4);
       colors[i * 4 + 3] = light.soft ?? SOFT;
     });

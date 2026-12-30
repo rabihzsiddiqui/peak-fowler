@@ -58,14 +58,14 @@ describe('light from spells', () => {
   it('gives surfaces nothing while it is off, and lets flashes fade while it is on', () => {
     const lights = new SpellLights();
     lights.shine({ x: 0, y: 0, z: -3 }, 0xffffff, { strength: 10, reach: 5 });
-    lights.update(camera, 0.1);
+    lights.update(camera, 0.1, []);
     expect(reaches()[0]).toBe(0);
 
     lights.on = true;
     lights.flash({ x: 0, y: 0, z: -3 }, 0xffffff, { strength: 10, reach: 5, seconds: 0.25 });
     const brightness: number[] = [];
     for (let i = 0; i < 4; i++) {
-      lights.update(camera, 0.1);
+      lights.update(camera, 0.1, []);
       brightness.push(reaches()[0] ? uniforms.spellColor!.value[0] : 0);
     }
     expect(brightness[0]).toBeCloseTo(10);
@@ -77,10 +77,10 @@ describe('light from spells', () => {
     const lights = new SpellLights();
     lights.on = true;
     for (let i = 0; i < 30; i++) lights.flash({ x: 0, y: 0, z: -3 - i }, 0xffffff, { strength: 10, reach: 5, seconds: 1 });
-    lights.update(camera, 0.1);
+    lights.update(camera, 0.1, []);
     expect(reaches().every((reach) => reach > 0)).toBe(true);
     lights.on = false;
-    lights.update(camera, 0.1);
+    lights.update(camera, 0.1, []);
     expect(reaches()[0]).toBe(0);
   });
 
@@ -88,11 +88,11 @@ describe('light from spells', () => {
     const lights = new SpellLights();
     lights.on = true;
     lights.shine({ x: 0, y: 0, z: 8 }, 0xffffff, { strength: 10, reach: 5 });
-    lights.update(camera, 0.1);
+    lights.update(camera, 0.1, []);
     expect(reaches()[0]).toBe(0);
     // Behind you too, but near enough to reach what is in front of you.
     lights.shine({ x: 0, y: 0, z: 3 }, 0xffffff, { strength: 10, reach: 5 });
-    lights.update(camera, 0.1);
+    lights.update(camera, 0.1, []);
     expect(reaches()[0]).toBe(5);
   });
 
@@ -103,9 +103,9 @@ describe('light from spells', () => {
     const show = (own: number, solids: Solid[]) => {
       lights.shine({ x: 0.2, y: -0.2, z: -0.5 }, 0xffffff, { strength: 12, reach: 6 }, own);
       lights.shine({ x: 0, y: 0, z: -4 }, 0xffffff, { strength: 3, reach: 6 });
-      lights.update(camera, 0.1);
+      lights.update(camera, 0.1, solids);
       expect(reaches().slice(0, 3)).toEqual([6, 6, 0]);
-      lights.onHand(solids);
+      lights.onHand();
       return reaches().indexOf(0);
     };
     // The other light still gets to it when it waits there, and both do once it is charged.

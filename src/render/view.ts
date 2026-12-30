@@ -736,14 +736,14 @@ export class View {
       puff.mesh.material.opacity = 0.85 * (1 - t);
     }
 
-    this.spellLights.update(this.camera, step);
+    this.spellLights.update(this.camera, step, game.room.solids);
 
     const handed = !this.outside && this.inside && you.health > 0;
     this.waver(handed);
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     if (handed) {
-      this.spellLights.onHand(game.room.solids);
+      this.spellLights.onHand();
       this.renderer.clearDepth();
       this.renderer.render(this.armScene, this.armCamera);
     }
