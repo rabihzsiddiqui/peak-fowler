@@ -14,7 +14,7 @@ import { blowOf, forced, Heft, quiver, Taken, Trailing } from './heft';
 import { type HandIdle, handIdle, Idle } from './idle';
 import { HandChain } from './jewellery';
 import { kindle, LOB, lobDrawn, lobHand, lobKindled } from './lob';
-import { atPeak, glowSprite, magicColour, OVERCHARGED, shaded, SKIN, SPELL_COLOURS, surface } from './palette';
+import { atPeak, glowSprite, magicColour, OVERCHARGED, SPELL_COLOURS } from './palette';
 import { GOLDEN } from './radiance';
 import { burst, pain, RECOILED, recoilOf } from './recoil';
 import { Sleeve } from './sleeve';
@@ -88,7 +88,7 @@ const GESTURES: Record<SpellId, Gesture> = {
     wrist: [0.37, 0.13],
     roll: -0.17,
     offset: [0, 0, 0],
-    digits: [finger(0.36, 0.27, 0.3, -0.24, 0.22), finger(0.35, 0.13, 0.06, 0.07), finger(1.08, 1.5, 0.75, 0.02), finger(1.2, 1.6, 0.8), finger(1.25, 1.6, 0.8, -0.05)],
+    digits: [finger(0.36, 0.27, 0.3, -0.24, 0.22), finger(0.35, 0.13, 0.06, 0.07), finger(1.3, 1.82, 1.05, 0.02), finger(1.36, 1.88, 1.05), finger(1.36, 1.82, 0.95, -0.05)],
     glow: 0.034,
     behind: 0,
     cast: { back: 0, lift: 0, flick: 0 },
@@ -300,9 +300,8 @@ export class CastingArm {
     this.idle = new Idle(hunter, REST.first, REST.every);
     if (hunter === 'tusk') this.hand = new TuskHand();
     else {
-      const hand = (this.hand = new Hand(0xffffff, 0xf2c4b6)), ray = surfaceRay(hand.skin.geometry);
+      const hand = (this.hand = new Hand(!!cloth)), ray = surfaceRay(hand.skin.geometry);
       if (cloth) hand.root.add((this.sleeve = new Sleeve(hand, cloth, ray)).mesh);
-      else hand.root.add(shaded(new THREE.Mesh(hand.forearm(), surface(SKIN.kestrel, { roughness: 0.52, rim: 0.35 }))));
       this.chain = new HandChain(hand, ray, this.sleeve);
     }
     this.cup = cup(this.hand, HANDS[hunter].gestures.ember, size);
@@ -441,7 +440,7 @@ export class CastingArm {
     if (this.heavy) this.heave(p, goal, carried, idle, drawn, closing, aspect, dt);
     else this.swing(p, goal, carried, idle, drawn, closing, aspect, dt);
 
-    if (this.hand instanceof TuskHand) this.hand.settle();
+    this.hand.settle();
     this.group.updateMatrixWorld(true);
     this.sleeve?.update();
     this.chain?.update();

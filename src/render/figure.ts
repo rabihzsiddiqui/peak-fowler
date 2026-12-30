@@ -49,6 +49,8 @@ export interface Figure {
   eyes?: THREE.Object3D;
   /** A hunter as they see themselves. */
   own?: OwnView;
+  /** Where their legs are in two steps, in radians: at 0 the right knee is furthest ahead, at half a turn the left one. */
+  inStep?: number;
   /** What a long sleeve is made of, for the arm that is seen in first person. */
   sleeve?(): Cloth;
   /** Called when the player casts, so the arm can strike. `force` is how hard a Bolt is thrown. */

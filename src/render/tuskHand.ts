@@ -12,7 +12,8 @@ import { threes, toBytes } from './body';
 import { shaded, surface } from './palette';
 
 // Tusk's own right hand and forearm in first person, made by tools/bake-tusk-hand.mjs. With no rotation it lies palm down,
-// fingers along -z, with the wrist at the origin. It moves in the same way as Kestrel's in hand.ts.
+// fingers along -z, with the wrist at the origin. It moves in the same way as Kestrel's in hand.ts. The hands of his body are
+// the same ones, see tools/tusk-body-hands.mjs, and `handsLook` is what they are drawn with.
 
 type Turn = [number, number, number, number];
 
@@ -113,6 +114,36 @@ function detailed({ colour, across, upward, rough }: Pictures, rim: number, meta
   };
   material.customProgramCacheKey = () => `${key}detailed${hollow}`;
   return material;
+}
+
+/** On the leather's picture the gold band lies below this. */
+const BAND = 0.945;
+/** How bright his skin is on its picture, on average. */
+const SKIN_TONE = 0.113;
+/** What the hands and bracers of his body are drawn with: the same pictures as the hand in front of his eyes. A `pale` hide has this colour instead, and keeps its dark claws. */
+export function handsLook(pale?: THREE.Color): { hands: THREE.MeshStandardMaterial; bracers: THREE.MeshStandardMaterial } {
+  if (!model) throw new Error('Call loadTuskHand first');
+  const bracers = detailed(model.leather, 0.3), before = bracers.onBeforeCompile, key = bracers.customProgramCacheKey();
+  // Leather and gold are one shape there.
+  bracers.onBeforeCompile = (shader, renderer) => {
+    before.call(bracers, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>', `float metalnessFactor = 0.85 * step(${BAND}, vMapUv.y);`);
+  };
+  bracers.customProgramCacheKey = () => `${key}gilded`;
+  const hands = detailed(model.skin, 0.1);
+  if (pale) {
+    const dress = hands.onBeforeCompile, own = hands.customProgramCacheKey();
+    hands.onBeforeCompile = (shader, renderer) => {
+      dress.call(hands, shader, renderer);
+      shader.uniforms.pale = { value: pale };
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 pale;').replace('#include <map_fragment>', `#include <map_fragment>
+      // Skin is far redder than horn.
+      float ruddy = smoothstep(0.35, 0.6, 1.0 - diffuseColor.b / max(diffuseColor.r, 0.001));
+      diffuseColor.rgb = mix(diffuseColor.rgb, pale * min(1.25, pow(luminance(diffuseColor.rgb) / ${SKIN_TONE}, 0.6)), ruddy);`);
+    };
+    hands.customProgramCacheKey = () => `${own}pale`;
+  }
+  return { hands, bracers };
 }
 
 const JOINTS = 3;

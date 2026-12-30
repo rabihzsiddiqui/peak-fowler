@@ -60,19 +60,17 @@ describe('your own body', () => {
     expect(skirt.uOwn.value).toBe(1);
   });
 
-  it.each(HUNTERS)('gives both hands of %s, and only those, another colour where it is asked to', (_, data, away, kept) => {
+  it.each(HUNTERS)('gives a part of %s, and only that, another colour where it is asked to', (_, data, away, kept) => {
     const { group, body, worn } = wear(data, [...away, ...kept]), own = new OwnView(body, group), [bare, other] = kept.map((name) => worn[name]!);
-    own.tintHands(bare!, new THREE.Color(0.5, 0.4, 0.3));
-    expect(own.drawing(bare!).uHandTint.value.toArray()).toEqual([0.5, 0.4, 0.3]);
-    expect(own.drawing(other!).uHandTint.value.toArray()).toEqual([1, 1, 1]);
-    const { x, y } = own.uniforms.uHands.value, hands = [...body.bones.keys()].filter((name) => Math.floor((body.number(name) < 32 ? x : y) / 2 ** (body.number(name) % 32)) % 2 === 1);
-    expect(hands.sort()).toEqual([...body.bones.keys()].filter((name) => /^(hand|thumb|index|middle|ring|pinky)/.test(name)).sort());
+    own.tint(bare!, new THREE.Color(0.5, 0.4, 0.3));
+    expect(own.drawing(bare!).uOwnTint.value.toArray()).toEqual([0.5, 0.4, 0.3]);
+    expect(own.drawing(other!).uOwnTint.value.toArray()).toEqual([1, 1, 1]);
   });
 
   it('comes into view from the ground up as you look further down', () => {
     const { group, body } = wear(kestrelData, []), own = new OwnView(body, group), { uOwn, uOwnEdge } = own.uniforms;
     // Looking straight ahead, a view of 68 degrees reaches 34 below the horizon, and 42.5 on an upright phone.
-    for (const hunter of ['kestrel', 'tusk'] as const) expect([34, 42.5, 80].map((reach) => looksDown(reach, hunter))).toEqual([false, false, true]);
+    expect([34, 42.5, 80].map(looksDown)).toEqual([false, false, true]);
     const edges = [55, 65, 75, 90, 110].map((reach) => (own.look(reach), THREE.MathUtils.radToDeg(uOwnEdge.value)));
     edges.slice(1).forEach((edge, i) => expect(edge).toBeLessThan(edges[i]!));
     // The first of it is at the lower edge of the picture, so nothing pops up in the middle.
