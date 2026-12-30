@@ -929,11 +929,11 @@ export class View {
   private gleam(game: Game, p: Player, dt: number): void {
     const { gleam, hunter } = this.avatars[p.id]!, { light, color } = gleam, seen = this.seenAs(p), lit = p.health > 0 && !p.inForm;
     // Through your own eyes it is the spell in your own hand that you see, and not the one in the hand of your body.
-    const own = !p.id && this.inside && !this.outside, glow = lit ? (own ? this.arm.glow * (1 - this.lowered) * YOURS : hunter.glow!) : 0;
+    const own = !p.id && this.inside && !this.outside, glow = lit ? (own ? this.arm.glow * (1 - this.lowered) * YOURS : hunter.glow ?? 0) : 0;
     const { strength, reach, soft } = heldLight(seen), soon = 1 - Math.exp(-dt * 14), before = light.strength;
-    light.strength += (strength * glow - before) * soon;
+    light.strength += (strength * glow * SKIES[this.theme].spells - before) * soon;
     light.reach += (reach - light.reach) * soon;
-    light.soft += (soft! - light.soft) * soon;
+    light.soft += (soft - light.soft) * soon;
     gleam.hand += (chargeLight(seen) * Math.min(1, glow) - gleam.hand) * soon;
     color.lerp(seen.spell === 'ember' ? GLEAM.set(FIRELIGHT) : magicColour(seen, GLEAM), before < 0.1 ? 1 : soon);
     if (light.strength < 0.1) return;

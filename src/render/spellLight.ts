@@ -36,7 +36,7 @@ export type Flash = Shine & { seconds: number };
 const SOFT = 0.35;
 
 const { lerp } = THREE.MathUtils;
-const mix = (a: Shine, b: Shine, t: number): Shine => ({ strength: lerp(a.strength, b.strength, t), reach: lerp(a.reach, b.reach, t), soft: lerp(a.soft ?? SOFT, b.soft ?? SOFT, t) });
+const mix = (a: Shine, b: Shine, t: number): Required<Shine> => ({ strength: lerp(a.strength, b.strength, t), reach: lerp(a.reach, b.reach, t), soft: lerp(a.soft ?? SOFT, b.soft ?? SOFT, t) });
 
 /** Spells in flight, from the weakest to the strongest. */
 const FLYING = {
@@ -48,8 +48,8 @@ const LANDED = { quick: { strength: 17, reach: 7 }, full: { strength: 42, reach:
 /** One of the bird's seeds as it lies waiting, from the start to the moment it bursts, and the burst for each metre that it hurts. */
 const SEED = { fresh: { strength: 5, reach: 4 }, ripe: { strength: 15, reach: 6 }, burst: { strength: 27, reach: 5.2, seconds: 0.6 } };
 /** The light of a spell that only waits in the hand. It is soft, so that it spreads over the place around them. A flame gives off the most, and yellow light looks brighter than blue. */
-export const WAITING: Record<SpellId, Shine> = {
-  bolt: { strength: 12, reach: 6, soft: 1.2 }, ember: { strength: 20, reach: 7, soft: 1.2 }, ray: { strength: 8, reach: 6, soft: 1.2 },
+export const WAITING: Record<SpellId, Required<Shine>> = {
+  bolt: { strength: 16, reach: 6, soft: 1.2 }, ember: { strength: 22, reach: 7, soft: 1.2 }, ray: { strength: 8, reach: 6, soft: 1.2 },
 };
 /** The light of a charge in the hand, from its first glimmer to a full one, on the way to gold, and once it is gold. It stays about as bright as the spell is in flight. */
 const HELD = {
@@ -67,18 +67,18 @@ export const flightLight = ({ kind, charge, over, burn }: { kind: 'bolt' | 'embe
   kind === 'ember' ? mix(FLYING.ember, FLYING.charged, burn ? charge : 0) : over ? FLYING.gold : mix(FLYING.quick, FLYING.full, charge);
 
 /** What a hand gives off with a spell in it: a little while it waits there, and more and more as it is charged. */
-export function heldLight({ spell, charge, over }: Pick<Player, 'spell' | 'charge' | 'over'>): Shine {
+export function heldLight({ spell, charge, over }: Pick<Player, 'spell' | 'charge' | 'over'>): Required<Shine> {
   return charged(spell, charge, over, WAITING[spell]) ?? WAITING[spell];
 }
 
 /** How much of it falls on your own hand in first person, which has a light of its own for a spell that waits there. */
 export const chargeLight = ({ spell, charge, over }: Pick<Player, 'spell' | 'charge' | 'over'>): number => (spell === 'ray' ? 0 : charged(spell, charge, over, HELD[spell].start)?.strength ?? 0);
 
-function charged(spell: SpellId, charge: number, over: number, start: Shine): Shine | undefined {
+function charged(spell: SpellId, charge: number, over: number, start: Shine): Required<Shine> | undefined {
   if (spell === 'ray' || charge < GLIMMER) return undefined;
   if (charge < 1) return mix(start, HELD[spell].full, (charge - GLIMMER) / (1 - GLIMMER));
-  if (spell === 'ember') return HELD.ember.peak;
-  return over < 1 ? mix(HELD.bolt.full, HELD.bolt.brimming, over) : HELD.bolt.gold;
+  const { full } = HELD[spell], [after, much] = spell === 'ember' ? [HELD.ember.peak, 1] : over < 1 ? [HELD.bolt.brimming, over] : [HELD.bolt.gold, 1];
+  return mix(full, after, much);
 }
 
 export function landingLight({ charge, over, body }: { charge: number; over: boolean; body: boolean }): Flash {

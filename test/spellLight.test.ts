@@ -44,6 +44,10 @@ describe('light from spells', () => {
         expect(chargeLight(charges[i]!)).toBeGreaterThan(chargeLight(charges[i - 1]!));
       }
     }
+    // Nothing about it may ever be missing, or it would stay dark from then on.
+    for (const spell of ['bolt', 'ember', 'ray'] as const) {
+      for (const charge of [0, 0.05, 0.5, 1]) for (const over of [0, 0.5, 1]) for (const part of ['strength', 'reach', 'soft'] as const) expect(heldLight(held(spell, charge, over))[part]).toBeGreaterThan(0);
+    }
     // A spell that waits lights up its hand by itself.
     for (const spell of ['bolt', 'ember', 'ray'] as const) expect(chargeLight(held(spell, 0.05))).toBe(0);
     expect(chargeLight(held('ray', 1))).toBe(0);
