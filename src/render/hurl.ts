@@ -4,10 +4,11 @@ import type { Stance } from './stance';
 import { type Wind, windOf } from './windup';
 
 /*
- * How a heavy body handles fire, seen from outside. A whole flame burns on the palm, a metre tall by the time it is fully
- * charged, so the hand stays out to the side with nothing but air above it, and the fire never touches him.
+ * How a heavy body handles fire, seen from outside. A whole flame burns on the palm, so the hand stays out to the side with
+ * nothing but air above it, and the fire never touches him.
  *
- * Charging, he bends down, heaves the fire up beside his shoulder like a boulder and holds the other claw out at his target.
+ * Charging, he bends down, curls the fire up beside his shoulder and holds the other claw out at his target. Both elbows
+ * stay well bent, and his chest stays towards the target: an arm that reaches far up would twist all of him away from it.
  * The more fire there is, the deeper it presses him into his knees. Then he hurls it with everything he has: the hips go
  * first, the chest and the elbow after them, and the hand last, over the top. The free arm pulls back against it.
  */

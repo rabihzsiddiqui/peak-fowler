@@ -523,11 +523,11 @@ export class View {
       if (e.type === 'shock') this.shock(e, game);
       // What sends out his shockwave has stopped him dead, and the wind with him.
       if (e.type === 'shock' && e.by === 0) this.gust = 0;
-      // From outside, a flash tells everyone that Tusk's fire is ready.
+      // From outside, a flash tells everyone that Tusk's fire is ready. It goes along with him, so that he never runs through it.
       if (e.type === 'charged' && e.spell === 'ember' && (e.by !== 0 || this.outside)) {
-        const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3());
-        this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 1.6 });
-        this.sparks.spray(24, hand, CINDER);
+        const hand = this.avatars[e.by]!.hunter.focus!.getWorldPosition(new THREE.Vector3()), along = game.players[e.by]!.vel;
+        this.sparks.spray(1, hand, { ...FLASH, color: FIRE, size: 1.6, along });
+        this.sparks.spray(24, hand, { ...CINDER, along });
       }
       if (e.type === 'burst') this.bolts[game.players[e.by]!.hunter].land(e.pos);
       if (e.type === 'burst') this.spellLights.flash(e.body ? e.pos : this.clearOf(e.pos, game, eyeOf(game.players[e.by]!)), e.over ? OVERCHARGED : SPELL_COLOURS.bolt, landingLight(e));
