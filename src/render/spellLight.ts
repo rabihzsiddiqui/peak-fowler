@@ -100,6 +100,8 @@ interface Light extends Shine {
   color: THREE.Color;
   /** Set for the light of the spell in your own hand, in first person: how bright it is on that hand. */
   own?: number;
+  /** What the hand that holds it keeps in the dark, from `heldBy`. */
+  held?: THREE.Vector4;
 }
 
 type Line = { from: THREE.Vector3; to: THREE.Vector3 };
@@ -115,9 +117,11 @@ export function choose<T extends Shine & Line>(lights: T[], eye: THREE.Vector3, 
 }
 
 // What the shaders receive, as seen from the camera: where each light starts and how far it reaches, the way to its other end
-// and how many metres around it have no stone in them, and its colour and how soft it is. A reach of 0 ends the list. Three.js
-// copies the numbers of plain arrays for each material, but not of typed ones, so every material shares these.
-const starts = new Float32Array(MOST * 4), spans = new Float32Array(MOST * 4), colors = new Float32Array(MOST * 4);
+// and how many metres around it have no stone in them, and its colour and how soft it is. A reach of 0 ends the list. Stone
+// also gets to know what is in the shade of the hand that holds it, in the space of the arena. Three.js copies the numbers of
+// plain arrays for each material, but not of typed ones, so every material shares these.
+const starts = new Float32Array(MOST * 4), spans = new Float32Array(MOST * 4), colors = new Float32Array(MOST * 4), holds = new Float32Array(MOST * 4);
+export const HOLDS = { spellHeld: { value: holds } };
 // It draws its standard materials with the shader called physical.
 Object.assign(THREE.ShaderLib.physical.uniforms, { spellFrom: { value: starts }, spellSpan: { value: spans }, spellColor: { value: colors } });
 
@@ -156,6 +160,9 @@ export class SpellLights {
   private steady: Light[] = [];
   /** What lights up the arena in this frame, and where the view is. */
   private chosen: Light[] = [];
+  get shown(): readonly Light[] {
+    return this.chosen;
+  }
   private eye = new THREE.Vector3();
   private view = new THREE.Matrix4();
   /** Everything that can be in the way of light. */
@@ -169,11 +176,11 @@ export class SpellLights {
     starts.fill(0);
   }
 
-  /** Lights a place for this one frame. `own` is for the spell in your own hand, in first person: how bright it is on that hand. */
-  shine(at: Vec3, color: THREE.ColorRepresentation, { strength, reach, soft }: Shine, own?: number): void {
+  /** Lights a place for this one frame. `held` is for a spell in someone's hand, and `own` for the one in yours, in first person: how bright it is on that hand. */
+  shine(at: Vec3, color: THREE.ColorRepresentation, { strength, reach, soft }: Shine, held?: THREE.Vector4, own?: number): void {
     if (!this.on) return;
     const place = new THREE.Vector3().copy(at);
-    this.steady.push({ from: place, to: place, color: new THREE.Color(color), strength, reach, soft, own });
+    this.steady.push({ from: place, to: place, color: new THREE.Color(color), strength, reach, soft, held, own });
   }
 
   /** Lights a place, or everything between two, and fades. */
@@ -223,9 +230,10 @@ export class SpellLights {
       spans[i * 4 + 3] = light.own !== undefined ? FARTHEST : light.from.equals(light.to) ? freeAround(light.from, solids) - BLUR : 0;
       light.color.clone().multiplyScalar(light.strength * left).toArray(colors, i * 4);
       colors[i * 4 + 3] = light.soft ?? SOFT;
+      (light.held ?? FREE).toArray(holds, i * 4);
     });
     if (lights.length < MOST) starts[lights.length * 4 + 3] = 0;
   }
 }
 
-const FRUSTUM = new THREE.Frustum(), VIEW = new THREE.Matrix4(), SPHERE = new THREE.Sphere();
+const FRUSTUM = new THREE.Frustum(), VIEW = new THREE.Matrix4(), SPHERE = new THREE.Sphere(), FREE = new THREE.Vector4(0, 0, 0, 0);

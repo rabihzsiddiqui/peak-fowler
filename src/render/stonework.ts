@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type { Solid } from '../sim/room';
 import { blotches, relief, RELIEF_SPAN, type Relief, type ReliefKind } from './relief';
 import { SHELTER as ROOM, SHELTER_LOOKUP } from './shelter';
+import { SILHOUETTE_LOOKUP, SILHOUETTES } from './silhouette';
 import type { Sky } from './sky';
+import { HOLDS, MOST } from './spellLight';
 import ReliefWorker from './relief.worker?worker&inline';
 
 /** Phones get smaller pictures: a quarter of the memory, and their screens would not show the difference. */
@@ -164,6 +166,14 @@ void carve() {
   sunlit = 1.0 - 0.8 * smoothstep(0.02, 0.22, blocked) * much / ${DEEP};
 }`;
 
+/** How much of a spell's light gets to a place. It looks for walls last, as that takes longest. */
+const SHED = /* glsl */ `
+uniform vec4 spellHeld[${MOST}];
+float shed(vec3 place, vec3 facing, vec3 way, vec4 held, int near, float free) {
+  float left = passed(place, facing, way, held, near);
+  return left < 0.02 ? 0.0 : left * reached(place, facing, way, free);
+}`;
+
 /** Stone or wood with real relief. Its colour, shine and shape vary from point to point, and stone is damp in places. */
 export function weathered(kind: ReliefKind, tint: number, { damp = 0 } = {}): THREE.MeshStandardMaterial {
   const { colour, normal, detail } = maps(kind);
@@ -171,12 +181,12 @@ export function weathered(kind: ReliefKind, tint: number, { damp = 0 } = {}): TH
     color: tint, map: colour, normalMap: normal, roughnessMap: detail, roughness: 1, metalness: 1,
     normalScale: new THREE.Vector2(STEEP, STEEP), envMapIntensity: 1.35,
   });
-  // Walls keep the light of spells from what is behind them.
-  material.defines!['SPELL_SHADE(way, i)'] = 'reached(vPlace, normalize(vWay), way * mat3(viewMatrix), spellSpan[i].w)';
+  // Walls keep the light of spells from what is behind them, and so do bodies.
+  material.defines!['SPELL_SHADE(way, i)'] = 'shed(vPlace, normalize(vWay), way * mat3(viewMatrix), spellHeld[i], spellNear[i], spellSpan[i].w)';
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       weather: { value: weatherMap() }, carvedDepth: depth, sunFrom: sun, fromGround: ground,
-      shelterStone: ROOM.stone, shelterFrom: ROOM.from, shelterSpan: ROOM.span,
+      shelterStone: ROOM.stone, shelterFrom: ROOM.from, shelterSpan: ROOM.span, ...SILHOUETTES, ...HOLDS,
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPlace, vWay;')
@@ -190,6 +200,8 @@ export function weathered(kind: ReliefKind, tint: number, { damp = 0 } = {}): TH
         varying vec3 vPlace, vWay;
         float open;
         ${SHELTER_LOOKUP}
+        ${SILHOUETTE_LOOKUP}
+        ${SHED}
         ${CARVED.replace('SPAN', RELIEF_SPAN[kind].toFixed(1))}`)
       .replace('#include <roughnessmap_pars_fragment>\n#include <metalness', '#include <metalness')
       .replace(

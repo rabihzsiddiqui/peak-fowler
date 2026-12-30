@@ -12,7 +12,7 @@ import { Ember, wearHide } from './tusk';
 import { AIRBORNE, flightOf, headingOf, stretchOf } from './tuskChange';
 
 /** Its parts, matched with Tusk's in tusk.ts. */
-const ANATOMY: Anatomy = {
+export const ANATOMY: Anatomy = {
   torso: { bone: 'body', at: [0, 0.6, 0.13], size: [0.68, 0.94, 0.6], tilt: -Math.PI / 2 },
   head: { bone: 'head', at: [0, 0.59, -0.55], size: [0.42, 0.48, 0.56], tilt: -0.3 },
 };

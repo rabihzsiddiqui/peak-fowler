@@ -119,7 +119,7 @@ export const STYLE: Style = {
 const STILL = new THREE.Quaternion();
 
 /** His parts, matched with the boar's in boar.ts. His arms become its front legs. */
-const ANATOMY: Anatomy = {
+export const ANATOMY: Anatomy = {
   torso: { bone: 'spine_02', at: [0, 1.21, -0.05], size: [0.56, 0.74, 0.48] },
   head: { bone: 'head', at: [0, 1.67, -0.14], size: [0.26, 0.35, 0.46] },
 };

@@ -50,7 +50,7 @@ const RUMP = 0.4 * SIZE;
 const TRAILING = { down: 0.045, back: 0.235, toes: -2.5 };
 
 /** Its parts, matched with Kestrel's in hero.ts. */
-const ANATOMY: Anatomy = {
+export const ANATOMY: Anatomy = {
   torso: { bone: 'body', at: [0, 0, 0], size: [0.24, 0.47, 0.21], tilt: -Math.PI / 2 },
   head: { bone: 'head', at: [0, 0.045, -0.315], size: [0.17, 0.2, 0.22] },
   tail: { bone: 'tail', at: [0, 0.01, 0.42], size: [0.24, 0.36, 0.06], tilt: -Math.PI / 2 },

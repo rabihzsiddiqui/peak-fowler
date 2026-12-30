@@ -116,7 +116,7 @@ const CARRIED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', ...['l', 'r'].fla
 const HEAD = 1.106;
 
 /** Her parts, matched with the falcon's in bird.ts. Her hair counts as part of her head, and her skirt becomes the tail. */
-const ANATOMY: Anatomy = {
+export const ANATOMY: Anatomy = {
   torso: { bone: 'spine_02', at: [0, 1.15, -0.015], size: [0.25, 0.6, 0.2] },
   head: { bone: 'head', at: [0, 1.64, -0.01], size: [0.2, 0.24, 0.23] },
   tail: { bone: 'pelvis', at: [0, 0.66, 0.08], size: [0.5, 0.8, 0.46] },
