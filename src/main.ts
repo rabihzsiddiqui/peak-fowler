@@ -7,7 +7,7 @@ import { Controls } from './input/controls';
 import { setupDesktop } from './input/desktop';
 import { followGamepads, Gamepads } from './input/gamepads';
 import { learnKeyboard, MAKES, markOf } from './input/keycaps';
-import { Rumble, shakeOf } from './input/rumble';
+import { ChargeFeel, Rumble, shakeOf } from './input/rumble';
 import { StickAim } from './input/stickAim';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
@@ -46,6 +46,7 @@ const music = new Music();
 const debugCamera = new DebugCamera();
 const stickAim = new StickAim();
 const rumble = new Rumble();
+const chargeFeel = new ChargeFeel();
 let playing = false;
 /** Whether a finger was used last, and not a mouse. */
 let touching = matchMedia('(pointer: coarse)').matches;
@@ -435,8 +436,9 @@ function tick(): void {
   view.handle(game);
   sound.handle(game);
   hud.handle(game, settings.killText);
-  const shake = onPad && settings.pad.rumble ? shakeOf(game) : undefined;
+  const shaking = onPad && settings.pad.rumble, shake = shaking ? shakeOf(game) : undefined;
   if (shake) rumble.play(shake);
+  rumble.hold(shaking ? chargeFeel.feel(game.players[0]!) : undefined);
 }
 
 let last = performance.now();
