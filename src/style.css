@@ -2345,7 +2345,7 @@ body:not(.touch) .touch-help {
 }
 
 /* High enough to say more about the hunters. */
-@container (min-aspect-ratio: 9/10) and (max-width: 1200px) and (((min-height: 460px) and (min-width: 800px)) or ((min-height: 560px) and (min-width: 700px))) {
+@container (min-aspect-ratio: 9/10) and (max-width: 1200px) and (((min-height: 490px) and (min-width: 800px)) or ((min-height: 560px) and (min-width: 700px))) {
   #menu:is([data-page='match'], [data-page='standings']) {
     --rows: 6.9;
   }
