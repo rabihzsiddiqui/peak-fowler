@@ -17,7 +17,7 @@ import { loadSkies } from './render/sky';
 import { loadTuskHand } from './render/tuskHand';
 import { loadStone } from './render/stonework';
 import { View } from './render/view';
-import { followFingers } from './screen';
+import { followFingers, phone } from './screen';
 import { loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
 import { createGame, IDLE, lineUp, stepGame, TICK, type Game } from './sim/game';
@@ -162,7 +162,7 @@ document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && !touching) pause();
 });
 // The page lies the same way on the phone before and after, so a match goes on. Only the thumbs have to land again.
-matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
+phone.addEventListener('change', (e) => {
   if (!touching) return;
   if (e.matches && !settings.sideways) pause();
   else touch.reset();

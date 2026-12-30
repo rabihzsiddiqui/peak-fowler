@@ -5,7 +5,10 @@
 
 import { clamp } from './sim/vec';
 
-const phone = matchMedia('(orientation: portrait) and (pointer: coarse)');
+const UPRIGHT = 9 / 10; // Foldables can be nearly square. Those stay as they are, and get the wide layout.
+
+/** A touchscreen that is held upright. */
+export const phone = matchMedia('(max-aspect-ratio: 9/10) and (pointer: coarse)');
 
 /** Whether the page lies on its side. Players can turn that off. */
 export const turned = (): boolean => phone.matches && !document.documentElement.classList.contains('upright');
@@ -14,6 +17,12 @@ export const turned = (): boolean => phone.matches && !document.documentElement.
 export function screenSize(): { width: number; height: number } {
   const { innerWidth, innerHeight } = window;
   return turned() ? { width: innerHeight, height: innerWidth } : { width: innerWidth, height: innerHeight };
+}
+
+/** Whether the page is higher than wide, which has a layout of its own. */
+export function upright(): boolean {
+  const { width, height } = screenSize();
+  return width / height <= UPRIGHT;
 }
 
 /** Where on the page a finger or the mouse is. */
