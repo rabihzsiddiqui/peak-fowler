@@ -26,6 +26,8 @@ const BUILDUPS = {
 };
 /** Hawk and Ivory are as good as twins of Kestrel and Tusk, so a slightly deeper voice tells them apart. */
 const TWIN = 0.93;
+/** The sounds of the menu's buttons. */
+const MENU = /\/(press|start)(-\d+)?\.wav$/;
 /** Gain at full volume. */
 const LOUDEST = 0.25;
 
@@ -101,6 +103,12 @@ export class Sound {
   /** Downloads every sound ahead of time. */
   prepare(): void {
     for (const address of Object.values(FILES)) download(address).catch(() => {});
+    // The click that lets sound begin is on a button that should be heard, so those are unpacked before there is any sound.
+    try {
+      void this.unpack(new OfflineAudioContext(1, 1, 48000), (path) => MENU.test(path));
+    } catch {
+      // The buttons stay silent.
+    }
   }
 
   /** Browsers only allow sound after a click or tap, so call this from one. */
@@ -113,7 +121,7 @@ export class Sound {
         this.voiceOut = this.context.createGain();
         this.voiceOut.connect(this.context.destination);
         this.level();
-        this.loaded = this.load(this.context);
+        this.loaded = this.unpack(this.context, (path) => !MENU.test(path));
       }
       void this.context.resume().catch(() => {});
     } catch {
@@ -121,8 +129,8 @@ export class Sound {
     }
   }
 
-  private async load(context: AudioContext): Promise<void> {
-    await Promise.all(Object.entries(FILES).map(async ([path, address]) => {
+  private async unpack(context: BaseAudioContext, wanted: (path: string) => boolean): Promise<void> {
+    await Promise.all(Object.entries(FILES).filter(([path]) => wanted(path)).map(async ([path, address]) => {
       const name = path.replace(/^.*\/|(-\d+)?\.wav$/g, '');
       try {
         // Unpacking uses up what it is given, and nothing else needs it.
@@ -139,6 +147,14 @@ export class Sound {
   async sample(name: string): Promise<void> {
     this.start();
     await this.loaded;
+    this.loudness = 1;
+    this.play(name);
+  }
+
+  /** The sound of a button in the menu: `start` for one that leads into the game. Call it from a click or tap. */
+  press(name: 'press' | 'start'): void {
+    this.start();
+    if (!this.volume || !this.out) return;
     this.loudness = 1;
     this.play(name);
   }
