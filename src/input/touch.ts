@@ -1,5 +1,6 @@
 import type { DebugCamera } from '../render/debugCamera';
 import type { Action, Controls } from './controls';
+import { boxOf, spotOf } from '../screen';
 
 const STICK_RADIUS = 52 / 112; // of the stick's own size, which players can change
 const DEAD_ZONE = 6;
@@ -51,7 +52,7 @@ export function setupTouch(layer: HTMLElement, controls: Controls, camera: Debug
 
   /** The triangle turns either way, so its upper half brings the upper spell and its lower half the lower one. */
   function switchSpell(triangle: HTMLElement, y: number): void {
-    const { top, height } = triangle.getBoundingClientRect();
+    const { top, height } = boxOf(triangle);
     controls.cycle = y < top + height / 2 ? -1 : 1;
   }
 
@@ -104,47 +105,49 @@ export function setupTouch(layer: HTMLElement, controls: Controls, camera: Debug
   layer.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') return;
     layer.setPointerCapture(e.pointerId);
+    const { x, y } = spotOf(e);
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-action]') ?? undefined;
     const wanted = button?.dataset.action, switching = wanted === 'switch', viewing = wanted === 'view';
     // A second finger on the camera's stick changes nothing.
     if (viewing && [...fingers.values()].some((f) => f.role === 'view')) return;
-    if (switching) switchSpell(button!, e.clientY);
+    if (switching) switchSpell(button!, y);
     if (wanted === 'next') controls.cycle = 1;
     const action = switching || viewing || wanted === 'next' ? undefined : (wanted as Action | undefined);
     const moving = [...fingers.values()].some((f) => f.role === 'move');
-    const role = switching ? 'tap' : viewing ? 'view' : !button && !moving && e.clientX < layer.clientWidth / 2 ? 'move' : 'look';
-    const finger: Finger = { role, action, button, x: e.clientX, y: e.clientY, held: 0 };
+    const role = switching ? 'tap' : viewing ? 'view' : !button && !moving && x < layer.clientWidth / 2 ? 'move' : 'look';
+    const finger: Finger = { role, action, button, x, y, held: 0 };
     fingers.set(e.pointerId, finger);
     if (action) controls.press(action, `touch${e.pointerId}`);
     button?.classList.add('down');
     if (role === 'move') {
       stick.classList.add('active');
       radius = stick.offsetWidth * STICK_RADIUS;
-      moveStick(finger, e.clientX, e.clientY);
+      moveStick(finger, x, y);
     }
   });
 
   layer.addEventListener('pointermove', (e) => {
     const finger = fingers.get(e.pointerId);
     if (!finger) return;
+    const { x, y } = spotOf(e);
     if (finger.role === 'move') {
-      moveStick(finger, e.clientX, e.clientY);
+      moveStick(finger, x, y);
       return;
     }
     if (finger.role === 'tap') return;
-    const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
+    const dx = x - finger.x, dy = y - finger.y;
     if (finger.role === 'view') {
       if (finger.held! < HOLD && Math.hypot(dx, dy) < TAP) return;
       if (finger.held! < HOLD) holdCamera(finger);
       pushCamera(dx, dy);
       return;
     }
-    if (!pinch(finger, e.clientX, e.clientY)) {
+    if (!pinch(finger, x, y)) {
       controls.look(dx, dy, LOOK_SPEED * controls.touchSlowdown);
       controls.aimedByTouch();
     }
-    finger.x = e.clientX;
-    finger.y = e.clientY;
+    finger.x = x;
+    finger.y = y;
   });
 
   layer.addEventListener('pointerup', (e) => {

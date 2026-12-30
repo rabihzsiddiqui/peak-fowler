@@ -25,6 +25,17 @@ describe('elimination text', () => {
   });
 });
 
+describe('always sideways', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('is on until the player turns it off', () => {
+    stored({});
+    expect(loadSettings(true).sideways).toBe(true);
+    stored({ sideways: false });
+    expect(loadSettings(true).sideways).toBe(false);
+  });
+});
+
 describe('voices volume', () => {
   afterEach(() => void vi.unstubAllGlobals());
 

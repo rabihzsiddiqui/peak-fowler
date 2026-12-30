@@ -26,6 +26,10 @@
     <script>
       // Runs before the rest of the page has arrived. src/loading.ts takes over once the game's code starts.
       (() => {
+        // For those who turned "Always sideways" off, see src/screen.ts.
+        try {
+          document.documentElement.classList.toggle('upright', JSON.parse(localStorage.getItem('peak-fowler-settings')).sideways === false);
+        } catch {}
         const screen = document.getElementById('loading');
         const tips = [
           'As Kestrel, keep holding Bolt past a full charge until it turns gold.',
@@ -182,7 +186,6 @@
             <div class="notes">
               <p id="intro"></p>
               <p id="auto-note" class="touch-help">Auto fire is on. You can turn it off under Controls.</p>
-              <p class="portrait-hint">Turn your phone sideways for more room.</p>
             </div>
           </section>
           <section role="tabpanel" id="controls-page" aria-labelledby="controls-tab" hidden>
@@ -196,9 +199,9 @@
               <dt>Move</dt><dd>Drag on the left</dd>
               <dt>Aim</dt><dd>Drag on the right, also while holding a button</dd>
               <dt>Cast</dt><dd>The large button. Tap it, or hold to charge.</dd>
-              <dt>Switch spell</dt><dd>The button with two arrows, or tap the triangle</dd>
+              <dt>Switch spell</dt><dd>The two arrows, or tap the triangle</dd>
               <dt>Animal form</dt><dd>The button with your animal on it</dd>
-              <dt>Auto fire</dt><dd>Casts while your crosshair is on someone and turns red</dd>
+              <dt>Auto fire</dt><dd>Casts while your crosshair is on someone</dd>
             </dl>
             <dl class="mouse-help">
               <dt>Move</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd>
@@ -220,6 +223,7 @@
             <div>
               <label class="check">Elimination text <input id="kill-text" type="checkbox" /></label>
               <label class="check">Optimize before matches <input id="optimize-always" type="checkbox" /></label>
+              <label class="check touch-help">Always sideways <input id="sideways" type="checkbox" /></label>
               <label class="check touch-help">Third person views (debug) <input id="debug-views" type="checkbox" /></label>
               <p id="debug-note" class="touch-help">In a match, tap the camera button to see yourself from behind, from the front, or not at all. Hold it and it becomes a small stick that turns the camera around you. Pinch on the right half to zoom.</p>
             </div>

@@ -4,6 +4,7 @@ import { firstSolidHit, spaceAround } from '../sim/collision';
 import { bodySpheres, eyeOf, EYE_HEIGHT, MAX_HEALTH, STAND_HEIGHT, TARGET_RADIUS, TICK, type Game, type GameEvent, type Player, type Shot } from '../sim/game';
 import { lookDirection, vec, type Vec3 } from '../sim/vec';
 import type { Solid, Theme } from '../sim/room';
+import { screenSize } from '../screen';
 import type { Graphics } from '../settings';
 import { CastingArm } from './arm';
 import { Beam } from './beam';
@@ -437,7 +438,7 @@ export class View {
   }
 
   resize(): void {
-    const width = window.innerWidth, height = window.innerHeight;
+    const { width, height } = screenSize();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * SHARPNESS[this.graphics.resolution] * SCALES[this.scale]!);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = this.armCamera.aspect = width / height;
@@ -456,7 +457,7 @@ export class View {
 
   /** Moves the picture so that your hunter stands clear of the menu. */
   private compose(): void {
-    const width = window.innerWidth, height = window.innerHeight, { stage } = this;
+    const { width, height } = screenSize(), { stage } = this;
     if (!this.posing) this.camera.clearViewOffset();
     else if (!stage) this.camera.setViewOffset(width, height, width < height ? 0 : -width * 0.2, width < height ? height * 0.2 : 0, width, height);
     else {
@@ -485,7 +486,7 @@ export class View {
 
   /** Turns a slope away from the aim into pixels on the screen. */
   get focalLength(): number {
-    return window.innerHeight / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    return screenSize().height / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
   }
 
   /** Lowers the resolution when frames stay slow, because smooth aiming matters more than sharpness. */

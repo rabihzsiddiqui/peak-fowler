@@ -1,4 +1,5 @@
 import { $ } from './dom';
+import { boxOf, screenSize, spotOf } from './screen';
 import { CLUSTER, moveCluster, movePiece, PIECES, placeControls, plainLayout, resize, type Area, type Layout, type Piece, type Spot, type Way } from './input/layout';
 
 const NAMES: Record<Piece, string> = { fire: 'Cast', jump: 'Jump', form: 'Animal form', next: 'Switch spell', camera: 'Camera', stick: 'Movement stick' };
@@ -14,7 +15,6 @@ export class LayoutEditor {
   private before: Layout;
   private undo?: Layout;
   private finger?: { id: number; x: number; y: number };
-  private readonly upright = matchMedia('(orientation: portrait)');
 
   constructor(private readonly layouts: Record<Way, Layout>, private readonly closed: () => void) {
     this.before = this.layout;
@@ -29,19 +29,19 @@ export class LayoutEditor {
     board.addEventListener('pointerdown', (e) => {
       if (this.finger || (e.target as HTMLElement).closest('#arrange-panel')) return;
       if (this.single) {
-        const piece = this.at(e.clientX, e.clientY);
+        const piece = this.at(spotOf(e));
         if (!piece) return;
         this.piece = piece;
       }
       board.setPointerCapture(e.pointerId);
-      this.finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      this.finger = { id: e.pointerId, ...spotOf(e) };
       this.before = this.layout;
       this.show();
     });
     board.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.finger?.id) return;
       // Distances count from the lower right corner, or from the lower left for the stick.
-      const dx = (e.clientX - this.finger.x) * (this.piece === 'stick' ? 1 : -1), dy = this.finger.y - e.clientY;
+      const { x, y } = spotOf(e), dx = (x - this.finger.x) * (this.piece === 'stick' ? 1 : -1), dy = this.finger.y - y;
       this.change(this.piece ? movePiece(this.before, this.way, this.area, this.piece, dx, dy) : moveCluster(this.before, this.way, this.area, dx, dy));
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
@@ -93,7 +93,8 @@ export class LayoutEditor {
   }
 
   private get way(): Way {
-    return this.upright.matches ? 'portrait' : 'landscape';
+    const { width, height } = screenSize();
+    return width > height ? 'landscape' : 'portrait';
   }
 
   private get layout(): Layout {
@@ -102,7 +103,7 @@ export class LayoutEditor {
 
   /** The part of the screen that is clear of notches. */
   private get area(): Area {
-    const { width, height } = $('safe-area').getBoundingClientRect();
+    const { width, height } = boxOf($('safe-area'));
     return { width, height };
   }
 
@@ -126,11 +127,11 @@ export class LayoutEditor {
     this.show();
   }
 
-  private at(x: number, y: number): Piece | undefined {
+  private at({ x, y }: { x: number; y: number }): Piece | undefined {
     let best: Piece | undefined, nearest = EASY;
     for (const piece of PIECES) {
       if ($(piece).hidden) continue;
-      const box = $(piece).getBoundingClientRect();
+      const box = boxOf($(piece));
       const gap = Math.hypot(x - box.x - box.width / 2, y - box.y - box.height / 2) - box.width / 2;
       if (gap < nearest) [best, nearest] = [piece, gap];
     }
@@ -141,9 +142,9 @@ export class LayoutEditor {
   private clearPanel(): void {
     const panel = $('arrange-panel');
     const covered = () => {
-      const a = panel.getBoundingClientRect();
+      const a = boxOf(panel);
       return PIECES.filter((piece) => {
-        const b = $(piece).getBoundingClientRect();
+        const b = boxOf($(piece));
         return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       }).length;
     };
