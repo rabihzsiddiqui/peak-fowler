@@ -17,6 +17,7 @@ import { loadSkies } from './render/sky';
 import { loadTuskHand } from './render/tuskHand';
 import { loadStone } from './render/stonework';
 import { View } from './render/view';
+import { followFingers } from './screen';
 import { loadSettings, saveSettings } from './settings';
 import { Bot } from './sim/bots';
 import { createGame, IDLE, lineUp, stepGame, TICK, type Game } from './sim/game';
@@ -113,10 +114,10 @@ async function play(): Promise<void> {
   document.body.classList.remove('paused');
   (document.activeElement as HTMLElement | null)?.blur();
   if (!touching) return desktop.lock();
-  // iPhones may refuse fullscreen and cannot lock the orientation. The game works without either.
+  // iPhones may refuse fullscreen, and never let a page turn the screen. Without either, the page lies on its side (screen.ts).
   try {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-    await (screen.orientation as unknown as { lock(o: string): Promise<void> }).lock('landscape');
+    if (settings.sideways) await (screen.orientation as unknown as { lock(o: string): Promise<void> }).lock('landscape');
   } catch {}
 }
 
@@ -160,8 +161,11 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && !touching) pause();
 });
+// The page lies the same way on the phone before and after, so a match goes on. Only the thumbs have to land again.
 matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
-  if (e.matches && touching) pause();
+  if (!touching) return;
+  if (e.matches && !settings.sideways) pause();
+  else touch.reset();
 });
 
 const editor = new LayoutEditor(settings.layouts, () => {
@@ -171,6 +175,7 @@ const editor = new LayoutEditor(settings.layouts, () => {
 $('arrange-open').addEventListener('click', () => editor.start());
 
 setupPages((stage) => view.makeRoom(stage));
+followFingers($('pages'), $('menu'));
 setupChoices(settings, (key) => {
   saveSettings(settings);
   newGame();
@@ -189,6 +194,7 @@ const aimHelp = $<HTMLInputElement>('aim-help');
 const autoFiring = $<HTMLInputElement>('auto-fire');
 const optimizeAlways = $<HTMLInputElement>('optimize-always');
 const killText = $<HTMLInputElement>('kill-text');
+const sideways = $<HTMLInputElement>('sideways');
 const debugViews = $<HTMLInputElement>('debug-views');
 const musicVolume = $<HTMLInputElement>('music');
 const effectsVolume = $<HTMLInputElement>('effects');
@@ -198,6 +204,7 @@ aimHelp.checked = settings.aimHelp;
 autoFiring.checked = settings.autoCast;
 optimizeAlways.checked = settings.optimize;
 killText.checked = settings.killText;
+sideways.checked = settings.sideways;
 debugViews.checked = settings.debugViews;
 musicVolume.value = String(settings.music);
 effectsVolume.value = String(settings.effects);
@@ -209,6 +216,8 @@ function applySettings(): void {
   $('auto-note').hidden = !settings.autoCast;
   settings.optimize = optimizeAlways.checked;
   settings.killText = killText.checked;
+  settings.sideways = sideways.checked;
+  document.documentElement.classList.toggle('upright', !settings.sideways);
   settings.debugViews = debugViews.checked;
   $('camera').hidden = $('debug-note').hidden = !settings.debugViews;
   settings.music = Number(musicVolume.value);
@@ -220,12 +229,14 @@ function applySettings(): void {
   for (const key of ['music', 'effects', 'voices'] as const) $(`${key}-value`).textContent = settings[key] ? `${Math.round(settings[key] * 100)}%` : 'Off';
 }
 applySettings();
-for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, killText, debugViews, musicVolume, effectsVolume, voicesVolume]) {
+for (const input of [sensitivity, aimHelp, autoFiring, optimizeAlways, killText, sideways, debugViews, musicVolume, effectsVolume, voicesVolume]) {
   input.addEventListener('input', () => {
     applySettings();
     saveSettings(settings);
   });
 }
+// To everything that follows the size of the screen, this is a phone being turned.
+sideways.addEventListener('input', () => window.dispatchEvent(new Event('resize')));
 // Start with the view from behind, so that turning it on shows something right away.
 debugViews.addEventListener('input', () => {
   debugCamera.off();

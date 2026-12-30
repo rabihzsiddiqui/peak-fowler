@@ -3,6 +3,7 @@ import { glyphIcon } from './glyphs';
 import { HUNTERS, SPELLS, type HunterId } from './sim/arsenal';
 import { KILLS_TO_WIN, MATCH_SECONDS, ranking, type Game } from './sim/game';
 import { CHOICES, GRAPHICS, PRESETS, type Graphics, type Settings } from './settings';
+import { boxOf } from './screen';
 import { VERSION } from './version';
 
 const LABELS: Record<string, string> = {
@@ -131,7 +132,7 @@ export function setupPages(arranged: (stage?: DOMRect) => void): void {
   const watch = new ResizeObserver(() => {
     if (!$('menu').getClientRects().length) return;
     fade();
-    const stage = stages.map((stage) => stage.getBoundingClientRect()).find(({ width, height }) => width && height);
+    const stage = stages.map(boxOf).find(({ width, height }) => width && height);
     // Behind a page without room for them, your hunter stays where they were.
     if (stage || stages.every((stage) => getComputedStyle(stage).display === 'none')) arranged(stage);
   });

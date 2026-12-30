@@ -33,6 +33,8 @@ On a touchscreen, Auto fire is on until you turn it off under Controls in the me
 
 Move and resize controls, also under Controls, opens an editor for the touch controls. Resize everything or drag the whole cluster, or switch to One by one and do the same to a single control. Sideways and upright each keep their own layout.
 
+Phones and tablets show the game sideways, menus included, even when you hold them upright. To play upright instead, turn off Always sideways in the settings.
+
 Look down to see your own body, and your shadow on the ground.
 
 Opponents are the hunter you didn't pick, then both hunters in their other colours: Hawk is the other Kestrel, and Ivory the other Tusk.
@@ -49,7 +51,8 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/hud.ts` runs what is drawn over the game: the curved life bar (`lifeBar.ts`), the turning spell triangle (`spellWheel.ts`) and the crosshairs (`reticle.ts`). Each spell has its own crosshair, and one morphs into the next. Four gold blades spring out of it when you hit someone, and four larger red ones when you defeat them. A line under it names whoever you eliminate, unless that is turned off in the settings. Each hunter has their own set: gilded and feathered for Kestrel, stone, bronze and tusks for Tusk. All of it reshapes while you are an animal: the bird's crosshair counts her seeds and the jumps she has left. A soft dark edge frames the view through your hunter's eyes, and lifts while you follow the animal.
 - `src/touchButtons.ts` draws the phone controls, a set for each hunter. Every button has its own shape, and the large one shows the spell in hand, its charge, and what casting does as an animal.
 - `src/input/layout.ts` says where the phone controls are and how large, with what the player changed, and `src/layoutEditor.ts` is the editor for that.
-- `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it, or wherever a small screen leaves room for them. Every page should fit a phone without scrolling, upright (390 x 664) and sideways (750 x 340).
+- `src/screen.ts` and the start of `src/style.css` lay the page on its side on a phone held upright, because browsers rarely let a page turn the screen. Everything that needs the size of the screen, or where a finger or a box is, asks `screen.ts`, and the styles use container queries and units (`cqw`) in place of those of the window.
+- `src/menu.ts` fills in the menu. Between matches `src/render/view.ts` shows your hunter beside it, or wherever a small screen leaves room for them. Every page should fit a phone without scrolling, sideways (640 x 360 and 750 x 340) and upright (390 x 664).
 - `src/version.ts` has the version number that the menu shows, and the rule for raising it with every update. `CHANGELOG.md` lists every version since the first.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, the hunters' voices, and the rest built by `tools/bake-sounds.mjs`. `src/voice.ts` decides when the hunters use their voices.
 - `src/loading.ts` runs the loading screen. `index.html` has its markup and a small script that shows the download, which works before the game's code has arrived. The game waits there for a click on Enter, because browsers only allow music after one. The optional Optimize button has `rehearse` in `src/render/view.ts` draw everything once, so nothing is left to load in the middle of a match. Players who chose it before get it when they press Play. Tips change every six seconds or on a click. Sounds and music are files of their own that download in the background, so they never hold up the way in.
