@@ -451,6 +451,25 @@ const SOUNDS = [
   ['switch', 2, -50, () => echo(mix(0.28,
     [struck(0.1, [[880, 0.035, 1], [1490, 0.03, 0.7], [2710, 0.025, 0.4]], 0.0008), 0.5],
     [air(0.18, 'band', slide(900, 2600), 1.3, swell(0.05, 0.12)), 0.35]), 0.3, 0.3)],
+  // A button in the menu: a knuckle on dull old wood, with a breath of magic after it. No tone in it, and most of it lies
+  // above 400 Hz, as a phone's speaker plays next to nothing below that.
+  ['press', 3, -47, () => {
+    const root = between(0.94, 1.06);
+    return echo(mix(0.3,
+      [air(0.012, 'band', slide(3400 * root, 1500), 0.8, swell(0.0006, 0.012)), 0.8],
+      [air(0.06, 'band', slide(1150 * root, 620), 1.5, swell(0.001, 0.055)), 1.9],
+      [thud(0.07, 330 * root, 190, 0.012), 0.22],
+      [air(0.2, 'band', slide(1300, 3000), 1.6, swell(0.04, 0.15)), 0.3]), 0.3, 0.3, 0.4);
+  }],
+  // The button that leads into the game: a heavy latch falls into place, and a rush of blue magic rises out of it.
+  ['start', 1, -41, () => echo(mix(1.1,
+    [air(0.016, 'band', slide(3000, 1200), 0.8, swell(0.0006, 0.016)), 1],
+    [air(0.1, 'band', slide(900, 420), 1.3, swell(0.0012, 0.1)), 2.4],
+    [thud(0.32, 150, 58, 0.03), 0.6],
+    // The latch gives a second, smaller knock.
+    [air(0.05, 'band', slide(1300, 700), 1.4, swell(0.001, 0.045)), 1.4, 0.085],
+    ...[98, 147, 220].map((pitch, i) => [surge(0.9, slide(pitch, pitch * 1.5), 6, swell(0.16 + i * 0.04, 0.6)), 0.3 - i * 0.07, 0.05]),
+    [air(0.9, 'band', slide(500, 3400), 1.4, swell(0.22, 0.55)), 1.2, 0.04]), 0.5, 1.1, 0.5)],
   ['jump', 3, -48, () => mix(0.35,
     [air(0.3, 'band', slide(420, 1300), 0.9, swell(0.05, 0.22)), 1],
     [air(0.07, 'low', slide(900, 300), 0.8, swell(0.002, 0.06)), 0.8])],

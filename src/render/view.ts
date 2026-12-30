@@ -69,6 +69,10 @@ const JOIN_DISTANCE = 9; // metres for a spell to drift from the hand onto its t
 const PORTRAIT_FOV = 34;
 const PORTRAIT_DISTANCE = 3.9;
 const PORTRAIT_TURN = 0.35; // a little to one side, in radians
+const PORTRAIT_MIDDLE = 0.54; // the height the camera looks at, as a share of theirs
+const PORTRAIT_WIDTH = 0.62; // how wide they stand, compared to their height
+const PORTRAIT_FILL = 0.94; // share of the room in the menu that they take up
+const LEAST_PORTRAIT = 300; // pixels
 
 const FIRE = 0xff8422; // Ember's colour, deeper so that it stays warm where flames overlap
 const GLITTER: Spray = { color: OVERCHARGED, spread: 0.16, speed: 1.1, life: 0.45, size: 0.06, weight: 1 };
@@ -179,6 +183,8 @@ export class View {
 
   /** Shows your hunter standing still, facing the camera, in place of the game. For the menu. */
   showcase = false;
+  /** Where the menu leaves room for them, if it says so. */
+  private stage?: DOMRect;
   /** What can be heard from a player right now that moves their mouth. */
   heard: (player: number) => Heard = () => ({});
   /** Whether everything in this game has been drawn once. */
@@ -437,12 +443,29 @@ export class View {
     this.camera.aspect = this.armCamera.aspect = width / height;
     // Upright phones would otherwise see a very narrow slice of the arena.
     this.fov = this.camera.fov = this.posing ? PORTRAIT_FOV : width < height ? 85 : VERTICAL_FOV;
-    // The menu covers the left side, or the bottom of an upright screen.
-    if (!this.posing) this.camera.clearViewOffset();
-    else if (width < height) this.camera.setViewOffset(width, height, 0, height * 0.2, width, height);
-    else this.camera.setViewOffset(width, height, -width * 0.2, 0, width, height);
+    this.compose();
     this.camera.updateProjectionMatrix();
     this.armCamera.updateProjectionMatrix();
+  }
+
+  /** Says where the menu leaves room for your hunter, in pixels. Without it, that is the right side of the screen. */
+  makeRoom(stage?: DOMRect): void {
+    this.stage = stage;
+    if (this.posing) this.compose();
+  }
+
+  /** Moves the picture so that your hunter stands clear of the menu. */
+  private compose(): void {
+    const width = window.innerWidth, height = window.innerHeight, { stage } = this;
+    if (!this.posing) this.camera.clearViewOffset();
+    else if (!stage) this.camera.setViewOffset(width, height, width < height ? 0 : -width * 0.2, width < height ? height * 0.2 : 0, width, height);
+    else {
+      // As tall as the room, if that is wide enough. In a low one they are cut off at the hips instead of getting tiny.
+      const tall = Math.max(LEAST_PORTRAIT, Math.min(stage.height, stage.width / PORTRAIT_WIDTH)) * PORTRAIT_FILL;
+      const scale = tall / (height * STAND_HEIGHT / (2 * PORTRAIT_DISTANCE * Math.tan(THREE.MathUtils.degToRad(PORTRAIT_FOV / 2))));
+      const left = stage.x + stage.width / 2, top = stage.y + Math.max(0, stage.height - tall) / 2;
+      this.camera.setViewOffset(width * scale, height * scale, (width * scale) / 2 - left, (height * scale) / 2 - top - tall * (1 - PORTRAIT_MIDDLE), width, height);
+    }
   }
 
   /** How far your view has gone over to your animal, from 0 to 1. The HUD changes with it. */
@@ -792,7 +815,7 @@ export class View {
   /** Stands your hunter on the room's stage, facing the moon and a camera that leaves room for the menu. */
   private pose(game: Game, you: Player, dt: number): void {
     const pos = game.room.stage;
-    const height = STAND_HEIGHT * 0.54;
+    const height = STAND_HEIGHT * PORTRAIT_MIDDLE;
     // From knee height, so they stand tall against the walls and the sky.
     this.camera.position.set(pos.x, pos.y + 0.45, pos.z - PORTRAIT_DISTANCE);
     this.camera.lookAt(pos.x, pos.y + height, pos.z);

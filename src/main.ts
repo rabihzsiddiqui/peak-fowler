@@ -79,6 +79,12 @@ const useTouch = (on: boolean) => {
 useTouch(touching);
 window.addEventListener('pointerdown', (e) => useTouch(e.pointerType !== 'mouse'), true);
 
+// Every button and switch can be heard. This comes before what the button does, as starting a game holds up the page.
+window.addEventListener('click', (e) => {
+  const pressed = (e.target as Element).closest('button, input[type=checkbox]');
+  if (pressed) sound.press(pressed.matches('#enter, #play, #restart') ? 'start' : 'press');
+}, true);
+
 /** Gets everything ready that would otherwise be loaded in the middle of a match. */
 async function optimize(): Promise<void> {
   if (view.rehearsed) return;
@@ -164,7 +170,7 @@ const editor = new LayoutEditor(settings.layouts, () => {
 });
 $('arrange-open').addEventListener('click', () => editor.start());
 
-setupPages();
+setupPages((stage) => view.makeRoom(stage));
 setupChoices(settings, (key) => {
   saveSettings(settings);
   newGame();
