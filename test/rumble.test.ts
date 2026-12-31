@@ -38,14 +38,16 @@ describe('the feel of a charge', () => {
       const sum = held(hunter, spell, 4).felt.map((f) => f.strong + f.weak);
       expect(mean(sum.slice(40, 54)), `${hunter} ${spell}`).toBeGreaterThan(mean(sum.slice(10, 24)) * 2);
       expect(mean(sum.slice(90))).toBeLessThan(0.55);
-      expect(mean(sum.slice(90))).toBeGreaterThan(0.08);
+      expect(mean(sum.slice(90))).toBeGreaterThan(0.06);
     }
   });
 
-  it("climbs as Kestrel's Bolt turns to gold, and stays well above an ordinary charge", () => {
-    const sum = held('kestrel', 'bolt', 4).felt.map((f) => f.strong + f.weak), full = mean(sum.slice(44, 54));
-    expect(mean(sum.slice(66, 78))).toBeGreaterThan(full * 1.5);
-    expect(mean(sum.slice(80))).toBeGreaterThan(full * 2);
+  it("climbs as Kestrel's Bolt turns to gold, goes still before the kick, and stays well above an ordinary charge", () => {
+    const { felt } = held('kestrel', 'bolt', 4), sum = felt.map((f) => f.strong + f.weak), full = mean(sum.slice(44, 54));
+    expect(mean(sum.slice(62, 68))).toBeGreaterThan(full * 1.5);
+    expect(sum.slice(71, 77)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(mean(sum.slice(80))).toBeGreaterThan(full * 2.5);
+    expect(Math.max(...felt.slice(0, 53).map((f) => f.strong))).toBe(0);
   });
 
   it("beats with Tusk's fire, twice a second", () => {
@@ -86,13 +88,10 @@ describe('a controller that shakes', () => {
     vi.stubGlobal('performance', { now: () => now });
     vi.stubGlobal('navigator', { getGamepads: () => [{ vibrationActuator: { playEffect: async (_: string, e: { strongMagnitude: number }) => felt.push(e.strongMagnitude), reset: async () => {} } }] });
     const rumble = new Rumble();
-    rumble.play({ strong: 1, weak: 1, time: 0.14, tail: 0.42 });
-    for (; now < 1550; now += 16) rumble.hold({ strong: 0.01, weak: 0.01 });
-    expect(felt.length).toBeGreaterThan(4);
-    expect(felt).toEqual([...felt].sort((a, b) => b - a));
-    expect(felt[1]).toBeLessThan(0.75);
-    expect(felt).not.toContain(0.01);
-    now = 1600;
+    rumble.play({ strong: 1, weak: 1, time: 0.24, knocks: 2 });
+    for (; now < 1600; now += 16) rumble.hold({ strong: 0.01, weak: 0.01 });
+    expect(felt).toEqual([1, 0.65, 0.65 ** 2]);
+    now = 1650;
     rumble.hold({ strong: 0.01, weak: 0.01 });
     expect(felt.at(-1)).toBe(0.01);
   });
