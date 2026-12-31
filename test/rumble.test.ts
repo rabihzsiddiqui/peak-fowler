@@ -37,9 +37,15 @@ describe('the feel of a charge', () => {
     for (const [hunter, spell] of CHARGES) {
       const sum = held(hunter, spell, 4).felt.map((f) => f.strong + f.weak);
       expect(mean(sum.slice(40, 54)), `${hunter} ${spell}`).toBeGreaterThan(mean(sum.slice(10, 24)) * 2);
-      expect(mean(sum.slice(90))).toBeLessThan(0.45);
-      expect(mean(sum.slice(90))).toBeGreaterThan(0.1);
+      expect(mean(sum.slice(90))).toBeLessThan(0.55);
+      expect(mean(sum.slice(90))).toBeGreaterThan(0.08);
     }
+  });
+
+  it("climbs as Kestrel's Bolt turns to gold, and stays well above an ordinary charge", () => {
+    const sum = held('kestrel', 'bolt', 4).felt.map((f) => f.strong + f.weak), full = mean(sum.slice(44, 54));
+    expect(mean(sum.slice(66, 78))).toBeGreaterThan(full * 1.5);
+    expect(mean(sum.slice(80))).toBeGreaterThan(full * 2);
   });
 
   it("beats with Tusk's fire, twice a second", () => {
@@ -73,6 +79,23 @@ describe('the feel of a charge', () => {
 
 describe('a controller that shakes', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('lets a burst die away in knocks, before a new charge is felt', () => {
+    let now = 1000;
+    const felt: number[] = [];
+    vi.stubGlobal('performance', { now: () => now });
+    vi.stubGlobal('navigator', { getGamepads: () => [{ vibrationActuator: { playEffect: async (_: string, e: { strongMagnitude: number }) => felt.push(e.strongMagnitude), reset: async () => {} } }] });
+    const rumble = new Rumble();
+    rumble.play({ strong: 1, weak: 1, time: 0.14, tail: 0.42 });
+    for (; now < 1550; now += 16) rumble.hold({ strong: 0.01, weak: 0.01 });
+    expect(felt.length).toBeGreaterThan(4);
+    expect(felt).toEqual([...felt].sort((a, b) => b - a));
+    expect(felt[1]).toBeLessThan(0.75);
+    expect(felt).not.toContain(0.01);
+    now = 1600;
+    rumble.hold({ strong: 0.01, weak: 0.01 });
+    expect(felt.at(-1)).toBe(0.01);
+  });
 
   it('puts a blow above the charge, goes on with the charge after it, and stops with it', () => {
     let now = 1000;

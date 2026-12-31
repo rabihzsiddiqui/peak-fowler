@@ -8,6 +8,8 @@ export interface Shake {
   weak: number;
   /** In seconds. */
   time: number;
+  /** A burst: seconds that it takes to die away after that, in a few quick knocks. */
+  tail?: number;
 }
 
 /** What you feel of something that happened to you or that you did. */
@@ -17,13 +19,13 @@ function feel(e: GameEvent): Shake | undefined {
   if (e.by !== 0) return undefined;
   if (e.type === 'fire') {
     if (e.spell === 'ray') return { strong: 0.6, weak: 0.8, time: 0.18 };
-    // Letting go of a charge is always a harder blow than anything felt while it was held.
-    if (e.over) return { strong: 1, weak: 1, time: 0.4 };
-    if (e.charge) return { strong: 0.55 + 0.45 * e.charge, weak: 0.45 + 0.35 * e.charge, time: 0.16 + 0.18 * e.charge };
+    // Letting go of a charge is a burst, and always a harder blow than anything felt while it was held.
+    if (e.over) return { strong: 1, weak: 1, time: 0.14, tail: 0.42 };
+    if (e.charge) return { strong: 0.55 + 0.4 * e.charge, weak: 0.45 + 0.35 * e.charge, time: 0.07 + 0.05 * e.charge, tail: 0.08 + 0.16 * e.charge };
     // Quick Bolts come so fast that each one is only a tick.
     return e.spell === 'ember' ? { strong: 0.3, weak: 0.3, time: 0.14 } : { strong: 0, weak: 0.22, time: 0.04 };
   }
-  if (e.type === 'charged') return { strong: 0.4, weak: 0.4, time: 0.1 };
+  if (e.type === 'charged') return e.spell === 'bolt' ? { strong: 0.7, weak: 0.6, time: 0.11 } : { strong: 0.4, weak: 0.4, time: 0.1 };
   if (e.type === 'slam') return { strong: 0.9, weak: 0.5, time: 0.2 };
   if (e.type === 'shock') return { strong: 0.4 + 0.6 * e.force, weak: 0.4, time: 0.28 };
   if (e.type === 'pad') return { strong: 0.3, weak: 0.3, time: 0.12 };
@@ -40,10 +42,10 @@ export function shakeOf(game: Game): Shake | undefined {
 /** Seconds between two changes of a charge's shaking, and how long each would last by itself, so that they run together. */
 const STEP = 0.045;
 const LASTS = 0.15;
-/** How hard the motors shake at the loudest moment of each build-up. */
+/** How hard the motors shake at the loudest moment of each build-up. An ordinary Bolt stays light, so that gold is felt as a step up. */
 const PEAKS: Record<string, { strong: number; weak: number }> = {
-  'bolt-charge': { strong: 0.22, weak: 0.32 },
-  'gold-charge': { strong: 0.3, weak: 0.3 },
+  'bolt-charge': { strong: 0.1, weak: 0.2 },
+  'gold-charge': { strong: 0.55, weak: 0.45 },
   'ember-charge': { strong: 0.48, weak: 0.2 },
 };
 /** Deepens the dips between the beats of a sound, as hands notice less of a difference than ears. */
@@ -80,10 +82,15 @@ export class ChargeFeel {
     this.name = name;
     const wave = p.charge * (0.7 + 0.3 * Math.sin(this.time * HEAVE * Math.PI * 2));
     const { low, high } = this.hum.pulseOf(name)?.at(this.time, hold) ?? { low: wave, high: wave };
-    const { strong, weak } = PEAKS[name]!;
+    // On its way to gold, a Bolt already gathers the strength of it.
+    const from = PEAKS[name]!, to = p.spell === 'bolt' ? PEAKS['gold-charge']! : from;
+    const strong = from.strong + (to.strong - from.strong) * p.over, weak = from.weak + (to.weak - from.weak) * p.over;
     return { strong: strong * low ** DEPTH, weak: weak * high ** DEPTH };
   }
 }
+
+/** Seconds from one knock of a dying burst to the next. */
+const KNOCK = 0.07;
 
 /** Shakes the controllers that can, unless something stronger still does. */
 export class Rumble {
@@ -91,20 +98,31 @@ export class Rumble {
   private power = 0;
   /** When a charge's shaking changes next, or 0 while there is none. */
   private next = 0;
+  /** What is left of a burst: how hard it was, when its first blow ended and when its next knock comes. */
+  private burst?: { strong: number; weak: number; from: number; next: number };
 
-  play({ strong, weak, time }: Shake): void {
+  play({ strong, weak, time, tail = 0 }: Shake): void {
     const now = performance.now(), power = strong * 2 + weak;
     if (now < this.until && power < this.power) return;
-    this.until = now + time * 1000;
+    this.until = now + (time + tail) * 1000;
+    this.burst = tail ? { strong, weak, from: now + time * 1000, next: now + time * 1000 } : undefined;
     this.power = power;
     this.shake({ strong, weak, time });
     // A charge goes on right after it.
     if (this.next) this.next = this.until;
   }
 
-  /** Keeps the controllers shaking along with a charge, below everything else that happens. Call it once a tick. */
+  /** Lets a burst die away, and keeps the controllers shaking along with a charge, below everything else that happens. Call it once a tick. */
   hold(charge: Pick<Shake, 'strong' | 'weak'> | undefined): void {
-    const now = performance.now();
+    const now = performance.now(), { burst } = this;
+    if (burst && now >= burst.next && now < this.until) {
+      // Half of each knock is a pause, so that it crackles instead of humming.
+      const left = ((this.until - now) / (this.until - burst.from)) * 0.7;
+      burst.next = now + KNOCK * 1000;
+      // Whatever hits harder than what is left of it is felt.
+      this.power = (burst.strong * 2 + burst.weak) * left;
+      this.shake({ strong: burst.strong * left, weak: burst.weak * left, time: KNOCK / 2 });
+    }
     if (!charge) {
       if (this.next && now >= this.until) this.stop();
       this.next = 0;
@@ -124,6 +142,7 @@ export class Rumble {
   }
 
   stop(): void {
+    this.burst = undefined;
     this.until = this.next = 0;
     for (const pad of readings()) void pad?.vibrationActuator?.reset?.().catch(() => {});
   }
