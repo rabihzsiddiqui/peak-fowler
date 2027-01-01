@@ -15,6 +15,16 @@ Open the address it prints. To try it on a phone, connect the phone to the same 
 
 `npm test` checks the game rules, and `npm run build` writes a static site to `dist`.
 
+## Install it
+
+The game can be installed as an app from any address that starts with https:
+
+- **Chrome or Edge on a computer**: the install icon at the end of the address bar.
+- **Chrome on Android**: the three dots, then Add to Home screen and Install.
+- **iPhone or iPad**: the share button in Safari, then Add to Home Screen.
+
+After the first visit it also starts without a connection, whether it is installed or not. Online it always opens the newest version.
+
 ## Controls
 
 | | Computer | Controller | Phone |
@@ -65,6 +75,7 @@ Kestrel can keep holding a full Bolt until it turns gold, for a stronger shot th
 - `src/version.ts` has the version number that the menu shows, and the rule for raising it with every update. `CHANGELOG.md` lists every version since the first.
 - `src/audio.ts` plays the sounds in `src/assets/sounds`: four recordings, the hunters' voices, and the rest built by `tools/bake-sounds.mjs`. `src/voice.ts` decides when the hunters use their voices.
 - `src/loading.ts` runs the loading screen. `index.html` has its markup and a small script that shows the download, which works before the game's code has arrived. The game waits there for a click on Enter, because browsers only allow music after one. The optional Optimize button has `rehearse` in `src/render/view.ts` draw everything once, so nothing is left to load in the middle of a match. Players who chose it before get it when they press Play. Tips change every six seconds or on a click. Sounds and music are files of their own that download in the background, so they never hold up the way in.
+- `public/manifest.webmanifest` tells browsers how to install the game, with the icons that `tools/bake-icons.mjs` draws. `src/keeper.worker.ts` is the service worker that keeps the whole game on the device, and `src/install.ts` starts it once the game has loaded. `vite.config.ts` builds it as `sw.js` and gives it the list of files, so it isn't there in `npm run dev`. To try it, use `npm run build` and `npm run preview`.
 - `src/settings.ts` has the graphics presets. Phones start on Medium and everything else on High. Interactive ground fog is not part of any preset, and only High turns on the light from spells.
 - `src/music.ts` loops the menu and match music. The files in `src/assets/music` end with their own opening mixed under the last notes, so the repeat is seamless.
 - `src/glyphs.ts` holds the icons, and `src/style.css` the look of everything outside the 3D scene.
