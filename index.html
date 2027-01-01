@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0d1c" />
+    <title>Peak Fowler</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="paused loading">
+    <div id="loading" role="progressbar" aria-label="Loading Peak Fowler">
+      <div class="emblem" aria-hidden="true">
+        <svg class="ring" viewBox="-60 -60 120 120"><circle r="50" /><circle class="marks" r="55" pathLength="96" /><path d="M0-57L5-50 0-43-5-50ZM0 57L5 50 0 43-5 50ZM-57 0L-50 5-43 0-50-5ZM57 0L50 5 43 0 50-5Z" /></svg>
+        <svg class="wing" viewBox="-13 -13 26 26"><path fill-rule="evenodd" d="M11.4-11.2C4-11.6-4.6-9-8.4-1.6C-9.8 1.2-10.4 5-11.4 9.4C-8.8 8.2-6.8 6.6-5.4 4.6C-5.8 6.8-6.2 8.4-7 10.4C-3.4 9.2-1 6.8.2 3.8C.2 5.4 0 6.8-.6 8.6C2.8 6.8 4.6 4.2 5 .8C5.4 1.8 5.4 2.8 5.2 4C9.4-.2 11-5 11.4-11.2ZM8-8.4C6.6-4.4 3-1.6-2-1.2C-4.4-1-6-.2-7 1.2C-5.6-4.6.4-8 8-8.4Z" /></svg>
+        <svg class="wing lit" viewBox="-13 -13 26 26"><path fill-rule="evenodd" d="M11.4-11.2C4-11.6-4.6-9-8.4-1.6C-9.8 1.2-10.4 5-11.4 9.4C-8.8 8.2-6.8 6.6-5.4 4.6C-5.8 6.8-6.2 8.4-7 10.4C-3.4 9.2-1 6.8.2 3.8C.2 5.4 0 6.8-.6 8.6C2.8 6.8 4.6 4.2 5 .8C5.4 1.8 5.4 2.8 5.2 4C9.4-.2 11-5 11.4-11.2ZM8-8.4C6.6-4.4 3-1.6-2-1.2C-4.4-1-6-.2-7 1.2C-5.6-4.6.4-8 8-8.4Z" /></svg>
+      </div>
+      <p class="name">Peak Fowler</p>
+      <p class="state">Loading</p>
+      <p class="tip"></p>
+      <div class="actions">
+        <button id="enter" type="button" disabled>Enter</button>
+        <button id="optimize" type="button" disabled>Optimize first</button>
+      </div>
+      <p class="note">Optimizing takes a few seconds and helps prevent stutters.</p>
+    </div>
+    <script>
+      // Runs before the rest of the page has arrived. src/loading.ts takes over once the game's code starts.
+      (() => {
+        // For those who turned "Always sideways" off, see src/screen.ts.
+        try {
+          document.documentElement.classList.toggle('upright', JSON.parse(localStorage.getItem('peak-fowler-settings')).sideways === false);
+        } catch {}
+        const screen = document.getElementById('loading');
+        const tips = [
+          'As Kestrel, keep holding Bolt past a full charge until it turns gold.',
+          'As Tusk, hold Ember for a bigger blast that burns.',
+          'Only animals fit through the tunnels.',
+          'The bird can jump three times in a row.',
+          'Ember can hurt you too, so throw it from a distance.',
+          'Ray strikes the moment you cast it.',
+          'Hold Bolt for a full charge, or tap it for quick shots.',
+          'After Ray is cast, the triangle in the middle fills up again. Wait for it to light.',
+          'The bottle with the red inside gives you back some health.',
+          'On a phone, keep aiming with the thumb that holds a button.',
+          'You can also play with a controller. Connect it and press any of its buttons.',
+          'Tusk\'s boar can charge straight into an enemy.',
+          'Missed as the boar? Charge head-on into a wall, and the shockwave hits whoever is near.',
+          'In the air as the boar, look down and charge to slam the ground. The higher you are, the harder it hits.',
+        ];
+        // A new tip every six seconds, or on a click anywhere but the buttons.
+        const tip = screen.querySelector('.tip');
+        let shown = Math.floor(Math.random() * tips.length), turning = 0;
+        tip.textContent = tips[shown];
+        const wait = () => (turning = setTimeout(nextTip, 6000));
+        const nextTip = () => {
+          clearTimeout(turning);
+          if (!document.body.classList.contains('loading') || screen.classList.contains('failed')) return;
+          shown = (shown + 1) % tips.length;
+          tip.textContent = tips[shown];
+          tip.classList.remove('fresh');
+          void tip.offsetWidth; // so that the same animation starts again
+          tip.classList.add('fresh');
+          wait();
+        };
+        wait();
+        screen.addEventListener('click', (e) => e.target.closest('button') || nextTip());
+        // When the whole game is one file, its code streams into the page, and data-size says how long it will be.
+        const timer = setInterval(() => {
+          if ('running' in screen.dataset) return clearInterval(timer);
+          const size = Number(screen.dataset.size), code = document.querySelector('script[type=module]');
+          if (!size || !code) return;
+          let arrived = 0;
+          for (const text of code.childNodes) arrived += text.length;
+          screen.style.setProperty('--loaded', String(Math.min(1, arrived / size) * 0.7));
+        }, 150);
+        const failed = (e) => {
+          if (!document.body.classList.contains('loading') || screen.classList.contains('ready') || (e.type === 'error' && !(e instanceof ErrorEvent) && e.target.tagName !== 'SCRIPT')) return;
+          clearInterval(timer);
+          screen.classList.add('failed');
+          screen.querySelector('.state').textContent = 'The game could not start';
+          tip.textContent = 'Reload the page to try again. If that does not help, try another browser.';
+        };
+        addEventListener('error', failed, true);
+        addEventListener('unhandledrejection', failed);
+      })();
+    </script>
+
+    <canvas id="view"></canvas>
+
+    <div id="hud">
+      <div id="eyes"></div>
+      <div id="sight"></div>
+      <div id="hurt"></div>
+      <div id="hurt-from"><svg viewBox="-110 -110 220 220"><path class="blade" d="M-74-62Q0-134 74-62Q0-104-74-62Z" /><path class="blade" d="M0-112L7-100 0-88-7-100Z" /><path class="chip" d="M-70-66L-40-92-34-78-60-58ZM-30-96L0-108 30-96 24-81 0-90-24-81ZM70-66L40-92 34-78 60-58Z" /></svg></div>
+      <div id="health"></div>
+      <div id="score">
+        <span><span id="score-you"></span><b id="score-yours"></b></span>
+        <b id="clock"></b>
+        <span><b id="score-theirs"></b><span id="score-rival"></span></span>
+      </div>
+      <div id="fps"></div>
+      <div id="feed"></div>
+      <div id="crosshair"></div>
+      <div id="eliminated"></div>
+      <div id="message" hidden><strong id="defeated-by"></strong><span id="back-in"></span></div>
+      <div id="spells"></div>
+    </div>
+
+    <div id="touch">
+      <svg class="paints" aria-hidden="true">
+        <linearGradient id="touch-gold" x1="0" y1="0" x2="0.4" y2="1"><stop stop-color="#fff0bf" /><stop offset="0.45" stop-color="#d3a24f" /><stop offset="1" stop-color="#7a4c1c" /></linearGradient>
+        <linearGradient id="touch-bronze" x1="0" y1="0" x2="0.4" y2="1"><stop stop-color="#e9b26a" /><stop offset="0.5" stop-color="#9a6230" /><stop offset="1" stop-color="#512d13" /></linearGradient>
+        <linearGradient id="touch-stone" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8b95a3" /><stop offset="1" stop-color="#474d5b" /></linearGradient>
+        <linearGradient id="touch-ivory" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff4d8" /><stop offset="0.6" stop-color="#e0c590" /><stop offset="1" stop-color="#94703c" /></linearGradient>
+        <linearGradient id="touch-plume" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#dfe9ff" /><stop offset="1" stop-color="#5a7fee" /></linearGradient>
+      </svg>
+      <div id="stick"><div id="knob"></div></div>
+      <div class="button" id="spell" data-action="switch"></div>
+      <div class="button" id="fire" data-action="fire"></div>
+      <div class="button" id="jump" data-action="jump"></div>
+      <div class="button" id="form" data-action="form"></div>
+      <div class="button" id="next" data-action="next"></div>
+      <div class="button" id="camera" data-action="view" hidden><div id="camera-base"></div><div id="camera-grip"></div></div>
+    </div>
+    <button id="menu-button" type="button" aria-label="Menu"><span>Menu</span><svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M-6-7H-2V7H-6ZM2-7H6V7H2Z" /></svg></button>
+
+    <div id="safe-area"></div>
+    <div id="arrange" role="dialog" aria-label="Touch controls" hidden>
+      <div id="arrange-frame"></div>
+      <div id="arrange-panel">
+        <div class="choices row" role="radiogroup" aria-label="What to change">
+          <button id="arrange-all" type="button" role="radio">All together</button>
+          <button id="arrange-one" type="button" role="radio">One by one</button>
+        </div>
+        <p id="arrange-hint"></p>
+        <label for="arrange-size"><span id="arrange-name"></span> <output id="arrange-value"></output></label>
+        <input id="arrange-size" type="range" min="0.6" max="1.5" step="0.05" />
+        <div class="actions">
+          <button id="arrange-reset" type="button">Reset</button>
+          <button id="arrange-done" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="menu">
+      <div class="panel">
+        <header>
+          <h1 id="title">Peak Fowler</h1>
+          <div class="flourish">
+            <svg viewBox="0 0 320 16" aria-hidden="true"><path d="M0 8L128 6.4V9.6ZM320 8L192 6.4V9.6ZM160 0L172 8 160 16 148 8ZM138 4L144 8 138 12 132 8ZM182 4L188 8 182 12 176 8Z" /></svg>
+            <span id="version"></span>
+          </div>
+        </header>
+        <div class="stage"></div>
+        <div class="actions" id="start">
+          <button id="play" type="button">Play</button>
+          <button id="restart" type="button">Start over</button>
+        </div>
+        <div id="tabs" role="tablist" aria-label="Menu">
+          <button type="button" role="tab" id="standings-tab" aria-controls="standings-page">Standings</button>
+          <button type="button" role="tab" id="match-tab" aria-controls="match-page">Match</button>
+          <button type="button" role="tab" id="controls-tab" aria-controls="controls-page">Controls</button>
+          <button type="button" role="tab" id="graphics-tab" aria-controls="graphics-page">Graphics</button>
+          <button type="button" role="tab" id="settings-tab" aria-controls="settings-page">Settings</button>
+        </div>
+        <div id="pages" class="scrolls">
+          <section role="tabpanel" id="standings-page" aria-labelledby="standings-tab" hidden>
+            <div class="stage"></div>
+            <table id="ranking"></table>
+          </section>
+          <section role="tabpanel" id="match-page" aria-labelledby="match-tab">
+            <div class="stage"></div>
+            <h2 id="hunter-label">Hunter</h2>
+            <div class="choices" id="hunter" role="radiogroup" aria-labelledby="hunter-label"></div>
+            <p id="hunter-summary"></p>
+            <div class="option">
+              <h2 id="opponents-label">Opponents</h2>
+              <div class="choices row" id="opponents" role="radiogroup" aria-labelledby="opponents-label"></div>
+            </div>
+            <div class="option" id="arena-group">
+              <h2 id="arena-label">Arena</h2>
+              <div class="choices row" id="arena" role="radiogroup" aria-labelledby="arena-label"></div>
+            </div>
+            <div class="option" id="skill-group">
+              <h2 id="skill-label">Difficulty</h2>
+              <div class="choices row" id="skill" role="radiogroup" aria-labelledby="skill-label"></div>
+            </div>
+            <div class="notes">
+              <p id="intro"></p>
+              <p id="auto-note" class="touch-help">Auto fire is on. You can turn it off under Controls.</p>
+            </div>
+          </section>
+          <section role="tabpanel" id="controls-page" aria-labelledby="controls-tab" hidden>
+            <div>
+              <div class="slider"><label for="sensitivity">Aim speed</label><input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" /><output id="sensitivity-value" for="sensitivity"></output></div>
+              <label class="check touch-help">Auto fire <input id="auto-fire" type="checkbox" /></label>
+              <label class="check touch-help">Aim assist <input id="aim-help" type="checkbox" /></label>
+              <div class="actions" id="change">
+                <button id="arrange-open" class="touch-help" type="button">Move and resize</button>
+                <button id="remap-open" type="button"><span class="mouse-help">Change keys and controller</span><span class="touch-help">Controller</span></button>
+              </div>
+            </div>
+            <dl class="touch-help">
+              <div><dt>Move</dt><dd>Drag on the left</dd></div>
+              <div><dt>Aim</dt><dd>Drag on the right</dd></div>
+              <div><dt>Cast</dt><dd>Large button, hold to charge</dd></div>
+              <div><dt>Switch spell</dt><dd>Arrows, or the triangle</dd></div>
+              <div><dt>Animal form</dt><dd>Button with your animal</dd></div>
+              <div><dt>Auto fire</dt><dd>Casts for you on target</dd></div>
+            </dl>
+            <dl id="help"></dl>
+          </section>
+          <section role="tabpanel" id="graphics-page" aria-labelledby="graphics-tab" hidden></section>
+          <section role="tabpanel" id="settings-page" aria-labelledby="settings-tab" hidden>
+            <div>
+              <div class="slider"><label for="music">Music volume</label><input id="music" type="range" min="0" max="1" step="0.05" /><output id="music-value" for="music"></output></div>
+              <div class="slider"><label for="effects">Effects volume</label><input id="effects" type="range" min="0" max="1" step="0.05" /><output id="effects-value" for="effects"></output></div>
+              <div class="slider"><label for="voices">Voices volume</label><input id="voices" type="range" min="0" max="1" step="0.05" /><output id="voices-value" for="voices"></output></div>
+            </div>
+            <div>
+              <label class="check">Elimination text <input id="kill-text" type="checkbox" /></label>
+              <label class="check">Optimize before matches <input id="optimize-always" type="checkbox" /></label>
+              <label class="check touch-help">Always sideways <input id="sideways" type="checkbox" /></label>
+              <label class="check touch-help">Third person views (debug) <input id="debug-views" type="checkbox" /></label>
+              <p id="debug-note" class="touch-help">In a match, tap the camera button to see yourself from behind or in front. Hold it to turn the camera, and pinch on the right half to zoom.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div id="remap" role="dialog" aria-label="Keys and controller" hidden>
+        <div id="remap-sheet">
+          <div id="remap-tabs" role="tablist" aria-label="Keys and controller">
+            <button type="button" role="tab" id="remap-keys-tab" aria-controls="remap-list">Keyboard <span>and mouse</span></button>
+            <button type="button" role="tab" id="remap-pad-tab" aria-controls="remap-list">Controller</button>
+            <button type="button" role="tab" id="remap-aim-tab" aria-controls="remap-aim">Controller aim</button>
+          </div>
+          <div id="remap-list" class="scrolls" role="tabpanel"></div>
+          <section id="remap-aim" class="scrolls" role="tabpanel" aria-labelledby="remap-aim-tab">
+            <div class="slider"><label for="pad-speed">Aim speed</label><input id="pad-speed" type="range" min="0.3" max="2.5" step="0.1" /><output id="pad-speed-value" for="pad-speed"></output></div>
+            <div class="slider"><label for="dead-zone">Dead zone</label><input id="dead-zone" type="range" min="0" max="0.4" step="0.02" /><output id="dead-zone-value" for="dead-zone"></output></div>
+            <div class="option">
+              <h2 id="assist-label">Aim assist</h2>
+              <div class="choices row" id="assist" role="radiogroup" aria-labelledby="assist-label"></div>
+            </div>
+            <label class="check assists">Slow down on enemies <input id="pad-slow" type="checkbox" /></label>
+            <label class="check assists">Follow their movement <input id="pad-follow" type="checkbox" /></label>
+            <label class="check assists">Pull towards them <input id="pad-pull" type="checkbox" /></label>
+            <label class="check">Vibration <input id="pad-rumble" type="checkbox" /></label>
+            <label class="check">Invert up and down <input id="pad-invert" type="checkbox" /></label>
+            <label class="check">Swap the sticks <input id="pad-swap" type="checkbox" /></label>
+          </section>
+          <div id="remap-foot">
+            <p id="remap-note" role="status"></p>
+            <label id="invert-mouse-label" class="check">Invert the mouse up and down <input id="invert-mouse" type="checkbox" /></label>
+            <div class="actions">
+              <button id="remap-reset" type="button">Reset</button>
+              <button id="remap-done" type="button">Done</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p id="notice" role="status"></p>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
