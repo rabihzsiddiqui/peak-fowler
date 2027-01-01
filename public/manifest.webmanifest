@@ -1,0 +1,22 @@
+{
+  "name": "Peak Fowler",
+  "short_name": "Peak Fowler",
+  "description": "A first-person dark fantasy arena game. Cast spells with your bare hand, turn into a bird or a boar, and fight up to three bots.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0d1c",
+  "theme_color": "#0b0d1c",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "icons/screenshot-wide.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Pick your hunter, your opponents and the arena" },
+    { "src": "icons/screenshot-phone.jpg", "sizes": "1266x585", "type": "image/jpeg", "form_factor": "narrow", "label": "A match in the castle courtyard, with touch controls" }
+  ]
+}

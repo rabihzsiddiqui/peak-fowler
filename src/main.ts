@@ -12,6 +12,7 @@ import { StickAim } from './input/stickAim';
 import { setupTouch } from './input/touch';
 import { $ } from './dom';
 import { Hud } from './hud';
+import { installed, keepOnDevice } from './install';
 import { LayoutEditor } from './layoutEditor';
 import { enter, finishLoading, showLoading } from './loading';
 import { Music } from './music';
@@ -242,8 +243,15 @@ async function play(): Promise<void> {
   // iPhones may refuse fullscreen, and never let a page turn the screen. Without either, the page lies on its side (screen.ts).
   try {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-    if (settings.sideways) await (screen.orientation as unknown as { lock(o: string): Promise<void> }).lock('landscape');
+    await turnPhone();
   } catch {}
+}
+
+/** Turns the phone's screen the way the player wants it. This fails wherever the browser doesn't let a page do that. */
+async function turnPhone(): Promise<void> {
+  const orientation = screen.orientation as unknown as { lock(o: string): Promise<void> };
+  if (settings.sideways) await orientation.lock('landscape');
+  else if (installed) await orientation.lock('any'); // as the manifest holds it sideways
 }
 
 /** The menu has its own track, but a paused match or practice stays quiet. */
@@ -396,7 +404,11 @@ for (const input of [sensitivity, invertMouse, padSpeed, deadZone, ...padSwitche
   });
 }
 // To everything that follows the size of the screen, this is a phone being turned.
-sideways.addEventListener('input', () => window.dispatchEvent(new Event('resize')));
+sideways.addEventListener('input', () => {
+  window.dispatchEvent(new Event('resize'));
+  if (installed) turnPhone().catch(() => {});
+});
+if (installed && !settings.sideways) turnPhone().catch(() => {});
 // Start with the view from behind, so that turning it on shows something right away.
 debugViews.addEventListener('input', () => {
   debugCamera.off();
@@ -488,6 +500,7 @@ if (onPad) {
 }
 last = performance.now();
 requestAnimationFrame(frame);
+keepOnDevice();
 
 function draw(): void {
   view.render(game, previous, 0, controls.yaw, controls.pitch, 0, false);
